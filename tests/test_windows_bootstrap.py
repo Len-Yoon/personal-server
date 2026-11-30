@@ -249,7 +249,7 @@ SCRIPT_DIR=.
         self.assertIn("if ($Supervisor)", SCRIPT)
         self.assertIn("Start-Supervisor", SCRIPT)
 
-    def test_supervisor_applies_boot_delay_once_while_daemon_restarts_without_it(self):
+    def test_supervisor_bootstraps_once_while_daemon_restarts_without_bootstrap(self):
         self.assertIn("function Start-Supervisor", SCRIPT)
         supervisor = SCRIPT[
             SCRIPT.index("function Start-Supervisor")
@@ -260,11 +260,10 @@ SCRIPT_DIR=.
             : SCRIPT.index("if ($InstallTask)")
         ]
 
-        self.assertIn("Waiting 120 seconds for WSL and Docker after logon.", supervisor)
-        self.assertIn("Start-Sleep -Seconds $RecoveryStartupDelaySeconds", supervisor)
-        self.assertNotIn("Waiting 120 seconds for WSL and Docker after logon.", daemon)
+        self.assertEqual(supervisor.count("Start-PersonalServerStack"), 1)
+        self.assertNotIn("Start-PersonalServerStack", daemon)
 
-    def test_supervisor_records_its_start_after_lock_before_startup_delay(self):
+    def test_supervisor_records_its_start_after_lock_before_bootstrap(self):
         supervisor = SCRIPT[
             SCRIPT.index("function Start-Supervisor") : SCRIPT.index("function Start-Daemon")
         ]
@@ -278,18 +277,16 @@ SCRIPT_DIR=.
         )
         self.assertLess(
             supervisor.index(supervisor_started),
-            supervisor.index("Start-Sleep -Seconds $RecoveryStartupDelaySeconds"),
+            supervisor.index("Start-PersonalServerStack"),
         )
 
     def test_supervisor_runs_one_post_boot_check_before_starting_daemon(self):
         supervisor = SCRIPT[
             SCRIPT.index("function Start-Supervisor") : SCRIPT.index("function Enter-DaemonLock")
         ]
-        self.assertIn("$RecoveryStartupDelaySeconds = 120", SCRIPT)
-        self.assertIn("Start-Sleep -Seconds $RecoveryStartupDelaySeconds", supervisor)
         self.assertEqual(supervisor.count("Invoke-PostBootRecoveryCheck"), 1)
         self.assertLess(
-            supervisor.index("Start-Sleep -Seconds $RecoveryStartupDelaySeconds"),
+            supervisor.index("Start-PersonalServerStack"),
             supervisor.index("Invoke-PostBootRecoveryCheck"),
         )
         self.assertLess(
@@ -1201,9 +1198,63 @@ SCRIPT_DIR=.
         )
 
         self.assertIn(metrics_isolation, supervisor)
-        self.assertLess(supervisor.index(metrics_isolation), supervisor.index("Waiting 120 seconds for WSL and Docker after logon."))
-        self.assertLess(supervisor.index("Waiting 120 seconds for WSL and Docker after logon."), supervisor.index("Start-PersonalServerStack"))
+        self.assertLess(supervisor.index(metrics_isolation), supervisor.index("Start-PersonalServerStack"))
         self.assertLess(supervisor.index("Start-PersonalServerStack"), supervisor.index("Start-Process"))
+
+    def test_bootstrap_requires_docker_and_caddy_before_launching_tunnel(self):
+        pwsh = shutil.which("pwsh")
+        self.assertIsNotNone(pwsh, "PowerShell is required for startup readiness verification")
+        startup = SCRIPT[SCRIPT.index("function Wait-StartupReadiness") : SCRIPT.index("function Get-RecoveryHealth")]
+        fixture = r'''
+$ErrorActionPreference = "Stop"
+$StartupReadinessPollSeconds = 5
+function Assert-HaLegacyAllowed {}
+function Write-Info {}
+function Start-Sleep { $script:events.Add("wait") }
+function Invoke-WslWithTimeout {
+    param($Arguments, $Operation, [switch]$CaptureOutput)
+    if ($CaptureOutput) {
+        if ($Arguments -notcontains "len.pe.kr:443:127.0.0.1" -or $Arguments -notcontains "--noproxy" -or
+            $Arguments -notcontains "https://len.pe.kr/health") {
+            throw "Caddy probe must use the local Portal route"
+        }
+        $script:events.Add("caddy")
+        if (++$script:caddyProbes -le $script:caddyFailures) { return "502" }
+        return "200"
+    }
+    $script:events.Add("docker")
+    return (++$script:dockerProbes -gt $script:dockerFailures)
+}
+function Invoke-WslCommand { $script:events.Add("stack") }
+function Start-CloudflareTunnel { $script:events.Add("tunnel"); return $true }
+$cases = @(
+    @{ dockerFailures = 0; caddyFailures = 0; timeout = 120; expected = "docker,stack,caddy,tunnel" },
+    @{ dockerFailures = 1; caddyFailures = 1; timeout = 120; expected = "docker,wait,docker,stack,caddy,wait,caddy,tunnel" },
+    @{ dockerFailures = 1; caddyFailures = 0; timeout = 0; expected = "docker,blocked" },
+    @{ dockerFailures = 0; caddyFailures = 1; timeout = 0; expected = "docker,stack,caddy,blocked" }
+)
+foreach ($case in $cases) {
+    $script:events = [System.Collections.Generic.List[string]]::new()
+    $script:dockerProbes = $script:caddyProbes = 0
+    $script:dockerFailures = $case.dockerFailures
+    $script:caddyFailures = $case.caddyFailures
+    $StartupReadinessTimeoutSeconds = $case.timeout
+    try { Start-PersonalServerStack } catch {
+        if ($_.Exception.Message -notlike "*did not become ready during startup.") { throw }
+        $script:events.Add("blocked")
+    }
+    if (($events -join ",") -ne $case.expected) {
+        throw "Startup order mismatch: $($events -join ',')"
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "startup-readiness.ps1"
+            script.write_text(startup + fixture)
+            result = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=20
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_bootstrap_suppresses_tunnel_recovery_boolean_result(self):
         startup = SCRIPT[SCRIPT.index("function Start-PersonalServerStack") : SCRIPT.index("function Get-RecoveryHealth")]
