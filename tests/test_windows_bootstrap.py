@@ -1214,9 +1214,10 @@ function Start-Sleep { $script:events.Add("wait") }
 function Invoke-WslWithTimeout {
     param($Arguments, $Operation, [switch]$CaptureOutput)
     if ($CaptureOutput) {
-        if ($Arguments -notcontains "len.pe.kr:443:127.0.0.1" -or $Arguments -notcontains "--noproxy" -or
+        if (($Arguments[2..5] -join ",") -cne "--exec,curl,--noproxy,*" -or
+            $Arguments -notcontains "len.pe.kr:443:127.0.0.1" -or
             $Arguments -notcontains "https://len.pe.kr/health") {
-            throw "Caddy probe must use the local Portal route"
+            throw "Caddy probe must directly execute curl with the literal proxy bypass and local Portal route"
         }
         $script:events.Add("caddy")
         if (++$script:caddyProbes -le $script:caddyFailures) { return "502" }
