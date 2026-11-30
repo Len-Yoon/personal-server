@@ -421,6 +421,31 @@ class RestoreCheckTests(unittest.TestCase):
                     self.run_check()
                 self.assertEqual(list(self.work.iterdir()), [])
 
+    def test_online_snapshot_manifest_is_compatible_with_restore(self):
+        (self.source / 'data' / 'snapshot-manifest.json').write_text('{"schema_version":1}\n')
+        self.make_archive()
+        self.run_check()
+
+    def test_online_snapshot_manifest_allows_only_a_bounded_regular_file(self):
+        manifest = 'data/snapshot-manifest.json'
+        for name, kind, size in (
+            (manifest, tarfile.DIRTYPE, 0),
+            (manifest, tarfile.SYMTYPE, 0),
+            (manifest, tarfile.REGTYPE, 0),
+            (manifest, tarfile.REGTYPE, self.mod.MAX_SNAPSHOT_MANIFEST_BYTES + 1),
+            (manifest + '/nested', tarfile.REGTYPE, 1),
+        ):
+            with self.subTest(name=name, kind=kind, size=size):
+                with tarfile.open(self.archive, 'w') as archive:
+                    member = tarfile.TarInfo(name)
+                    member.type = kind
+                    member.size = size
+                    member.linkname = '/outside'
+                    archive.addfile(member, io.BytesIO(b'x' * size))
+                with self.assertRaises(self.mod.RestoreError):
+                    self.mod.extract_safe(self.archive, self.work)
+                self.assertEqual(list(self.work.iterdir()), [])
+
     def test_duplicate_and_bounded_tar(self):
         with tarfile.open(self.archive, 'w') as archive:
             for name in ('manifest.txt', './manifest.txt'):
