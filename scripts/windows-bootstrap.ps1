@@ -18,7 +18,8 @@ $CloudflareTunnelProcessPattern = "[c]loudflared[[:space:]]+tunnel([[:space:]]+[
 $TunnelTelegramCredentialTarget = "personal-server-tunnel-telegram"
 $CaddyContainerName = "personal-server-caddy-1"
 $RecoveryIntervalSeconds = 180
-$RecoveryStartupDelaySeconds = 120
+$StartupReadinessTimeoutSeconds = 120
+$StartupReadinessPollSeconds = 5
 $RecoveryFailureThreshold = 2
 $RecoveryMaxAttempts = 3
 $RecoveryCommandTimeoutSeconds = 20
@@ -394,14 +395,31 @@ function Update-HostMetrics {
     Write-Info "Updated host metrics at $metricsPath"
 }
 
+function Wait-StartupReadiness([scriptblock]$Probe, [string]$Component) {
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        if (& $Probe) {
+            return
+        }
+        $remaining = $StartupReadinessTimeoutSeconds - $timer.Elapsed.TotalSeconds
+        if ($remaining -le 0) {
+            break
+        }
+        Start-Sleep -Milliseconds ([int][Math]::Min($StartupReadinessPollSeconds * 1000, $remaining * 1000))
+    } while ($timer.Elapsed.TotalSeconds -lt $StartupReadinessTimeoutSeconds)
+    throw "$Component did not become ready during startup."
+}
+
 function Start-PersonalServerStack {
     Assert-HaLegacyAllowed
+    Wait-StartupReadiness -Component "WSL Docker" -Probe {
+        Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--", "bash", "-lc", "docker info >/dev/null") -Operation "WSL Docker readiness probe"
+    }
+
     for ($attempt = 1; $attempt -le 10; $attempt++) {
         try {
             Invoke-WslCommand
-            [void](Start-CloudflareTunnel)
-            Write-Info "Ensured Docker stack is up and Cloudflare Tunnel is running."
-            return
+            break
         } catch {
             if ($attempt -eq 10) {
                 throw
@@ -410,6 +428,18 @@ function Start-PersonalServerStack {
             Start-Sleep -Seconds 30
         }
     }
+
+    Wait-StartupReadiness -Component "Caddy Portal route" -Probe {
+        $status = Invoke-WslWithTimeout -Arguments @(
+            "-d", $WslDistribution, "--", "curl", "--noproxy", "*",
+            "--resolve", "len.pe.kr:443:127.0.0.1", "--silent", "--show-error",
+            "--max-time", "10", "--output", "/dev/null", "--write-out", "%{http_code}",
+            "https://len.pe.kr/health"
+        ) -Operation "Caddy Portal route probe" -CaptureOutput
+        return ($status -eq "200")
+    }
+    [void](Start-CloudflareTunnel)
+    Write-Info "Ensured Docker stack is up and Cloudflare Tunnel is running."
 }
 
 function Get-RecoveryHealth {
@@ -1187,8 +1217,6 @@ function Start-Supervisor {
         } catch {
             Write-Info "Initial host metrics update failed; continuing startup."
         }
-        Write-Info "Waiting 120 seconds for WSL and Docker after logon."
-        Start-Sleep -Seconds $RecoveryStartupDelaySeconds
         try {
             Invoke-LegacyBootstrapAdmission { Start-PersonalServerStack }
         } catch {

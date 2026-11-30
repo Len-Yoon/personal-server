@@ -34,7 +34,7 @@ wsl -l -v
 
 ## 제한형 자동복구
 
-`personal-server-autostart` 작업은 Windows 시작 시 `-Supervisor`를 실행함. Supervisor는 중복 실행을 잠금으로 막고 초기 120초 안정화 대기 후 `-Daemon` 자식을 하나만 시작함. Daemon은 3분 간격으로 상태를 점검함. Daemon이 비정상 종료되면 Supervisor가 15초 뒤 새 Daemon을 시작하며, 60초 안에 3회 연속 종료되면 60초 backoff 뒤 다시 시도함. Daemon도 별도 잠금으로 중복·레거시 직접 실행을 막음. 2회 연속 health 실패 시 구성요소별 승인된 복구를 시도하고, 핵심 복구가 3회 연속 실패한 경우에만 긴급 재부팅 승격을 검토함. 긴급 재부팅은 Tunnel·Portal·NodePort 단독 장애에 사용하지 않음.
+`personal-server-autostart` 작업은 Windows 시작 시 `-Supervisor`를 실행함. Supervisor는 중복 실행을 잠금으로 막고 WSL의 Docker 응답이 확인되면 스택을 기동하고 Caddy의 로컬 HTTPS Portal 경로가 HTTP 200을 반환하면 Tunnel을 시작함. 각 준비 확인은 5초 간격으로 최대 120초 동안 재시도하며 이미 시작된 단일 확인에는 기존 명령 타임아웃이 적용됨. 준비가 끝나지 않으면 초기 기동을 중단하고 기존 복구 점검을 수행함. 이후 `-Daemon` 자식을 하나만 시작함. Daemon은 3분 간격으로 상태를 점검함. Daemon이 비정상 종료되면 Supervisor가 15초 뒤 새 Daemon을 시작하며, 60초 안에 3회 연속 종료되면 60초 backoff 뒤 다시 시도함. Daemon도 별도 잠금으로 중복·레거시 직접 실행을 막음. 2회 연속 health 실패 시 구성요소별 승인된 복구를 시도하고, 핵심 복구가 3회 연속 실패한 경우에만 긴급 재부팅 승격을 검토함. 긴급 재부팅은 Tunnel·Portal·NodePort 단독 장애에 사용하지 않음.
 
 예약 작업은 무기한 실행(`ExecutionTimeLimit PT0S`)되며, Supervisor 자체가 비정상 종료하면 1분 간격으로 최대 3회 재시작함. 예약 작업의 실행 인자는 `windows-bootstrap.ps1 -Supervisor`여야 함. KeepAlive와 Supervisor는 `BootTrigger`와 `Password` LogonType으로 등록해 로그인 전에도 실행하며, Supervisor·Daemon 단일 실행 구조와 재시작 정책을 적용함.
 
