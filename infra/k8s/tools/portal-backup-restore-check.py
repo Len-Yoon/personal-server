@@ -24,7 +24,6 @@ MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024
 MAX_MEMBERS = 100000
 MAX_DOWNLOAD_BYTES = MAX_EXTRACT_BYTES + MAX_MEMBERS * 1024
 MAX_EVIDENCE_BYTES = 16384
-MAX_SNAPSHOT_MANIFEST_BYTES = 16384
 MAX_CONFIG_BYTES = 1024 * 1024
 ENCRYPTED_CONFIG_HEADER = b'RCLONE_ENCRYPT_V0:'
 LEGACY_REMOTE = 'gdrive:PersonalServer-encrypted-backups'
@@ -187,7 +186,7 @@ def extract_safe(archive, destination):
                     path.startswith(('data/files/', 'data/portal-web-state/')))
             require(path != 'manifest.txt' or member.isfile())
             if path == 'data/snapshot-manifest.json':
-                require(member.isfile() and 0 < member.size <= MAX_SNAPSHOT_MANIFEST_BYTES)
+                require(member.isfile() and member.size > 0)
             require(path not in ('data', 'data/files', 'data/portal-web-state') or member.isdir())
             require(member.size >= 0)
             seen.add(path)
@@ -196,6 +195,8 @@ def extract_safe(archive, destination):
             members.append((member, path))
         # Validate all entries before creating any extracted files. Never use extractall.
         for member, path in members:
+            if path == 'data/snapshot-manifest.json':
+                continue  # Producer metadata is covered by the archive hash and unused by restore.
             target = destination / path
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
