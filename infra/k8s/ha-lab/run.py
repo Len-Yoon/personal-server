@@ -275,6 +275,7 @@ class Fixture:
         files += [p for p in (ROOT / "infra/k8s/ha_runtime").iterdir() if p.is_file() and p.suffix in {".py", ".sql"}]
         files += [p for p in (ROOT / "infra/k8s/ha_control").iterdir() if p.is_file() and p.suffix in {".py", ".ps1"}]
         files += [p for p in (ROOT / "infra/k8s/ha-lab").iterdir() if p.is_file() and p.suffix in {".py", ".txt"}]
+        files += [p for p in (ROOT / "infra/k8s/ha_egress").glob("*.py") if p.is_file() and not p.is_symlink()]
         files.append(ROOT / "infra/k8s/tools/n100_ha_contract.py")
         files += [ROOT / "infra/k8s/ha-lab/Dockerfile.template", ROOT / "portal-web/Dockerfile", ROOT / "system-agent/Dockerfile"]
         for path in files:
