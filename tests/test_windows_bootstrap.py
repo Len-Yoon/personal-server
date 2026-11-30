@@ -150,7 +150,11 @@ SCRIPT_DIR=.
         self.assertLess(admission.index('Enter-RecoveryLock'), admission.index('& $Action'))
         self.assertGreater(admission.index('Exit-RecoveryLock'), admission.index('& $Action'))
         self.assertIn('Invoke-LegacyBootstrapAdmission { Install-ScheduledTask }', SCRIPT)
-        self.assertIn('Invoke-LegacyBootstrapAdmission { Start-PersonalServerStack }', SCRIPT)
+        supervisor = SCRIPT[SCRIPT.index("function Start-Supervisor") : SCRIPT.index("function Enter-DaemonLock")]
+        self.assertIn("Invoke-LegacyBootstrapAdmission {", supervisor)
+        self.assertLess(supervisor.index("Invoke-LegacyBootstrapAdmission"), supervisor.index("Start-InitialKeepAlive"))
+        self.assertLess(supervisor.index("Start-InitialKeepAlive"), supervisor.index("Start-PersonalServerStack"))
+        self.assertIn("Initial KeepAlive check failed; continuing startup.", supervisor)
         self.assertIn('if ($Start) {\n    Invoke-LegacyBootstrapAdmission {', SCRIPT)
 
     def test_install_task_registers_keepalive_at_boot_without_interactive_token(self):
@@ -1201,6 +1205,67 @@ SCRIPT_DIR=.
         self.assertLess(supervisor.index(metrics_isolation), supervisor.index("Start-PersonalServerStack"))
         self.assertLess(supervisor.index("Start-PersonalServerStack"), supervisor.index("Start-Process"))
 
+    def test_initial_keepalive_only_starts_ready_task_with_persisted_attempt(self):
+        pwsh = shutil.which("pwsh")
+        self.assertIsNotNone(pwsh)
+        function = SCRIPT[SCRIPT.index("function Start-InitialKeepAlive") : SCRIPT.index("function Get-RecoveryActionName")]
+        fixture = r'''
+$ErrorActionPreference = "Stop"
+$KeepAliveTaskName = "PersonalServer-WSL-KeepAlive"
+function Get-ScheduledTask {
+    param($TaskName)
+    if ($TaskName -ne $KeepAliveTaskName) { throw "wrong task" }
+    if ($case.state) { return @{State=$case.state} }
+}
+function Load-RecoveryFailureState {
+    $script:events.Add("load")
+    if ($case.loadDirty) { $script:RecoveryStateDirty = $true }
+}
+function Register-RecoveryAttempt {
+    param($Component)
+    if ($Component -ne "keepalive") { throw "wrong budget" }
+    $script:events.Add("reserve")
+    if ($case.saveDirty) { $script:RecoveryStateDirty = $true }
+    return (-not $case.capped)
+}
+function Start-ScheduledTask {
+    param($TaskName)
+    if ($TaskName -ne $KeepAliveTaskName) { throw "wrong task" }
+    $script:events.Add("start")
+    if ($case.startFails) { throw "fixture scheduler error" }
+}
+function Write-RecoveryEvent {
+    param($Component, $Event, $Status, $Action)
+    $script:events.Add($Status)
+}
+$cases = @(
+    @{state="Ready"; expected="load,reserve,requested,start,dispatched"},
+    @{state="Ready"; loadDirty=$true; expected="load"},
+    @{state="Ready"; saveDirty=$true; expected="load,reserve"},
+    @{state="Ready"; capped=$true; expected="load,reserve"},
+    @{state="Ready"; startFails=$true; expected="load,reserve,requested,start,failed"},
+    @{state="Running"; expected=""},
+    @{state="Queued"; expected=""},
+    @{state="Disabled"; expected=""},
+    @{state=$null; expected=""}
+)
+foreach ($case in $cases) {
+    $script:RecoveryStateDirty = $false
+    $script:events = [System.Collections.Generic.List[string]]::new()
+    Start-InitialKeepAlive
+    if (($events -join ",") -ne $case.expected) {
+        throw "KeepAlive startup mismatch: $($events -join ',')"
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "startup-keepalive.ps1"
+            script.write_text(function + fixture)
+            result = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=20
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_bootstrap_requires_docker_and_caddy_before_launching_tunnel(self):
         pwsh = shutil.which("pwsh")
         self.assertIsNotNone(pwsh, "PowerShell is required for startup readiness verification")
@@ -1210,6 +1275,7 @@ $ErrorActionPreference = "Stop"
 $StartupReadinessPollSeconds = 5
 function Assert-HaLegacyAllowed {}
 function Write-Info {}
+function Write-RecoveryEvent {}
 function Start-Sleep { $script:events.Add("wait") }
 function Invoke-WslWithTimeout {
     param($Arguments, $Operation, [switch]$CaptureOutput)

@@ -416,6 +416,7 @@ function Start-PersonalServerStack {
         Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--", "bash", "-lc", "docker info >/dev/null") -Operation "WSL Docker readiness probe"
     }
 
+    Write-RecoveryEvent -Component "system" -Event "startup_readiness" -Status "ready" -Action "wsl_docker"
     for ($attempt = 1; $attempt -le 10; $attempt++) {
         try {
             Invoke-WslCommand
@@ -429,6 +430,7 @@ function Start-PersonalServerStack {
         }
     }
 
+    Write-RecoveryEvent -Component "system" -Event "startup_readiness" -Status "ready" -Action "stack_bootstrap"
     Wait-StartupReadiness -Component "Caddy Portal route" -Probe {
         $status = Invoke-WslWithTimeout -Arguments @(
             "-d", $WslDistribution, "--exec", "curl", "--noproxy", "*",
@@ -438,6 +440,7 @@ function Start-PersonalServerStack {
         ) -Operation "Caddy Portal route probe" -CaptureOutput
         return ($status -eq "200")
     }
+    Write-RecoveryEvent -Component "system" -Event "startup_readiness" -Status "ready" -Action "caddy_portal_route"
     [void](Start-CloudflareTunnel)
     Write-Info "Ensured Docker stack is up and Cloudflare Tunnel is running."
 }
@@ -691,6 +694,31 @@ function Register-RecoveryAttempt([string]$Component) {
     $RecoveryAttemptCounts[$Component] = $attemptCount + 1
     [void](Save-RecoveryFailureState)
     return $true
+}
+
+function Start-InitialKeepAlive {
+    $task = Get-ScheduledTask -TaskName $KeepAliveTaskName -ErrorAction SilentlyContinue
+    if ($null -eq $task -or $task.State -ne "Ready") {
+        return
+    }
+
+    if (-not $RecoveryStateDirty) {
+        Load-RecoveryFailureState
+    }
+    if ($RecoveryStateDirty) {
+        return
+    }
+    if (-not (Register-RecoveryAttempt "keepalive") -or $RecoveryStateDirty) {
+        return
+    }
+
+    Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "requested" -Action "start_keepalive"
+    try {
+        Start-ScheduledTask -TaskName $KeepAliveTaskName -ErrorAction Stop
+        Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "dispatched" -Action "start_keepalive"
+    } catch {
+        Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "failed" -Action "start_keepalive"
+    }
 }
 
 function Get-RecoveryActionName([string]$Component) {
@@ -1218,7 +1246,14 @@ function Start-Supervisor {
             Write-Info "Initial host metrics update failed; continuing startup."
         }
         try {
-            Invoke-LegacyBootstrapAdmission { Start-PersonalServerStack }
+            Invoke-LegacyBootstrapAdmission {
+                try {
+                    Start-InitialKeepAlive
+                } catch {
+                    Write-Info "Initial KeepAlive check failed; continuing startup."
+                }
+                Start-PersonalServerStack
+            }
         } catch {
             Write-Info "Initial stack bootstrap failed: $($_.Exception.Message)"
         }
