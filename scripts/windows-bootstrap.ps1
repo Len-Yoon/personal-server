@@ -431,7 +431,7 @@ function Start-PersonalServerStack {
 
     Wait-StartupReadiness -Component "Caddy Portal route" -Probe {
         $status = Invoke-WslWithTimeout -Arguments @(
-            "-d", $WslDistribution, "--", "curl", "--noproxy", "*",
+            "-d", $WslDistribution, "--exec", "curl", "--noproxy", "*",
             "--resolve", "len.pe.kr:443:127.0.0.1", "--silent", "--show-error",
             "--max-time", "10", "--output", "/dev/null", "--write-out", "%{http_code}",
             "https://len.pe.kr/health"
