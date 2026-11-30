@@ -29,7 +29,7 @@ else
   RECIPIENT=${PORTAL_AGE_RECIPIENT:-$HOME/.local/share/personal-server/age/recipient.txt}
   IDENTITY=${PORTAL_AGE_IDENTITY:-$HOME/.local/share/personal-server/age/identity.txt}
 fi
-REMOTE=${PORTAL_BACKUP_REMOTE:-gdrive:PersonalServer-encrypted-backups}
+REMOTE=${PORTAL_BACKUP_REMOTE:-gdrive:PersonalServer-encrypted-backups/portal}
 MAX_AGE=${PORTAL_BACKUP_MAX_AGE_SECONDS:-86400}
 EVIDENCE_REFRESH_WINDOW_SECONDS=${PORTAL_BACKUP_EVIDENCE_REFRESH_WINDOW_SECONDS:-3600}
 READINESS_TIMEOUT_SECONDS=${PORTAL_READINESS_TIMEOUT_SECONDS:-300}

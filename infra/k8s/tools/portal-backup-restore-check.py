@@ -26,7 +26,8 @@ MAX_DOWNLOAD_BYTES = MAX_EXTRACT_BYTES + MAX_MEMBERS * 1024
 MAX_EVIDENCE_BYTES = 16384
 MAX_CONFIG_BYTES = 1024 * 1024
 ENCRYPTED_CONFIG_HEADER = b'RCLONE_ENCRYPT_V0:'
-REMOTE = 'gdrive:PersonalServer-encrypted-backups'
+LEGACY_REMOTE = 'gdrive:PersonalServer-encrypted-backups'
+REMOTE = LEGACY_REMOTE + '/portal'
 EXPECTED = dict(schema_version='1', scope='portal', backup_status='success', encrypted='true',
                 restore_status='success', source_runtime='k3s-pvc',
                 restore_check='sqlite_quick_check', restore_path_check='success')
@@ -217,7 +218,7 @@ def check_restore(evidence, work_dir, credential_dir, remote=REMOTE, *, config_w
     now = now or datetime.now(timezone.utc)
     values = read_pairs(evidence)
     validate_evidence(values, now)
-    require(remote == REMOTE)
+    require(remote in (REMOTE, LEGACY_REMOTE))
     require(work_dir.is_absolute() and work_dir.is_dir() and not work_dir.is_symlink())
     scratch_root = work_dir.resolve()
     require(not evidence.resolve().is_relative_to(scratch_root))
@@ -249,12 +250,19 @@ def check_restore(evidence, work_dir, credential_dir, remote=REMOTE, *, config_w
                 download_with_memory_config(command, runner, config_root, credential_dir, **options)
             else:
                 runner(command, **options)
-        run(['rclone', '--config', str(credential_dir / 'rclone-config'), '--password-command',
-             '/usr/bin/cat ' + shlex.quote(str(credential_dir / 'rclone-config-passphrase')),
-             'copyto', '--log-level', 'ERROR', '--retries', '1', '--low-level-retries', '1',
-             '--max-transfer', str(MAX_DOWNLOAD_BYTES), '--cutoff-mode', 'hard',
-             '--buffer-size', '0', '--multi-thread-streams', '0',
-             remote + '/' + values['backup_id'] + '.tar.age', str(ciphertext)])
+        def download(location):
+            run(['rclone', '--config', str(credential_dir / 'rclone-config'), '--password-command',
+                 '/usr/bin/cat ' + shlex.quote(str(credential_dir / 'rclone-config-passphrase')),
+                 'copyto', '--log-level', 'ERROR', '--retries', '1', '--low-level-retries', '1',
+                 '--max-transfer', str(MAX_DOWNLOAD_BYTES), '--cutoff-mode', 'hard',
+                 '--buffer-size', '0', '--multi-thread-streams', '0',
+                 location + '/' + values['backup_id'] + '.tar.age', str(ciphertext)])
+        try:
+            download(remote)
+        except subprocess.CalledProcessError as error:
+            if remote != REMOTE or error.returncode not in (3, 4) or ciphertext.exists():
+                raise
+            download(LEGACY_REMOTE)
         require(ciphertext.is_file() and ciphertext.stat().st_size <= MAX_DOWNLOAD_BYTES)
         require('sha256:' + file_hash(ciphertext) == values['artifact_digest'])
         run(['age', '-d', '-i', str(credential_dir / 'age-identity'), '-o', str(archive), str(ciphertext)])
