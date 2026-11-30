@@ -181,9 +181,12 @@ def extract_safe(archive, destination):
             require(parts and not member.name.startswith('/') and '..' not in parts)
             path = PurePosixPath(*parts).as_posix()
             require(path not in seen and (member.isdir() or member.isfile()) and not member.issparse())
-            require(path == 'manifest.txt' or path == 'data' or path.startswith('data/files/') or
-                    path == 'data/files' or path.startswith('data/portal-web-state/') or path == 'data/portal-web-state')
+            require(path in ('manifest.txt', 'data', 'data/files', 'data/portal-web-state',
+                             'data/snapshot-manifest.json') or
+                    path.startswith(('data/files/', 'data/portal-web-state/')))
             require(path != 'manifest.txt' or member.isfile())
+            if path == 'data/snapshot-manifest.json':
+                require(member.isfile() and member.size > 0)
             require(path not in ('data', 'data/files', 'data/portal-web-state') or member.isdir())
             require(member.size >= 0)
             seen.add(path)
@@ -192,6 +195,8 @@ def extract_safe(archive, destination):
             members.append((member, path))
         # Validate all entries before creating any extracted files. Never use extractall.
         for member, path in members:
+            if path == 'data/snapshot-manifest.json':
+                continue  # Producer metadata is covered by the archive hash and unused by restore.
             target = destination / path
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
