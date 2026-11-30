@@ -90,11 +90,28 @@ class RestoreCheckTests(unittest.TestCase):
         self.assertEqual(list(self.config_work.iterdir()), [])
         self.assertEqual(list(self.work.iterdir()), [])
         command, kwargs = self.calls[0]
-        self.assertEqual(command[-2], 'gdrive:PersonalServer-encrypted-backups/' + self.values['backup_id'] + '.tar.age')
+        self.assertEqual(command[-2], 'gdrive:PersonalServer-encrypted-backups/portal/' + self.values['backup_id'] + '.tar.age')
         self.assertIn('--password-command', command)
         self.assertNotIn('PRIVATE-CREDENTIAL', repr(self.calls))
         self.assertEqual(kwargs['env'].keys(), {'PATH', 'HOME', 'LANG'})
         self.assertTrue(all('copyto' in c or c[0] == 'age' for c, _ in self.calls))
+
+    def test_legacy_download_is_only_used_when_new_object_is_missing(self):
+        for code in (3, 4):
+            with self.subTest(code=code):
+                self.calls.clear()
+                def backends(command, **kwargs):
+                    if command[0] == 'rclone' and '/portal/' in command[-2]:
+                        self.calls.append((command, kwargs))
+                        raise subprocess.CalledProcessError(code, command)
+                    self.provider(command, **kwargs)
+
+                self.mod.check_restore(self.evidence, self.work, self.creds,
+                                       config_work_dir=self.config_work, now=self.now, runner=backends)
+                filename = self.values['backup_id'] + '.tar.age'
+                self.assertEqual([command[-2] for command, _ in self.calls[:2]],
+                                 [self.mod.REMOTE + '/' + filename, self.mod.LEGACY_REMOTE + '/' + filename])
+                self.assertEqual(self.calls[2][0][0], 'age')
 
     def test_single_file_copy_avoids_size_filter_and_keeps_hard_limits(self):
         # Exact v1.60.1 single-file setup rejects any active size filter.
