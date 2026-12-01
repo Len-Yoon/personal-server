@@ -362,29 +362,60 @@ def _client_id(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-@router.get('/tools')
-def file_tools(request: Request, q: str = '', page: int = 1):
-    _require_file_access(request)
+def _file_tools_response(request: Request, q: str = '', page: int = 1, *,
+                         status_code: int = 200, move_retry: dict | None = None,
+                         restore_retry: dict | None = None):
     from app.services import file_management
     try:
         results = file_management.search(q) if q else {'items': [], 'truncated': False}
         trash_page = file_management.trash_page(page=page)
     except (ValueError, OSError):
-        raise HTTPException(400, '파일 관리 정보를 확인할 수 없습니다.') from None
-    return templates.TemplateResponse(request=request, name='file_tools.html', context={'request': request, 'portal_home_url': portal_home_url(request_host_from_headers(request.headers)), 'title': '파일 검색·휴지통', 'q': q, 'results': results, 'trash_items': trash_page['items'], 'trash_page': trash_page})
+        if move_retry is None and restore_retry is None:
+            raise HTTPException(400, '파일 관리 정보를 확인할 수 없습니다.') from None
+        results, trash_page = {'items': [], 'truncated': False}, None
+    return templates.TemplateResponse(
+        request=request, name='file_tools.html', status_code=status_code,
+        headers={'Cache-Control': 'no-store'},
+        context={
+            'portal_home_url': portal_home_url(request_host_from_headers(request.headers)),
+            'title': '파일 검색·휴지통',
+            'q': q,
+            'results': results,
+            'trash_items': trash_page['items'] if trash_page is not None else [],
+            'trash_page': trash_page,
+            'move_retry': move_retry,
+            'restore_retry': restore_retry,
+        },
+    )
+
+
+@router.get('/tools')
+def file_tools(request: Request, q: str = '', page: int = 1):
+    _require_file_access(request)
+    return _file_tools_response(request, q, page)
 
 
 @router.post('/move')
-def move_item(request: Request, path: str = Form(...), destination: str = Form(''), name: str = Form('')):
+def move_item(request: Request, path: str = Form(...), destination: str = Form(''),
+              name: str = Form(''), tools_form: str = Form('')):
     _require_file_access(request)
     from app.services import file_management
     try:
         moved = file_management.move(path, destination, name or None)
     except FileExistsError:
-        raise HTTPException(409, '이미 같은 이름의 항목이 있습니다.') from None
+        status_code, detail = 409, '이미 같은 이름의 항목이 있습니다.'
     except (ValueError, OSError):
-        raise HTTPException(400, '이동할 항목과 대상 폴더를 확인해주세요.') from None
-    return _redirect_to_directory('/'.join(moved.split('/')[:-1]))
+        status_code, detail = 400, '이동할 항목과 대상 폴더를 확인해주세요.'
+    else:
+        return _redirect_to_directory('/'.join(moved.split('/')[:-1]))
+
+    if tools_form != '1':
+        raise HTTPException(status_code, detail)
+    if status_code == 409:
+        detail += ' 다른 이름이나 대상 폴더를 선택해주세요.'
+    return _file_tools_response(request, status_code=status_code, move_retry={
+        'detail': detail, 'path': path[:4096], 'destination': destination[:4096], 'name': name[:255],
+    })
 
 
 @router.post('/trash')
@@ -409,16 +440,25 @@ def trash_items(request: Request, paths: list[str] = Form(...), delete_password:
 
 
 @router.post('/restore')
-def restore_item(request: Request, item_id: str = Form(...), name: str = Form('')):
+def restore_item(request: Request, item_id: str = Form(...), name: str = Form(''),
+                 tools_form: str = Form(''), tools_page: str = Form('')):
     _require_file_access(request)
     from app.services import file_management
     try:
         file_management.restore(item_id, name)
     except FileExistsError:
-        raise HTTPException(409, '복원 위치에 같은 이름이 있습니다. 다른 이름으로 복원해주세요.') from None
+        status_code, detail = 409, '복원 위치에 같은 이름이 있습니다. 다른 이름으로 복원해주세요.'
     except (ValueError, OSError, KeyError):
-        raise HTTPException(400, '항목이나 기존 상위 폴더를 확인해주세요.') from None
-    return RedirectResponse('/files/tools', status_code=303)
+        status_code, detail = 400, '항목이나 기존 상위 폴더를 확인해주세요.'
+    else:
+        return RedirectResponse('/files/tools', status_code=303)
+
+    if tools_form != '1':
+        raise HTTPException(status_code, detail)
+    page = int(tools_page) if len(tools_page) <= 9 and tools_page.isascii() and tools_page.isdecimal() else 1
+    return _file_tools_response(request, page=page, status_code=status_code, restore_retry={
+        'detail': detail, 'item_id': item_id if len(item_id) == 32 else None, 'name': name[:255],
+    })
 
 
 @router.get('/bookmarks')

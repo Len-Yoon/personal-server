@@ -1711,6 +1711,14 @@ textarea:focus {
 .file-tools h2 { margin-top: 32px; }
 .file-tools a { color: var(--accent); overflow-wrap: anywhere; }
 .file-tools p { color: var(--text-secondary); line-height: 1.65; }
+.file-tools .file-tools-error {
+    margin: 16px 0;
+    padding: 10px 14px;
+    border-inline-start: 3px solid currentColor;
+    border-radius: 6px;
+    background: rgba(248, 113, 113, 0.10);
+    color: #fca5a5;
+}
 .file-tools-form { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 20px 0; }
 .file-tools-form label { display: grid; gap: 8px; flex: 1 1 220px; min-width: 0; }
 .file-tools-form input, .file-tools-form textarea { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: max(1em, 16px); }
