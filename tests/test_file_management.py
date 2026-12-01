@@ -146,6 +146,63 @@ class FileManagementTests(unittest.TestCase):
             self.assertEqual(client.post('/files/restore',data={'item_id':token,'name':'restored.txt'},headers=headers).status_code,200)
             self.assertEqual((self.root/'folder/restored.txt').read_text(),'preserved')
 
+    def test_file_tools_move_retry_preserves_fields_and_api_error(self):
+        from fastapi.testclient import TestClient
+
+        app = importlib.import_module('app.main').app
+        existing = self.root / 'folder' / 'existing.txt'
+        existing.write_text('keep')
+        fields = {'path': 'memo.txt', 'destination': 'folder', 'name': 'existing.txt'}
+        headers = {'Origin': 'http://testserver'}
+        with TestClient(app) as client:
+            unauthorized = client.post('/files/move', data={**fields, 'tools_form': '1'}, headers=headers)
+            self.assertEqual(unauthorized.status_code, 401)
+            self.assertNotIn('existing.txt', unauthorized.text)
+            client.post('/files/login', data={'password': 'fixture-password'}, headers=headers)
+            api = client.post('/files/move', data=fields, headers=headers)
+            self.assertEqual(api.status_code, 409)
+            self.assertEqual(api.json(), {'detail': '이미 같은 이름의 항목이 있습니다.'})
+            browser = client.post('/files/move', data={**fields, 'tools_form': '1'}, headers=headers)
+            self.assertEqual(browser.status_code, 409)
+            self.assertEqual(browser.headers['cache-control'], 'no-store')
+            self.assertIn('aria-describedby="move-error"', browser.text)
+            self.assertIn('value="memo.txt"', browser.text)
+            self.assertIn('value="folder"', browser.text)
+            self.assertIn('value="existing.txt"', browser.text)
+            self.assertEqual(existing.read_text(), 'keep')
+            self.assertEqual((self.root / 'memo.txt').read_text(), 'preserved')
+            retry = client.post('/files/move', data={**fields, 'name': 'new.txt', 'tools_form': '1'},
+                                headers=headers, follow_redirects=False)
+            self.assertEqual(retry.status_code, 303)
+            self.assertEqual((self.root / 'folder' / 'new.txt').read_text(), 'preserved')
+
+    def test_file_tools_restore_retry_targets_only_the_failed_item(self):
+        from fastapi.testclient import TestClient
+
+        app = importlib.import_module('app.main').app
+        token = self.manage.trash('memo.txt')
+        (self.root / 'other.txt').write_text('other')
+        self.manage.trash('other.txt')
+        (self.root / 'conflict.txt').write_text('keep')
+        headers = {'Origin': 'http://testserver'}
+        fields = {'tools_form': '1', 'tools_page': '1', 'item_id': token, 'name': 'conflict.txt'}
+        with TestClient(app) as client:
+            client.post('/files/login', data={'password': 'fixture-password'}, headers=headers)
+            browser = client.post('/files/restore', data=fields, headers=headers)
+            self.assertEqual(browser.status_code, 409)
+            self.assertEqual(browser.headers['cache-control'], 'no-store')
+            self.assertIn('aria-describedby="restore-error"', browser.text)
+            self.assertEqual(browser.text.count('value="conflict.txt"'), 1)
+            self.assertEqual((self.root / 'conflict.txt').read_text(), 'keep')
+            invalid = client.post('/files/restore', data={**fields, 'item_id': token + 'f'}, headers=headers)
+            self.assertEqual(invalid.status_code, 400)
+            self.assertNotIn('value="conflict.txt"', invalid.text)
+            self.assertIn('휴지통 목록으로', invalid.text)
+            retry = client.post('/files/restore', data={**fields, 'name': 'restored.txt'},
+                                headers=headers, follow_redirects=False)
+            self.assertEqual(retry.status_code, 303)
+            self.assertEqual((self.root / 'restored.txt').read_text(), 'preserved')
+
     def test_route_post_move_sync_failure_is_partial_success(self):
         from fastapi.testclient import TestClient
         app=importlib.import_module('app.main').app
