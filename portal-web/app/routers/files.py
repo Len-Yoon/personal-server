@@ -32,9 +32,12 @@ FILE_ACCESS_MAX_AGE = 8 * 60 * 60
 
 
 @router.post("/login")
-def file_login(request: Request, password: str = Form(""), next_path: str = Form("")):
+def file_login(request: Request, password: str = Form(""), next_path: str = Form(""),
+               article_url: str = Form(""), article_title: str = Form("")):
+    article = _bookmark_prefill(article_url, article_title) if article_url or article_title else None
+    destination = '/files/bookmarks/prepare?' + urlencode(article) if article else _directory_url(next_path)
     if not _file_access_required():
-        return RedirectResponse(url=_directory_url(next_path), status_code=303)
+        return RedirectResponse(url=destination, status_code=303)
 
     client = _client_id(request)
     if auth_rate_limited("file_access", client):
@@ -43,7 +46,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "잠시 후 다시 시도해주세요.",
             status_code=429,
-            next_path=next_path,
+            next_path=next_path, article=article,
         )
 
     configured_password = _file_access_password()
@@ -53,7 +56,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "파일함 비밀번호가 설정되지 않았습니다.",
             status_code=403,
-            next_path=next_path,
+            next_path=next_path, article=article,
         )
 
     if not password_matches(password, configured_password):
@@ -63,19 +66,19 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
                 request,
                 "잠시 후 다시 시도해주세요.",
                 status_code=429,
-                next_path=next_path,
+                next_path=next_path, article=article,
             )
         append_security_event("file_access_password_failed", client=client)
         return _file_login_response(
             request,
             "파일함 비밀번호가 올바르지 않습니다.",
             status_code=403,
-            next_path=next_path,
+            next_path=next_path, article=article,
         )
 
     clear_auth_failures("file_access", client)
     append_security_event("file_access_granted", client=client)
-    response = RedirectResponse(url=_directory_url(next_path), status_code=303)
+    response = RedirectResponse(url=destination, status_code=303)
     response.set_cookie(
         FILE_ACCESS_COOKIE,
         create_auth_session("file_access", FILE_ACCESS_MAX_AGE),
@@ -317,6 +320,7 @@ def _file_login_response(
     error: str = "",
     status_code: int = 200,
     next_path: str = "",
+    article: dict | None = None,
 ):
     return templates.TemplateResponse(
         request=request, name="file_login.html",
@@ -325,8 +329,10 @@ def _file_login_response(
             "title": "파일함 인증",
             "error": error,
             "next_path": next_path,
+            "article": article,
             "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
         },
+        headers={'Cache-Control': 'no-store'} if article else None,
         status_code=status_code,
     )
 
@@ -461,25 +467,58 @@ def restore_item(request: Request, item_id: str = Form(...), name: str = Form(''
     })
 
 
-@router.get('/bookmarks')
-def bookmarks_home(request: Request, q: str = '', page: int = 1):
-    _require_file_access(request)
+def _bookmark_prefill(url, title):
+    from app.services import news_bookmarks
+    try:
+        url, title = news_bookmarks.article_fields(url, title)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {'url': url, 'title': title}
+
+
+def _bookmarks_page(request, q='', page=1, *, article=None, note='', error='', status_code=200):
     from app.services import news_bookmarks
     try:
         result = news_bookmarks.page(q=q, page=page)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
-    return templates.TemplateResponse(request=request, name='news_bookmarks.html', context={'request': request, 'portal_home_url': portal_home_url(request_host_from_headers(request.headers)), 'title': '개인 기사 보관함', 'bookmarks': result['items'], 'listing': result})
+    return templates.TemplateResponse(
+        request=request, name='news_bookmarks.html', status_code=status_code,
+        headers={'Cache-Control': 'no-store'} if article else None,
+        context={'portal_home_url': portal_home_url(request_host_from_headers(request.headers)),
+                 'title': '개인 기사 보관함', 'bookmarks': result['items'], 'listing': result,
+                 'article': article, 'article_note': note, 'article_error': error},
+    )
+
+
+@router.get('/bookmarks')
+def bookmarks_home(request: Request, q: str = '', page: int = 1):
+    _require_file_access(request)
+    return _bookmarks_page(request, q, page)
+
+
+@router.get('/bookmarks/prepare')
+def prepare_bookmark(request: Request, url: str, title: str):
+    article = _bookmark_prefill(url, title)
+    if not _has_file_access(request):
+        return _file_login_response(request, article=article)
+    return _bookmarks_page(request, article=article)
 
 
 @router.post('/bookmarks')
-def save_bookmark(request: Request, url: str = Form(...), title: str = Form(...), note: str = Form('')):
+def save_bookmark(request: Request, url: str = Form(...), title: str = Form(...), note: str = Form(''),
+                  from_news: str = Form('')):
     _require_file_access(request)
     from app.services import news_bookmarks
     try:
-        news_bookmarks.save(url, title, note)
+        saved = news_bookmarks.save(url, title, note, create_only=from_news == '1')
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
+    if not saved:
+        return _bookmarks_page(
+            request, article=_bookmark_prefill(url, title), note=note, status_code=409,
+            error='이미 보관한 기사입니다. 보관함 목록에서 기존 메모를 수정할 수 있습니다.',
+        )
     return RedirectResponse('/files/bookmarks', status_code=303)
 
 

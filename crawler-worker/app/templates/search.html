@@ -75,7 +75,7 @@
         </p>
     {% endif %}
 
-    <section class="news-list" data-news-list>
+    <section class="news-list" data-news-list data-bookmark-url="{{ portal_home_url(request) }}files/bookmarks/prepare">
         {% for article in result.articles %}
             {% set stored_relevance = article.nasdaq_relevance if result.category == "KR_WORLD" else none %}
             {% set relevance = stored_relevance if stored_relevance is mapping and stored_relevance.level in ["alert", "archive"] else none %}
@@ -124,6 +124,9 @@
                     <a class="article-link" href="{{ safe_article_url }}" target="_blank" rel="noopener noreferrer">
                         원문 보기 →
                     </a>
+                    {% if safe_article_url != "#" and article_url|length <= 2048 %}
+                        <a class="article-link" href="{{ portal_home_url(request) }}files/bookmarks/prepare?{{ {'url': article_url, 'title': (article.title_ko or article.title or "뉴스")[:500]}|urlencode }}">개인 보관</a>
+                    {% endif %}
                 {% endif %}
             </article>
         {% else %}
@@ -274,6 +277,15 @@
                 link.rel = "noopener noreferrer";
                 link.textContent = "원문 보기 →";
                 card.append(link);
+                if (/^https?:\/\//i.test(article.url) && safeArticleUrl(article.url) !== "#" && article.url.length <= 2048) {
+                    const bookmark = document.createElement("a");
+                    const title = article.title_ko || article.title || "뉴스";
+                    const query = new URLSearchParams({url: article.url, title: Array.from(title).slice(0, 500).join("")});
+                    bookmark.className = "article-link";
+                    bookmark.href = newsList.dataset.bookmarkUrl + "?" + query.toString();
+                    bookmark.textContent = "개인 보관";
+                    card.append(bookmark);
+                }
             }
             fragment.append(card);
         });

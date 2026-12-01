@@ -9,7 +9,14 @@
 {% include "file_workspace_nav.html" %}
 
 <section class="file-section file-tools" aria-label="개인 기사 보관함 작업">
-<form class="file-tools-form" action="/files/bookmarks" method="post"><label>기사 주소 <input name="url" type="url" required maxlength="2048"></label><label>제목 <input name="title" required maxlength="500"></label><label>메모 <textarea name="note" maxlength="20000"></textarea></label><button>보관·수정</button></form>
+{% if article_error %}<p role="alert">{{ article_error }} <a href="/files/bookmarks">보관함 목록</a></p>{% endif %}
+<form class="file-tools-form" action="/files/bookmarks" method="post">
+    {% if article %}<input type="hidden" name="from_news" value="1">{% endif %}
+    <label>기사 주소 <input name="url" type="url" required maxlength="2048" value="{{ article.url if article else '' }}"></label>
+    <label>제목 <input name="title" required maxlength="500" value="{{ article.title if article else '' }}"></label>
+    <label>메모 <textarea name="note" maxlength="20000">{{ article_note or '' }}</textarea></label>
+    <button>{{ '보관' if article else '보관·수정' }}</button>
+</form>
 <form class="file-tools-form" method="get" action="/files/bookmarks"><label>제목·메모·주소 검색 <input name="q" value="{{ listing.q }}" maxlength="200"></label><button>검색</button><a href="/files/bookmarks">전체 보기</a></form>
 <p role="status">총 {{ listing.total }}개 · {{ listing.page }} / {{ listing.pages }}페이지</p>
 <nav aria-label="기사 보관함 페이지">{% if listing.page > 1 %}<a href="/files/bookmarks?{{ {'q': listing.q, 'page': listing.page-1}|urlencode }}">이전</a>{% endif %} {% if listing.page < listing.pages %}<a href="/files/bookmarks?{{ {'q': listing.q, 'page': listing.page+1}|urlencode }}">다음</a>{% endif %}</nav>

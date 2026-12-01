@@ -481,7 +481,7 @@ def memo_timestamp_segments(content: str) -> list[dict[str, Any]]:
     return segments
 
 
-def search_videos_and_memos(query: str, limit: int = 5) -> list[dict[str, Any]]:
+def search_videos_and_memos(query: str, limit: int = 5, *, memos_only: bool = False) -> list[dict[str, Any]]:
     init_db()
     query = query.strip()
     if not query:
@@ -516,11 +516,23 @@ def search_videos_and_memos(query: str, limit: int = 5) -> list[dict[str, Any]]:
                     PARTITION BY video_id ORDER BY rank, memo_updated DESC, memo_id DESC
                 ) AS video_rank FROM matches
             )
-            SELECT * FROM ranked WHERE video_rank = 1
-            ORDER BY rank, video_updated DESC, video_id DESC LIMIT ?
+            SELECT * FROM ranked
+            WHERE (? = 0 AND video_rank = 1) OR (? = 1 AND memo_id IS NOT NULL)
+            ORDER BY rank, video_updated DESC, video_id DESC, memo_updated DESC, memo_id DESC LIMIT ?
             """),
-            (query, query, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, limit),
+            (query, query, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, int(memos_only), int(memos_only), limit),
         ).fetchall()
+
+    if memos_only:
+        return [
+            {
+                "title": row["memo_title"],
+                "description": row["video_title"],
+                "snippet": _snippet(row["memo_content"], query=query),
+                "url": f"/videos/{row['video_id']}#memo-{row['memo_id']}",
+            }
+            for row in rows
+        ]
 
     return [
         {

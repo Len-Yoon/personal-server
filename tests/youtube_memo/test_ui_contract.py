@@ -75,6 +75,32 @@ class YoutubeMemoUiContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_home_saved_memo_search_links_each_matching_memo(self):
+        with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
+            from app.services import memo_service
+
+            parent = memo_service.create_or_get_video("https://www.youtube.com/watch?v=dQw4w9WgXcQ", title_fetcher=lambda *_args: "영상 이름")
+            memo_service.create_memo(parent["id"], "첫 50% 메모", "내용")
+            memo_service.create_memo(parent["id"], "두 번째 메모", "달성률 50%")
+            memo_service.create_memo(parent["id"], "제외 메모", "500 달성")
+            matching = [memo for memo in memo_service.list_memos(parent["id"]) if memo["title"] != "제외 메모"]
+            detail_path = f"/videos/{parent['id']}"
+            with TestClient(app) as client:
+                search = client.get("/", params={"memo_q": "50%"})
+                detail = client.get(detail_path)
+                empty = client.get("/", params={"memo_q": "찾을 수 없는 검색어"})
+                portal_api = client.get("/api/search", params={"q": "50%"})
+
+        self.assertEqual(search.status_code, 200)
+        self.assertIn("내 메모 검색", search.text)
+        self.assertIn("검색 조건에 맞는 메모가 없습니다.", empty.text)
+        self.assertEqual(len(matching), 2)
+        for memo in matching:
+            self.assertIn(f'href="{detail_path}#memo-{memo["id"]}"', search.text)
+            self.assertIn(f'id="memo-{memo["id"]}"', detail.text)
+        self.assertNotIn("제외 메모", search.text)
+        self.assertEqual([hit["url"] for hit in portal_api.json()["results"]], [detail_path])
+
     def test_public_write_controls_are_disabled_and_login_restores_authenticated_forms(self):
         with patch.dict(os.environ, {"DELETE_PASSWORD": "test-draft-password"}), tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
             from app.services import memo_service

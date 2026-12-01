@@ -143,6 +143,7 @@ async def home(
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
     tag: str = Query(default=""),
+    memo_q: str = Query(default="", max_length=200),
 ):
     results = []
     error = ""
@@ -161,6 +162,8 @@ async def home(
         request=request, name="home.html",
         context={
             "request": request,
+            "memo_query": memo_q.strip(),
+            "memo_results": search_books_and_memos(memo_q, limit=20, memos_only=True) if memo_q.strip() else [],
             "title": "책 메모장",
             "query": q,
             "active_tag": active_tag,

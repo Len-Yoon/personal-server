@@ -129,13 +129,20 @@ templates.env.globals["portal_home_url_for_request"] = _portal_home_url
 
 
 @app.get("/")
-def home(request: Request, page: int = Query(default=1, ge=1), tag: str = ""):
+def home(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    tag: str = "",
+    memo_q: str = Query(default="", max_length=200),
+):
     selected_tag = tag.strip()
     videos, total_videos, current_page, available_tags = list_home(page, tag=selected_tag)
     return templates.TemplateResponse(
         request=request, name="home.html",
         context={
             "request": request,
+            "memo_query": memo_q.strip(),
+            "memo_results": search_videos_and_memos(memo_q, limit=20, memos_only=True) if memo_q.strip() else [],
             "title": "유튜브 메모장",
             "videos": videos,
             "total_videos": total_videos,
