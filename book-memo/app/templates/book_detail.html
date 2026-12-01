@@ -191,7 +191,7 @@
 
         <div class="memo-list">
             {% for memo in memos %}
-                <article class="memo-card">
+                <article class="memo-card" id="memo-{{ memo.id }}">
                     <details>
                         <summary>
                             <span>
@@ -309,6 +309,20 @@
 <script src="/static/js/memo-trash.js?v=20261014-1"></script>
 <script src="/static/js/form-drafts.js?v=20261006-write-reliability-1"></script>
 <script>
+function openLinkedMemo() {
+    const hash = window.location.hash;
+    if (!/^#memo-[0-9]+$/.test(hash)) return;
+    const card = document.getElementById(hash.slice(1));
+    const body = card?.querySelector(".memo-card > details");
+    if (body) {
+        body.open = true;
+        card.scrollIntoView();
+    }
+}
+
+openLinkedMemo();
+window.addEventListener("hashchange", openLinkedMemo);
+
 const redirectToWriteLogin = () => {
     return window.MemoDrafts.redirectToLogin();
 };

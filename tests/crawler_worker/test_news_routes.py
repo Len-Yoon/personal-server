@@ -309,6 +309,7 @@ class CrawlerWorkerNewsRouteTests(unittest.TestCase):
         self.assertIn('<section class="hero compact">', response.text)
         self.assertIn("<h1>Investing.com 뉴스</h1>", response.text)
         self.assertIn('class="article-link" href="https://example.com/fed-rates"', response.text)
+        self.assertIn('/files/bookmarks/prepare?url=https%3A%2F%2Fexample.com%2Ffed-rates&amp;title=', response.text)
 
     def test_category_page_omits_placeholder_when_article_has_no_summary(self):
         app = self.load_app()
@@ -477,6 +478,7 @@ class CrawlerWorkerNewsRouteTests(unittest.TestCase):
         self.assertIn("<h1>보관 뉴스</h1>", response.text)
         self.assertIn('class="search-form saved-search-form" action="/saved" method="get"', response.text)
         self.assertIn('class="article-link" href="https://example.com/chip-exports"', response.text)
+        self.assertIn('/files/bookmarks/prepare?url=https%3A%2F%2Fexample.com%2Fchip-exports&amp;title=', response.text)
 
     def test_saved_page_filters_by_collection_date_and_preserves_filters_on_next_page(self):
         app = self.load_app()

@@ -1724,6 +1724,20 @@ textarea:focus {
 .file-tools-form input, .file-tools-form textarea { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: max(1em, 16px); }
 .file-tools-form textarea { min-height: 110px; resize: vertical; }
 .file-tools-form button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 10px; background: var(--accent); color: var(--bg-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.file-move-dialog {
+    width: min(calc(100% - 32px), 480px);
+    padding: 24px;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+.file-move-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.file-move-dialog p { color: var(--text-secondary); }
+.file-move-dialog .file-tools-form { flex-direction: column; align-items: stretch; margin-bottom: 0; }
+.file-move-dialog .file-tools-form label { flex: none; }
+.file-move-dialog .command-actions { justify-content: flex-end; }
+.file-move-dialog .command-actions button { flex-basis: auto; }
 .file-tools article { margin-top: 24px; border-top: 1px solid var(--card-border); padding-top: 12px; }
 .file-tools :is(li, p) { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .file-tools-form label, .file-tools-form button { flex-basis: 100%; } }

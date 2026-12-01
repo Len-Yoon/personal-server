@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run explicit isolated Chromium smoke: login, upload, trash, search retry.
+"""Run explicit isolated Chromium smoke: login, upload, move, trash, search retry.
 
 Setup: pip install -r tests/browser/requirements.browser.txt
        python -m playwright install chromium
@@ -46,13 +46,50 @@ def smoke(page, base, scratch, expect):
     expect(page.locator('#file-upload-input')).to_be_attached()
     # The DOM can appear while the external helper still blocks inline handlers.
     page.wait_for_function("() => typeof uploadFiles === 'function'")
+    destination = scratch / 'files/archive'
+    destination.mkdir()
+    (destination / 'conflict.txt').write_bytes(b'keep existing file')
     completed_write(page, base + '/files/uploads', lambda: page.locator('#file-upload-input').set_input_files({
         'name': 'smoke-upload.txt', 'mimeType': 'text/plain', 'buffer': b'isolated browser fixture',
     }))
     tile = page.locator('[data-item-path="smoke-upload.txt"]')
     expect(tile).to_be_visible()
     assert (scratch / 'files/smoke-upload.txt').read_bytes() == b'isolated browser fixture', 'uploaded file content mismatch'
-    # Upload reloads the document; wait for its new handlers before deleting.
+    # Upload reloads the document; wait for its new handlers before selecting.
+    page.wait_for_function("() => typeof uploadFiles === 'function'")
+    move = page.locator('#move-selection')
+    expect(move).to_be_disabled()
+    tile.click()
+    expect(move).to_be_enabled()
+    folder = page.locator('[data-item-path="archive"]')
+    folder.click()
+    expect(move).to_be_disabled()
+    folder.click()
+    move.click()
+    dialog = page.locator('#move-selection-dialog')
+    expect(dialog.locator('input[name="path"]')).to_have_value('smoke-upload.txt')
+    expect(dialog.locator('input[name="destination"]')).to_have_value('')
+    expect(dialog.locator('input[name="name"]')).to_have_value('smoke-upload.txt')
+    dialog.get_by_role('button', name='취소', exact=True).click()
+    expect(dialog).to_be_hidden()
+    move.click()
+    dialog.locator('input[name="destination"]').fill('archive')
+    dialog.locator('input[name="name"]').fill('conflict.txt')
+    with page.expect_response(lambda response: response.url == base + '/files/move') as collision:
+        dialog.get_by_role('button', name='적용', exact=True).click()
+    assert collision.value.status == 409
+    expect(page.locator('#move-error')).to_contain_text('이미 같은 이름')
+    retry = page.locator('form[action="/files/move"]')
+    expect(retry.locator('input[name="path"]')).to_have_value('smoke-upload.txt')
+    expect(retry.locator('input[name="destination"]')).to_have_value('archive')
+    expect(retry.locator('input[name="name"]')).to_have_value('conflict.txt')
+    retry.locator('input[name="name"]').fill('renamed.txt')
+    retry.get_by_role('button', name='이동·이름 변경', exact=True).click()
+    tile = page.locator('[data-item-path="archive/renamed.txt"]')
+    expect(tile).to_be_visible()
+    assert not (scratch / 'files/smoke-upload.txt').exists(), 'source file remains after move'
+    assert (destination / 'renamed.txt').read_bytes() == b'isolated browser fixture', 'moved file content mismatch'
+    assert (destination / 'conflict.txt').read_bytes() == b'keep existing file', 'collision overwrote file'
     page.wait_for_function("() => typeof uploadFiles === 'function'")
     tile.click()
     def answer(dialog):
@@ -65,10 +102,10 @@ def smoke(page, base, scratch, expect):
     page.on('dialog', answer)
     completed_write(page, base + '/files/trash', lambda: page.locator('#delete-selection').click())
     expect(tile).to_have_count(0)
-    assert not (scratch / 'files/smoke-upload.txt').exists(), 'deleted tile disappeared but file remains'
+    assert not (destination / 'renamed.txt').exists(), 'deleted tile disappeared but file remains'
     entries = list((scratch / 'files/.trash').glob('*/metadata.json'))
     assert len(entries) == 1, f'expected one trash entry, found {len(entries)}'
-    assert json.loads(entries[0].read_text())['path'] == 'smoke-upload.txt', 'trash metadata path mismatch'
+    assert json.loads(entries[0].read_text())['path'] == 'archive/renamed.txt', 'trash metadata path mismatch'
     assert (entries[0].parent / 'item').read_bytes() == b'isolated browser fixture', 'trashed file content mismatch'
     page.goto(base + '/?q=fixture&source=all')
     news = page.locator('[data-search-source="news"]')
@@ -138,7 +175,7 @@ def main(argv=None):
                         raise
                 finally:
                     browser.close()
-            print('portal_browser_smoke=PASS login=PASS upload=PASS trash=PASS search_retry=PASS isolated=true')
+            print('portal_browser_smoke=PASS login=PASS upload=PASS move=PASS trash=PASS search_retry=PASS isolated=true')
             return 0
         except Exception as error:
             print(f'portal_browser_smoke=FAIL type={type(error).__name__} reason={error}')

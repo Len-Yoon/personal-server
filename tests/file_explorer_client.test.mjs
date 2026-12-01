@@ -102,6 +102,10 @@ function bootFileExplorer(savedView = "list") {
         "#selected-count": new TestElement(),
         "#clear-selection": new TestElement(),
         "#download-selection": new TestElement(),
+        "#move-selection": new TestElement(),
+        "#move-selection-dialog": new TestElement(),
+        "#move-selection-form": new TestElement(),
+        "#cancel-move-selection": new TestElement(),
         "#delete-selection": new TestElement(),
         "#new-folder": new TestElement(),
         "#pick-files": new TestElement(),
@@ -181,10 +185,13 @@ test("파일 탐색기 클라이언트 동작은 검색·정렬·보기 전환·
     elements["#file-sort"].dispatch("change");
     assert.deepEqual(fileGrid.children, [report, folder]);
 
+    assert.equal(elements["#move-selection"].disabled, true);
     report.dispatch("keydown", { key: " " });
     assert.equal(report.getAttribute("aria-selected"), "true");
+    assert.equal(elements["#move-selection"].disabled, false);
     report.dispatch("keydown", { key: "Escape" });
     assert.equal(report.getAttribute("aria-selected"), "false");
+    assert.equal(elements["#move-selection"].disabled, true);
 
     report.dispatch("keydown", { key: "a", ctrlKey: true });
     assert.equal(report.getAttribute("aria-selected"), "true");

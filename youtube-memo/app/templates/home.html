@@ -71,6 +71,31 @@
             </form>
     </section>
 
+    <section class="panel" id="memo-search">
+        <h2>내 메모 검색</h2>
+        <form class="url-form" action="/#memo-search" method="get">
+            {% if selected_tag %}<input type="hidden" name="tag" value="{{ selected_tag }}">{% endif %}
+            <input type="search" name="memo_q" aria-label="메모 제목 또는 본문" value="{{ memo_query }}"
+                placeholder="메모 제목 또는 본문" maxlength="200" required>
+            <button type="submit">메모 검색</button>
+        </form>
+        {% if memo_query %}
+            {% if memo_results %}
+                <ul>
+                    {% for memo in memo_results %}
+                        <li>
+                            <a class="text-link" href="{{ memo.url }}">{{ memo.title }}</a>
+                            <span>· {{ memo.description }}</span>
+                            {% if memo.snippet %}<p>{{ memo.snippet }}</p>{% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p role="status">검색 조건에 맞는 메모가 없습니다.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+
     <section class="panel export-panel">
         <div class="section-header">
             <div>

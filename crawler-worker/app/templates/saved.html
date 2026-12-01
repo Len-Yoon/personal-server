@@ -82,6 +82,9 @@
                     <a class="article-link" href="{{ safe_article_url }}" target="_blank" rel="noopener noreferrer">
                         원문 보기 →
                     </a>
+                    {% if safe_article_url != "#" and article_url|length <= 2048 %}
+                        <a class="article-link" href="{{ portal_home_url(request) }}files/bookmarks/prepare?{{ {'url': article_url, 'title': (item.title_ko or item.title or "뉴스")[:500]}|urlencode }}">개인 보관</a>
+                    {% endif %}
                 </div>
             </article>
         {% else %}

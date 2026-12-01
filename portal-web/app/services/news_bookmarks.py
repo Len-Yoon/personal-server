@@ -28,18 +28,30 @@ def _connect():
         conn.close()
 
 
-def save(url, title, note):
+def article_fields(url, title):
     url, title = url.strip(), title.strip()
     try:
         parsed = urlsplit(url)
         valid = parsed.scheme in {'http', 'https'} and parsed.hostname and not parsed.username and not parsed.password
     except ValueError:
         valid = False
-    if not valid or len(url) > 2048 or any(ord(c) < 32 for c in url) or not title or len(title) > 500 or len(note) > 20000:
+    if not valid or len(url) > 2048 or any(ord(c) < 32 for c in url) or not title or len(title) > 500:
         raise ValueError('기사 주소·제목·메모 길이를 확인해주세요.')
-    # Store URL only: never fetch it or allow it to influence crawler requests.
+    return url, title
+
+
+def save(url, title, note, *, create_only=False):
+    url, title = article_fields(url, title)
+    if len(note) > 20000:
+        raise ValueError('기사 주소·제목·메모 길이를 확인해주세요.')
+    conflict = 'DO NOTHING' if create_only else 'DO UPDATE SET title=excluded.title,note=excluded.note'
+    # Store URL only. It is never fetched.
     with _connect() as conn:
-        conn.execute('INSERT INTO bookmarks(url,title,note,saved_at) VALUES(?,?,?,?) ON CONFLICT(url) DO UPDATE SET title=excluded.title,note=excluded.note', (url, title, note, datetime.now(timezone.utc).isoformat()))
+        saved = conn.execute(
+            'INSERT INTO bookmarks(url,title,note,saved_at) VALUES(?,?,?,?) ON CONFLICT(url) ' + conflict,
+            (url, title, note, datetime.now(timezone.utc).isoformat()),
+        )
+        return saved.rowcount != 0
 
 
 def listing():

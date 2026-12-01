@@ -37,11 +37,38 @@ class BookmarkTests(unittest.TestCase):
         items=self.service.listing()
         self.assertEqual(len(items),1)
         self.assertEqual(items[0]['note'],'Changed')
+
         for url in ['javascript:alert(1)','file:///etc/passwd','https://user:pass@example.org','https://example.org/\nsecret']:
             with self.assertRaises(ValueError):
                 self.service.save(url,'Title','Note')
         self.service.delete(items[0]['id'])
         self.assertEqual(self.service.listing(),[])
+
+    def test_news_prefill_survives_login_and_does_not_overwrite_existing_note(self):
+        article = {'url': 'https://example.org/news?one=1&two=2', 'title': '기사 "<제목>"'}
+        headers = {'Origin': 'http://testserver'}
+        landing = self.client.get('/files/bookmarks/prepare', params=article)
+        self.assertEqual(landing.status_code, 200)
+        self.assertEqual(landing.headers['cache-control'], 'no-store')
+        self.assertIn('name="article_url"', landing.text)
+        self.assertEqual(self.service.listing(), [])
+        login = self.client.post('/files/login', data={
+            'password': 'password', 'article_url': article['url'], 'article_title': article['title'],
+        }, headers=headers, follow_redirects=False)
+        self.assertEqual(login.status_code, 303)
+        self.assertTrue(login.headers['location'].startswith('/files/bookmarks/prepare?'))
+        prefilled = self.client.get(login.headers['location'])
+        self.assertIn('one=1&amp;two=2', prefilled.text)
+        self.assertIn('&lt;제목&gt;', prefilled.text)
+        first = self.client.post('/files/bookmarks', data={**article, 'from_news': '1', 'note': '기존 메모'},
+                                 headers=headers, follow_redirects=False)
+        self.assertEqual(first.status_code, 303)
+        repeat = self.client.post('/files/bookmarks', data={**article, 'from_news': '1'}, headers=headers)
+        self.assertEqual(repeat.status_code, 409)
+        self.assertEqual(self.service.listing()[0]['note'], '기존 메모')
+        self.assertEqual(self.client.get('/files/bookmarks/prepare', params={
+            'url': 'javascript:alert(1)', 'title': '잘못된 주소',
+        }).status_code, 400)
 
     def test_pagination_search_and_literal_sql_characters(self):
         with self.service._connect() as conn:

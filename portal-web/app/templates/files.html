@@ -37,6 +37,7 @@
     <div class="desktop-toolbar file-command-bar" role="toolbar" aria-label="파일 명령">
         <div class="command-actions" role="group" aria-label="선택 항목 작업">
             <button id="download-selection" type="button" disabled>다운로드</button>
+            <button id="move-selection" type="button" aria-haspopup="dialog" disabled>이동·이름 변경</button>
             <button id="new-folder" type="button">새 폴더</button>
             <button id="pick-files" type="button">업로드</button>
             <button id="delete-selection" type="button">휴지통으로</button>
@@ -60,6 +61,20 @@
         <span class="selection-summary"><strong id="selected-count">0</strong>개 선택됨</span>
         <input id="file-upload-input" type="file" multiple hidden>
     </div>
+    <dialog id="move-selection-dialog" class="file-move-dialog" aria-labelledby="move-selection-title">
+        <h2 id="move-selection-title">이동·이름 변경</h2>
+        <p>대상 폴더는 미리 만들어두세요. 같은 이름의 항목은 덮어쓰지 않습니다.</p>
+        <form id="move-selection-form" class="file-tools-form" action="/files/move" method="post">
+            <input type="hidden" name="tools_form" value="1">
+            <label>선택한 경로 <input name="path" readonly></label>
+            <label>대상 폴더 <input name="destination" placeholder="비워두면 파일함 루트"></label>
+            <label>새 이름 <input name="name" placeholder="비워두면 현재 이름" autofocus></label>
+            <div class="command-actions">
+                <button type="submit">적용</button>
+                <button id="cancel-move-selection" type="button">취소</button>
+            </div>
+        </form>
+    </dialog>
     <div id="upload-feedback" hidden>
         <progress id="upload-progress" max="100" value="0" aria-label="업로드 전송 진행률"></progress>
         <p id="upload-status" role="status" aria-live="polite"></p>
@@ -205,6 +220,9 @@ if (dropZone) {
 const selectedCount = document.querySelector("#selected-count");
 const clearSelection = document.querySelector("#clear-selection");
 const downloadSelection = document.querySelector("#download-selection");
+const moveSelection = document.querySelector("#move-selection");
+const moveDialog = document.querySelector("#move-selection-dialog");
+const moveForm = document.querySelector("#move-selection-form");
 const deleteSelection = document.querySelector("#delete-selection");
 const newFolder = document.querySelector("#new-folder");
 const pickFiles = document.querySelector("#pick-files");
@@ -231,6 +249,7 @@ function updateSelectionToolbar() {
     const count = selectedTiles().length;
     selectedCount.textContent = count;
     downloadSelection.disabled = count === 0;
+    moveSelection.disabled = count !== 1;
     deleteSelection.disabled = count === 0;
     clearSelection.disabled = count === 0;
 }
@@ -406,6 +425,22 @@ fileInput?.addEventListener("change", async () => {
     }
     await uploadFiles(files, dropZone?.dataset.currentPath || "");
 });
+
+moveSelection.addEventListener("click", () => {
+    const items = selectedTiles();
+    if (items.length !== 1) {
+        return;
+    }
+    const item = items[0];
+    moveForm.elements.namedItem("path").value = item.dataset.itemPath;
+    moveForm.elements.namedItem("destination").value = dropZone.dataset.currentPath;
+    const nameField = moveForm.elements.namedItem("name");
+    nameField.value = item.dataset.name;
+    moveDialog.showModal();
+    nameField.select();
+});
+
+document.querySelector("#cancel-move-selection").addEventListener("click", () => moveDialog.close());
 
 downloadSelection?.addEventListener("click", async () => {
     const selectedItems = selectedTiles();
