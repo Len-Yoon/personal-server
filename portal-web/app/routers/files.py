@@ -3,6 +3,7 @@ import secrets
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -33,7 +34,7 @@ FILE_ACCESS_MAX_AGE = 8 * 60 * 60
 
 @router.post("/login")
 def file_login(request: Request, password: str = Form(""), next_path: str = Form(""),
-               article_url: str = Form(""), article_title: str = Form("")):
+               article_url: Annotated[str, Form()] = "", article_title: Annotated[str, Form()] = ""):
     article = _bookmark_prefill(article_url, article_title) if article_url or article_title else None
     destination = '/files/bookmarks/prepare?' + urlencode(article) if article else _directory_url(next_path)
     if not _file_access_required():
