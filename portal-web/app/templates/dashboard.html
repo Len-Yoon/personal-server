@@ -63,7 +63,8 @@
             <option value="youtube"{% if search_source == "youtube" %} selected{% endif %}>유튜브</option>
             <option value="books"{% if search_source == "books" %} selected{% endif %}>책</option>
         </select>
-        <input type="search" name="q" maxlength="500" value="{{ query }}" placeholder="검색어 입력">
+        <label class="sr-only" for="global-search-query">검색어</label>
+        <input id="global-search-query" type="search" name="q" maxlength="500" value="{{ query }}" placeholder="검색어 입력">
         <button type="submit">검색</button>
     </form>
 
