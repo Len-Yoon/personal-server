@@ -1,10 +1,21 @@
+import importlib.util
+import io
 import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "public-uptime-monitor.yml"
+EXTERNAL_MONITOR_PATH = ROOT / "infra" / "k8s" / "tools" / "external-uptime-monitor.py"
+FUNCTIONAL_PROBE_PATH = ROOT / ".github" / "workflows" / "public-functional-probe.yml"
 MONITOR_PATH_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "public-uptime-monitor-path.yml"
 CI_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 CI_TEST_MATRIX_PATH = ROOT / "tests" / "ci_test_matrix.json"
@@ -14,6 +25,145 @@ PUBLIC_HEALTH_TARGETS = {
     "youtube_memo": "https://memo.len.pe.kr/health",
     "book_memo": "https://books.len.pe.kr/health",
 }
+
+
+class ExternalUptimeMonitorTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("external_uptime_monitor", EXTERNAL_MONITOR_PATH)
+        self.monitor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.monitor)
+
+    def test_probe_requires_exact_status_and_service_identity(self):
+        for reply, expected in (
+            (b'{"service":"portal-web","status":"ok"}\n200', "ok"),
+            (b'{"service":"book-memo","status":"ok"}\n200', "unexpected_response"),
+            (b'{"service":"portal-web","status":"ok"}\n302', "unexpected_http_status"),
+            (b'not-json\n200', "invalid_response"),
+        ):
+            with self.subTest(expected=expected), patch.object(
+                self.monitor.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, reply)
+            ) as curl:
+                result = self.monitor.probe("portal-web", self.monitor.TARGETS["portal-web"])
+                self.assertEqual(result["result"], expected)
+                self.assertNotIn("--location", curl.call_args.args[0])
+
+    def test_heartbeat_can_pass_during_outage_without_exposing_url(self):
+        heartbeat = "https://heartbeat.example.test/private-id"
+        output = io.StringIO()
+        pulse = subprocess.CompletedProcess([], 0, b"\n204")
+        with patch.object(self.monitor, "probe", return_value={"result": "request_failed"}), patch.object(
+            self.monitor.subprocess, "run", return_value=pulse
+        ) as curl, redirect_stdout(output):
+            self.assertFalse(self.monitor.run_round(heartbeat, 0, 0))
+        args, kwargs = curl.call_args
+        self.assertNotIn(heartbeat, args[0])
+        self.assertIn(heartbeat.encode(), kwargs["input"])
+        self.assertNotIn(heartbeat, output.getvalue())
+        evidence = json.loads(output.getvalue())
+        self.assertEqual(evidence["heartbeat"], "ok")
+        self.assertTrue(all(v["result"] == "request_failed" for v in evidence["targets"].values()))
+
+    def test_monotonic_schedule_counts_skipped_slots_and_resumes(self):
+        with patch.object(sys, "argv", ["monitor", "--heartbeat-url-file", "heartbeat"]), patch.object(
+            self.monitor, "heartbeat_url", return_value="https://heartbeat.example.test/fixture"
+        ), patch.object(self.monitor.time, "monotonic", side_effect=[100, 100, 225, 225, 280]), patch.object(
+            self.monitor.time, "sleep"
+        ) as sleep, patch.object(
+            self.monitor, "run_round", side_effect=[True, InterruptedError("fixture complete")]
+        ) as rounds, self.assertRaises(InterruptedError):
+            self.monitor.main()
+        self.assertEqual([call.args[1:] for call in rounds.call_args_list], [(2, 5), (0, 0)])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0, 55])
+
+    def test_heartbeat_file_must_be_private_regular_and_not_a_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private = root / "credential"
+            private.write_text("https://heartbeat.example.test/private-id", encoding="ascii")
+            private.chmod(0o600)
+            self.assertEqual(self.monitor.heartbeat_url(private), "https://heartbeat.example.test/private-id")
+            symlink = root / "symlink"
+            symlink.symlink_to(private)
+            with self.assertRaises(OSError):
+                self.monitor.heartbeat_url(symlink)
+            fifo = root / "fifo"
+            os.mkfifo(fifo, 0o600)
+            with self.assertRaises(ValueError):
+                self.monitor.heartbeat_url(fifo)
+            private.chmod(0o640)
+            with self.assertRaises(ValueError):
+                self.monitor.heartbeat_url(private)
+
+
+class PublicFunctionalProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = FUNCTIONAL_PROBE_PATH.read_text(encoding="utf-8")
+
+    def test_workflow_is_manual_only_and_has_no_authenticated_side_effects(self):
+        self.assertIn("on:\n  workflow_dispatch:\n", self.workflow)
+        self.assertIn("permissions: {}", self.workflow)
+        self.assertNotIn("schedule:", self.workflow)
+        self.assertNotIn("secrets.", self.workflow)
+        self.assertNotIn("uses:", self.workflow)
+        self.assertNotIn("--location", self.workflow)
+        self.assertIn("--max-time 10 --max-filesize 16384", self.workflow)
+        expected = ("portal-web", "crawler-worker", "youtube-memo", "book-memo")
+        for service, url in zip(expected, PUBLIC_HEALTH_TARGETS.values(), strict=True):
+            self.assertIn(f"service: {service}\n            origin: {url.removesuffix('/health')}", self.workflow)
+
+    def run_probe(self, health_code, health_body, ready_code, ready_body):
+        stub = textwrap.dedent('''
+            curl() {
+              [[ "$1" == --disable ]] || return 99
+              while [[ "$1" != --output ]]; do shift; done
+              local file="$2"
+              case "${!#}" in
+                https://example.test/health)
+                  [[ "$HEALTH_CODE" != timeout ]] || return 28
+                  printf '%s' "$HEALTH_BODY" > "$file"
+                  printf '%s' "$HEALTH_CODE"
+                  ;;
+                https://example.test/ready)
+                  printf '%s' "$READY_BODY" > "$file"
+                  printf '%s' "$READY_CODE"
+                  ;;
+                *) return 99 ;;
+              esac
+            }
+        ''')
+        script = textwrap.dedent(self.workflow.split("        run: |\n", 1)[1])
+        return subprocess.run(
+            ["bash", "-c", stub + script],
+            env={**os.environ, "PROBE_ORIGIN": "https://example.test", "PROBE_SERVICE": "portal-web",
+                 "HEALTH_CODE": health_code, "HEALTH_BODY": health_body,
+                 "READY_CODE": ready_code, "READY_BODY": ready_body},
+            text=True, capture_output=True, timeout=10,
+        )
+
+    def test_probe_requires_exact_http_status_service_and_readiness(self):
+        health = '{"service":"portal-web","status":"ok"}'
+        ready = '{"service":"portal-web","status":"ready","extra":"private-data"}'
+        result = self.run_probe("200", health, "200", ready)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["portal-web health passed", "portal-web ready passed"])
+
+        cases = (
+            ("timeout", health, "200", ready, "health transport_failed"),
+            ("301", health, "200", ready, "health unexpected_http_status"),
+            ("200", health.replace("portal-web", "book-memo"), "200", ready, "health unexpected_response"),
+            ("200", health, "503", ready, "ready unexpected_http_status"),
+            ("200", health, "200", ready.replace('"ready"', '"not_ready"'), "ready unexpected_response"),
+            ("200", health, "200", "private-data invalid JSON", "ready unexpected_response"),
+            ("200", health, "200", "{} " + ready, "ready unexpected_response"),
+        )
+        for health_code, health_body, ready_code, ready_body, failure in cases:
+            with self.subTest(failure=failure):
+                result = self.run_probe(health_code, health_body, ready_code, ready_body)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(failure, result.stderr)
+                if failure.startswith("health"):
+                    self.assertIn("portal-web ready passed", result.stdout)
+                self.assertNotIn("private-data", result.stdout + result.stderr)
 
 
 class PublicUptimeMonitorTests(unittest.TestCase):

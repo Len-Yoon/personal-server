@@ -1,0 +1,61 @@
+name: Public Service Functional Probe
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: portal-web
+            origin: https://len.pe.kr
+          - service: crawler-worker
+            origin: https://news.len.pe.kr
+          - service: youtube-memo
+            origin: https://memo.len.pe.kr
+          - service: book-memo
+            origin: https://books.len.pe.kr
+    steps:
+      - name: Check liveness and read-only readiness
+        env:
+          PROBE_SERVICE: ${{ matrix.service }}
+          PROBE_ORIGIN: ${{ matrix.origin }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+
+          check() {
+            local endpoint="$1" expected_status="$2" status_code
+            if ! status_code=$(curl --disable --silent --proto '=https' \
+                --connect-timeout 5 --max-time 10 --max-filesize 16384 \
+                --header 'Cache-Control: no-cache' --output "$body" \
+                --write-out '%{http_code}' "$PROBE_ORIGIN/$endpoint"); then
+              printf '%s %s transport_failed\n' "$PROBE_SERVICE" "$endpoint" >&2
+              return 1
+            fi
+            if [[ "$status_code" != 200 ]]; then
+              printf '%s %s unexpected_http_status\n' "$PROBE_SERVICE" "$endpoint" >&2
+              return 1
+            fi
+            if ! jq -es --arg service "$PROBE_SERVICE" --arg status "$expected_status" \
+                'length == 1 and (.[0] | type == "object" and .service == $service and .status == $status)' \
+                "$body" >/dev/null 2>&1; then
+              printf '%s %s unexpected_response\n' "$PROBE_SERVICE" "$endpoint" >&2
+              return 1
+            fi
+            printf '%s %s passed\n' "$PROBE_SERVICE" "$endpoint"
+          }
+
+          failed=0
+          check health ok || failed=1
+          check ready ready || failed=1
+          exit "$failed"
