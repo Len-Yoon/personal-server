@@ -772,7 +772,7 @@ def search_books_and_memos(query: str, limit: int = 5, *, memos_only: bool = Fal
             SELECT book_id, book_title, authors, progress_percent, memo_id, memo_title, memo_content, relevance
             FROM ranked
             WHERE (? = 0 AND hit_rank = 1) OR (? = 1 AND memo_id IS NOT NULL)
-            ORDER BY relevance, book_updated_at DESC, memo_created_at DESC, book_id DESC
+            ORDER BY relevance, book_updated_at DESC, memo_created_at DESC, book_id DESC, memo_id DESC
             LIMIT ?
             """),
             (query, query, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, int(memos_only), int(memos_only), limit),
