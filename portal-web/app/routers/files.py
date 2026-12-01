@@ -371,7 +371,7 @@ def file_tools(request: Request, q: str = '', page: int = 1):
         trash_page = file_management.trash_page(page=page)
     except (ValueError, OSError):
         raise HTTPException(400, '파일 관리 정보를 확인할 수 없습니다.') from None
-    return templates.TemplateResponse(request=request, name='file_tools.html', context={'request': request, 'title': '파일 검색·휴지통', 'q': q, 'results': results, 'trash_items': trash_page['items'], 'trash_page': trash_page})
+    return templates.TemplateResponse(request=request, name='file_tools.html', context={'request': request, 'portal_home_url': portal_home_url(request_host_from_headers(request.headers)), 'title': '파일 검색·휴지통', 'q': q, 'results': results, 'trash_items': trash_page['items'], 'trash_page': trash_page})
 
 
 @router.post('/move')
@@ -429,7 +429,7 @@ def bookmarks_home(request: Request, q: str = '', page: int = 1):
         result = news_bookmarks.page(q=q, page=page)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
-    return templates.TemplateResponse(request=request, name='news_bookmarks.html', context={'request': request, 'title': '개인 기사 보관함', 'bookmarks': result['items'], 'listing': result})
+    return templates.TemplateResponse(request=request, name='news_bookmarks.html', context={'request': request, 'portal_home_url': portal_home_url(request_host_from_headers(request.headers)), 'title': '개인 기사 보관함', 'bookmarks': result['items'], 'listing': result})
 
 
 @router.post('/bookmarks')
@@ -459,7 +459,7 @@ def preview_trash_purge(request: Request, item_id: str = Form(''), older_than_da
         preview = file_management.preview_purge(item_id=item_id or None, older_than_days=int(older_than_days) if older_than_days else None)
     except (ValueError, OSError):
         raise HTTPException(400, '휴지통 항목과 보관 일수를 확인해주세요.') from None
-    return templates.TemplateResponse(request=request, name='file_tools.html', context={'request': request, 'title': '휴지통 영구 삭제 미리보기', 'q': '', 'results': {'items': [], 'truncated': False}, 'trash_items': [], 'trash_page': None, 'purge_preview': preview})
+    return templates.TemplateResponse(request=request, name='file_tools.html', context={'request': request, 'portal_home_url': portal_home_url(request_host_from_headers(request.headers)), 'title': '휴지통 영구 삭제 미리보기', 'q': '', 'results': {'items': [], 'truncated': False}, 'trash_items': [], 'trash_page': None, 'purge_preview': preview})
 
 
 @router.post('/trash/purge')

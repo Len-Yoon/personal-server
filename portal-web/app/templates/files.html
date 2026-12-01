@@ -1,21 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
-<header class="app-header">
-    <a class="home-pill" href="{{ portal_home_url }}" target="_top" aria-label="메인으로 이동">
-        <span class="home-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 10.8L12 3l9 7.8v9.7a.5.5 0 0 1-.5.5h-5.2a.5.5 0 0 1-.5-.5v-5.4H9.2v5.4a.5.5 0 0 1-.5.5H3.5a.5.5 0 0 1-.5-.5v-9.7z"/>
-            </svg>
-        </span>
-        <span>홈</span>
-    </a>
-
-    <div class="app-brand">
-        <span class="brand-dot"></span>
-        <span>FILE VAULT</span>
-    </div>
-</header>
+{% include "file_workspace_header.html" %}
 
 <section class="hero compact-hero">
     <div class="hero-badge">FILE VAULT</div>
@@ -27,10 +13,13 @@
     </p>
 </section>
 
+{% set workspace_page = "files" %}
+{% include "file_workspace_nav.html" %}
+
 <section class="file-section">
     <div class="section-header">
         <div>
-            <h2>저장소</h2><p><a href="/files/tools">전체 검색·이름 변경·이동·휴지통</a> · <a href="/files/bookmarks">개인 기사 보관함</a></p>
+            <h2>저장소</h2>
             {% if directory.breadcrumbs %}
                 <p>
                     <a class="breadcrumb-link" href="/files">파일함</a>

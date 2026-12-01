@@ -4,25 +4,23 @@
     <meta charset="UTF-8">
     <title>{{ title }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="/static/css/style.css?v=20260930-auth-input-3">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261201-form-layout-1">
 </head>
-<body>
+<body class="form-page">
 <div class="background-orb orb-one"></div>
 <div class="background-orb orb-two"></div>
 <main class="container">
-    <section class="panel">
-        <div class="section-header">
-            <div>
-                <h1>메모 쓰기 로그인</h1>
-                <p>영상과 메모를 변경하려면 DELETE_PASSWORD 인증이 필요합니다.</p>
-            </div>
-        </div>
-        {% if error %}<p class="error-text">{{ error }}</p>{% endif %}
+    <section class="panel" aria-labelledby="write-login-title">
+        <a class="text-link" href="/">목록으로 돌아가기</a>
+        <h1 id="write-login-title" class="form-page-title">메모 쓰기 로그인</h1>
+        <p class="form-page-description">영상과 메모를 변경하려면 쓰기 비밀번호가 필요합니다.</p>
+        <label class="form-page-label" for="write-password">쓰기 비밀번호</label>
         <form class="url-form auth-login-form" action="/auth/login" method="post">
             <input type="hidden" name="next_path" value="{{ next_path }}">
-            <input name="password" type="password" autocomplete="current-password" placeholder="쓰기 비밀번호" required autofocus>
+            <input id="write-password" name="password" type="password" autocomplete="current-password" required autofocus{% if error %} aria-invalid="true" aria-describedby="write-login-error"{% endif %}>
             <button type="submit">로그인</button>
         </form>
+        {% if error %}<p id="write-login-error" class="error-text" role="alert">{{ error }}</p>{% endif %}
     </section>
 </main>
 </body>

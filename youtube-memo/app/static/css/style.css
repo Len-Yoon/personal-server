@@ -358,9 +358,10 @@ a {
 
 .auth-login-form input[type="password"] {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 52px;
     height: 52px;
-    font-size: 15px;
+    font-size: 16px;
 }
 
 .url-form input,
@@ -767,6 +768,10 @@ a {
         margin: 0 var(--space-card-sm) 0 calc(var(--space-card-sm) + 31px);
     }
 
+    .form-page .container {
+        padding-top: 24px;
+    }
+
     .url-form {
         flex-direction: column;
         align-items: stretch;
@@ -899,18 +904,22 @@ textarea:focus {
     flex-shrink: 0;
 }
 
-.import-heading {
+.form-page .container {
+    max-width: 640px;
+}
+
+.form-page-title {
     margin: 24px 0 12px;
     font-size: clamp(28px, 3vw, 36px);
 }
 
-.import-description {
+.form-page-description {
     margin: 0 0 24px;
     color: var(--text-secondary);
     line-height: 1.7;
 }
 
-.import-field-label {
+.form-page-label {
     display: block;
     margin-bottom: 10px;
     font-weight: 700;
@@ -984,7 +993,13 @@ textarea:focus {
     margin: 0;
 }
 
-.import-page button:focus-visible,
+.auth-login-form button,
+.import-controls button {
+    min-width: 112px;
+}
+
+.form-page a:focus-visible,
+.form-page button:focus-visible,
 .home-hero .import-link:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 4px;
@@ -996,7 +1011,9 @@ textarea:focus {
         flex-direction: column;
         gap: 16px;
     }
+}
 
+@media (max-width: 720px) {
     .import-controls {
         flex-direction: column;
     }
