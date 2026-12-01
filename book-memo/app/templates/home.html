@@ -130,7 +130,6 @@
                             {% endif %}
                             <form class="book-with-toc-form" action="/books" method="post" data-draft-fields="titles" data-draft-id="book-save-{{ book.isbn }}|{{ book.title }}|{{ book.authors }}">
                 {% if not write_authenticated %}
-                <p>로그인 후 작성할 수 있습니다. <a href="/auth/login?next_path={{ (request.url.path ~ ('?' ~ request.url.query if request.url.query else ''))|urlencode }}">쓰기 로그인</a></p>
                 <fieldset disabled style="display: contents;">
                 {% endif %}
                                 {% for key, value in book.items() %}
