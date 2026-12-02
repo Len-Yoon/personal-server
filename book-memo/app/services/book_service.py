@@ -726,7 +726,7 @@ def update_memo_tags(memo_id: int, tags: str, request_id: str = "", expected_ver
         return row["book_id"]
 
 
-def search_books_and_memos(query: str, limit: int = 5, *, memos_only: bool = False) -> list[dict[str, Any]]:
+def search_books_and_memos(query: str, limit: int = 5) -> list[dict[str, Any]]:
     init_db()
     query = query.strip()
     if not query:
@@ -769,25 +769,13 @@ def search_books_and_memos(query: str, limit: int = 5, *, memos_only: bool = Fal
                     ORDER BY relevance, memo_created_at DESC, memo_id DESC
                 ) AS hit_rank FROM candidates
             )
-            SELECT book_id, book_title, authors, progress_percent, memo_id, memo_title, memo_content, relevance
-            FROM ranked
-            WHERE (? = 0 AND hit_rank = 1) OR (? = 1 AND memo_id IS NOT NULL)
-            ORDER BY relevance, book_updated_at DESC, memo_created_at DESC, book_id DESC, memo_id DESC
+            SELECT book_id, book_title, authors, progress_percent, memo_title, memo_content, relevance
+            FROM ranked WHERE hit_rank = 1
+            ORDER BY relevance, book_updated_at DESC, memo_created_at DESC, book_id DESC
             LIMIT ?
             """),
-            (query, query, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, int(memos_only), int(memos_only), limit),
+            (query, query, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, keyword, limit),
         ).fetchall()
-
-    if memos_only:
-        return [
-            {
-                "title": row["memo_title"],
-                "description": row["book_title"],
-                "snippet": _snippet(row["memo_content"], query=query),
-                "url": f"/books/{row['book_id']}#memo-{row['memo_id']}",
-            }
-            for row in rows
-        ]
 
     return [
         {
