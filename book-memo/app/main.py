@@ -551,6 +551,15 @@ def health():
     }
 
 
+@app.get("/api/continue")
+def continue_items(request: Request):
+    token = os.getenv("PORTAL_CONTINUE_TOKEN", "").encode()
+    authorization = request.headers.get("authorization", "").encode()
+    if len(token) < 32 or not secrets.compare_digest(authorization, b"Bearer " + token):
+        raise HTTPException(404, "Not Found", headers={"Cache-Control": "no-store"})
+    return JSONResponse({"items": book_service.reading_resume()}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/search")
 def search_api(q: str = "", limit: int = 5):
     limit = max(1, min(limit, 20))

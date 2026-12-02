@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import urlencode
 from unittest.mock import patch
 from tests._test_support import prepare_service_import
 
@@ -44,6 +45,97 @@ class FileManagementTests(unittest.TestCase):
         (self.root/'link').symlink_to(outside)
         result = self.manage.search('deep')
         self.assertEqual([i['path'] for i in result['items']], ['folder/deep.txt'])
+
+    def test_scoped_search_skips_hidden_and_link_entries_and_respects_search_budgets(self):
+        folder = self.root / 'folder'
+        deep = folder / 'deep'
+        deep.mkdir()
+        (deep / 'Report.txt').touch()
+        (folder / 'report.txt').touch()
+        (folder / '.report.txt').touch()
+        (self.root / 'report.txt').touch()
+        (folder / 'report-link.txt').symlink_to(self.root / 'report.txt')
+        (folder / 'report-link-folder').symlink_to(self.root, target_is_directory=True)
+        os.mkfifo(folder / 'report-pipe')
+        self.assertEqual(
+            {item['path'] for item in self.manage.search(' REPORT ', scope='folder')['items']},
+            {'folder/deep/Report.txt', 'folder/report.txt'},
+        )
+        with patch.object(self.manage, 'MAX_SEARCH_RESULTS', 1):
+            result = self.manage.search('report', scope='folder')
+            self.assertEqual(len(result['items']), 1)
+            self.assertTrue(result['truncated'])
+
+        hidden = folder / 'hidden-only'
+        hidden.mkdir()
+        for index in range(2):
+            (hidden / f'.report{index}').touch()
+        with patch.object(self.manage, 'MAX_SEARCH_ENTRIES', 1):
+            self.assertEqual(self.manage.search('report', scope='folder/hidden-only'),
+                             {'items': [], 'truncated': True})
+
+    def test_scoped_search_route_auth_results_and_navigation(self):
+        from fastapi.testclient import TestClient
+
+        scope = 'folder/하위 & 공백'
+        matched_folder = f'{scope}/검색 폴더'
+        matched_file = f'{matched_folder}/검색 # 결과.txt'
+        (self.root / matched_folder).mkdir(parents=True)
+        (self.root / matched_file).write_text('fixture content')
+        (self.root / '검색 외부.txt').touch()
+        (self.root / 'link').symlink_to(self.root / scope, target_is_directory=True)
+
+        with TestClient(importlib.import_module('app.main').app) as client:
+            params = {'path': scope, 'q': '검색'}
+            denied = client.get('/files/search', params=params)
+            self.assertEqual(denied.status_code, 401)
+            self.assertNotIn('검색 폴더', denied.text)
+            client.post('/files/login', data={'password': 'fixture-password'}, headers={'Origin': 'http://testserver'})
+
+            listing = client.get('/files', params={'path': scope})
+            self.assertIn('action="/files/search" method="get"', listing.text)
+            self.assertIn('name="path" value="folder/하위 &amp; 공백"', listing.text)
+            result = client.get('/files/search', params=params)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.headers['cache-control'], 'no-store')
+            self.assertNotIn('검색 외부.txt', result.text)
+            self.assertIn(f'href="/files?{urlencode({"path": matched_folder})}"', result.text)
+            self.assertIn(f'href="/files?{urlencode({"path": scope})}"', result.text)
+            download = '/files/download?' + urlencode({'path': matched_file})
+            self.assertIn(f'href="{download}"', result.text)
+            self.assertEqual(client.get(download).content, b'fixture content')
+
+            for unsafe in ('../folder', '/folder', 'folder/.hidden', 'link'):
+                rejected = client.get('/files/search', params={'path': unsafe, 'q': '검색'})
+                self.assertEqual(rejected.status_code, 400, unsafe)
+                self.assertNotIn('검색 폴더', rejected.text)
+            for missing in ('missing', 'memo.txt'):
+                self.assertEqual(client.get('/files/search', params={'path': missing, 'q': '검색'}).status_code, 404)
+            self.assertEqual(client.get('/files/search', params={'q': ' '}).status_code, 400)
+            self.assertIn('검색 조건에 맞는 파일이나 폴더가 없습니다.',
+                          client.get('/files/search', params={'q': 'missing'}).text)
+            with patch.object(self.manage, 'MAX_SEARCH_RESULTS', 1):
+                self.assertIn('검색 한도에 도달했습니다.',
+                              client.get('/files/search', params=params).text)
+
+    def test_scoped_search_never_follows_a_directory_replaced_during_traversal(self):
+        source = self.root / 'folder' / 'swap'
+        source.mkdir()
+        outside = Path(self.temp.name) / 'outside'
+        outside.mkdir()
+        (outside / 'secret.txt').touch()
+        original_open = os.open
+
+        def replace_directory(path, *args, **kwargs):
+            if path == 'swap':
+                source.rmdir()
+                source.symlink_to(outside, target_is_directory=True)
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(self.manage.os, 'open', side_effect=replace_directory):
+            self.assertEqual(self.manage.search('secret', scope='folder'),
+                             {'items': [], 'truncated': False})
+        self.assertTrue(source.is_symlink())
 
     def test_exclusive_move_and_rename_preserve_data(self):
         self.assertEqual(self.manage.move('memo.txt', 'folder', 'renamed.txt'), 'folder/renamed.txt')

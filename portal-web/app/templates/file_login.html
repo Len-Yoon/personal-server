@@ -10,6 +10,7 @@
 <section class="service-section admin-login">
     <form method="post" action="/files/login" class="auth-form">
         <input type="hidden" name="next_path" value="{{ next_path }}">
+        {% if resume %}<input type="hidden" name="resume" value="1">{% endif %}
         {% if article %}
             <input type="hidden" name="article_url" value="{{ article.url }}">
             <input type="hidden" name="article_title" value="{{ article.title }}">

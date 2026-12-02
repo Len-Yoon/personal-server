@@ -67,7 +67,8 @@
         </div>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="reading-progress">
+        {% if book.current_page or book.current_chapter %}<p>읽던 위치 {% if book.current_page %}{{ book.current_page }}쪽{% endif %} {{ book.current_chapter }}</p>{% endif %}
         <details class="editor">
             <summary>읽기 진행 수정</summary>
             <form action="/books/{{ book.id }}/progress" method="post" data-draft-fields="reading_status current_page current_chapter progress_percent" data-draft-id="book-progress-{{ book.id }}">

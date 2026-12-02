@@ -6,13 +6,14 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from fastapi.templating import Jinja2Templates
 
-from app.services import file_store
-from app.services.host_urls import portal_home_url, request_host_from_headers
+from app.services import continue_view, file_store
+from app.services.host_urls import portal_home_url, request_host_from_headers, service_base_urls
 from app.services.security import (
     password_matches,
     append_security_event,
@@ -34,9 +35,14 @@ FILE_ACCESS_MAX_AGE = 8 * 60 * 60
 
 @router.post("/login")
 def file_login(request: Request, password: str = Form(""), next_path: str = Form(""),
-               article_url: Annotated[str, Form()] = "", article_title: Annotated[str, Form()] = ""):
+               article_url: Annotated[str, Form()] = "", article_title: Annotated[str, Form()] = "",
+               resume: Annotated[str, Form()] = ""):
     article = _bookmark_prefill(article_url, article_title) if article_url or article_title else None
-    destination = '/files/bookmarks/prepare?' + urlencode(article) if article else _directory_url(next_path)
+    destination = _directory_url(next_path)
+    if article:
+        destination = '/files/bookmarks/prepare?' + urlencode(article)
+    elif resume == '1':
+        destination = '/files/continue'
     if not _file_access_required():
         return RedirectResponse(url=destination, status_code=303)
 
@@ -47,7 +53,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "잠시 후 다시 시도해주세요.",
             status_code=429,
-            next_path=next_path, article=article,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     configured_password = _file_access_password()
@@ -57,7 +63,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "파일함 비밀번호가 설정되지 않았습니다.",
             status_code=403,
-            next_path=next_path, article=article,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     if not password_matches(password, configured_password):
@@ -67,14 +73,14 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
                 request,
                 "잠시 후 다시 시도해주세요.",
                 status_code=429,
-                next_path=next_path, article=article,
+                next_path=next_path, article=article, resume=resume == "1",
             )
         append_security_event("file_access_password_failed", client=client)
         return _file_login_response(
             request,
             "파일함 비밀번호가 올바르지 않습니다.",
             status_code=403,
-            next_path=next_path, article=article,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     clear_auth_failures("file_access", client)
@@ -115,6 +121,63 @@ def files_home(request: Request, path: str = ""):
             "request": request,
             "title": "파일함",
             "directory": directory,
+            "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
+        },
+    )
+
+
+@router.get("/continue")
+async def continue_home(request: Request, pin: Annotated[str, Query(max_length=1024)] = ""):
+    if not _has_file_access(request):
+        return _file_login_response(request, resume=True)
+    if pin:
+        from app.services import file_management
+
+        try:
+            await run_in_threadpool(file_management.validate_folder, pin)
+        except (ValueError, FileNotFoundError, NotADirectoryError):
+            raise HTTPException(404, "폴더를 찾을 수 없습니다.") from None
+    host = request_host_from_headers(request.headers)
+    books, videos = await continue_view.load_resume_items()
+    return templates.TemplateResponse(
+        request=request, name="continue_view.html",
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        context={
+            "title": "이어서 보기",
+            "portal_home_url": portal_home_url(host),
+            "service_urls": service_base_urls(host),
+            "books": books,
+            "videos": videos,
+            "folder_path": pin,
+        },
+    )
+
+
+@router.get("/search")
+def search_files(request: Request, path: str = "", q: str = ""):
+    _require_file_access(request)
+    from app.services import file_management
+
+    results = None
+    error = ""
+    status = 200
+    try:
+        results = file_management.search(q, scope=path)
+    except (FileNotFoundError, NotADirectoryError):
+        error, status = "검색할 폴더를 찾을 수 없습니다.", 404
+    except ValueError as exc:
+        error, status = str(exc), 400
+    except OSError:
+        error, status = "현재 파일을 검색할 수 없습니다. 잠시 후 다시 시도해주세요.", 503
+    return templates.TemplateResponse(
+        request=request, name="file_search.html", status_code=status,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        context={
+            "title": "파일함 검색",
+            "search_path": path,
+            "q": q,
+            "results": results,
+            "error": error,
             "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
         },
     )
@@ -322,6 +385,7 @@ def _file_login_response(
     status_code: int = 200,
     next_path: str = "",
     article: dict | None = None,
+    resume: bool = False,
 ):
     return templates.TemplateResponse(
         request=request, name="file_login.html",
@@ -331,9 +395,10 @@ def _file_login_response(
             "error": error,
             "next_path": next_path,
             "article": article,
+            "resume": resume,
             "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
         },
-        headers={'Cache-Control': 'no-store'} if article else None,
+        headers={'Cache-Control': 'no-store'} if article or resume else None,
         status_code=status_code,
     )
 

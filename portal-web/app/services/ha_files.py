@@ -367,6 +367,11 @@ def create_directory(relative_path, name):
         _audit(state, "folder_created", [target])
 
 
+def validate_folder(path):
+    _path(path)
+    with _state() as state:
+        _entry(state, path, directory=True)
+
 def get_directory(path=""):
     _path(path, root=True)
     with _state() as state:
@@ -573,14 +578,21 @@ def move(path, destination="", new_name=None):
     return result
 
 
-def search(query):
+def search(query, *, scope="", max_results=200):
     query = query.strip().casefold()
     if not query or len(query) > 200:
         raise ValueError("검색어는 1~200자로 입력해주세요.")
+    prefix = f"{scope}/" if scope else ""
     with _state() as state:
-        result = [{"name": key.rsplit("/", 1)[-1], "path": key, "type": entry["type"]}
-                  for key, entry in sorted(state["entries"].items()) if query in key.rsplit("/", 1)[-1].casefold()]
-        return {"items": result[:200], "truncated": len(result) > 200}
+        _entry(state, scope, directory=True)
+        results = []
+        for path, entry in sorted(state["entries"].items()):
+            name = path.rsplit("/", 1)[-1]
+            if path.startswith(prefix) and query in name.casefold():
+                if len(results) >= max_results:
+                    return {"items": results, "truncated": True}
+                results.append({"name": name, "path": path, "type": entry["type"]})
+        return {"items": results, "truncated": False}
 
 
 def trash(path):

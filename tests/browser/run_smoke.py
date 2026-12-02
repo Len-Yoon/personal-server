@@ -107,6 +107,21 @@ def smoke(page, base, scratch, expect):
     assert len(entries) == 1, f'expected one trash entry, found {len(entries)}'
     assert json.loads(entries[0].read_text())['path'] == 'archive/renamed.txt', 'trash metadata path mismatch'
     assert (entries[0].parent / 'item').read_bytes() == b'isolated browser fixture', 'trashed file content mismatch'
+    page.goto(base + '/files')
+    page.locator('#descendant-search').fill('conflict.txt')
+    page.get_by_role('search', name='하위 폴더 포함 검색').get_by_role('button', name='검색').click()
+    expect(page.get_by_text('archive/conflict.txt', exact=True)).to_be_visible()
+    page.goto(base + '/files?path=archive')
+    page.get_by_role('link', name='이 폴더 고정 관리').click()
+    expect(page.get_by_text('저장된 영상 메모가 없습니다.')).to_be_visible()
+    page.locator('#pin-current-folder').click()
+    pinned = page.locator('#pinned-folders')
+    expect(pinned.get_by_role('link', name='archive', exact=True)).to_have_attribute('href', '/files?path=archive')
+    page.reload()
+    expect(pinned.get_by_role('link', name='archive', exact=True)).to_be_visible()
+    pinned.get_by_role('button', name='archive 고정 해제').click()
+    expect(pinned.get_by_role('link', name='archive', exact=True)).to_have_count(0)
+
     page.goto(base + '/?q=fixture&source=all')
     news = page.locator('[data-search-source="news"]')
     expect(news.get_by_role('status')).to_have_text('현재 응답 없음')

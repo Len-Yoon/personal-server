@@ -87,6 +87,24 @@ class HaFileTests(unittest.TestCase):
         self.assertEqual(self.store.get_directory()["files"], [])
         self.assertTrue((self.root / hashlib.sha256(b"preserved").hexdigest()).is_file())
 
+    def test_search_includes_only_selected_folder_descendants(self):
+        self.store.create_directory("", "report")
+        self.store.create_directory("", "reports")
+        self.store.create_directory("report", "nested")
+        self.store.save_upload("report/nested", self.upload("report.txt"))
+        self.store.save_upload("reports", self.upload("report.txt"))
+        self.assertEqual(self.manage.search("REPORT", scope="report"),
+                         {"items": [{"name": "report.txt", "path": "report/nested/report.txt", "type": "file"}],
+                          "truncated": False})
+        with patch.object(self.manage, "MAX_SEARCH_RESULTS", 1):
+            result = self.manage.search("report")
+            self.assertEqual(len(result["items"]), 1)
+            self.assertTrue(result["truncated"])
+        with self.assertRaises(NotADirectoryError):
+            self.manage.search("report", scope="report/nested/report.txt")
+        with self.assertRaises(ValueError):
+            self.manage.search("report", scope="credentials")
+
     def test_http_download_preserves_original_filename_and_content(self):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
