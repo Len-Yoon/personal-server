@@ -1203,8 +1203,9 @@ class SloObservationHealthTests(unittest.TestCase):
     def test_worker_timeout_and_malformed_output_fail_closed(self):
         from unittest.mock import patch
         module = self.module()
-        with patch.object(module.subprocess, 'run', side_effect=subprocess.TimeoutExpired('private', 25)):
-            self.assertEqual(module.worker('unused', date(2026, 10, 26)), ('invalid', None))
+        with patch.object(module.subprocess, 'run', side_effect=subprocess.TimeoutExpired('private', 60)) as runner:
+            self.assertEqual(module.worker('unused', date(2026, 10, 26)), ('timeout', None))
+            self.assertEqual(runner.call_args.kwargs['timeout'], 60)
         for result in (subprocess.CompletedProcess([], 0, b'{}', b''),
                        subprocess.CompletedProcess([], 0, b'{}', b'private-error'),
                        subprocess.CompletedProcess([], 3, b'{}', b'')):
@@ -1227,6 +1228,27 @@ class SloObservationHealthTests(unittest.TestCase):
         self.assertEqual(monitor.last_verified, 1000)
         self.assertEqual(monitor.success, 0)
         self.assertNotIn('slo_observation_archive_present_days', monitor.render().decode())
+
+    def test_timeout_remains_unhealthy_and_is_distinct_from_corrupt_archive(self):
+        from unittest.mock import patch
+        module = self.module()
+        replies = iter([('verified', {'present_days': 1}), ('timeout', None),
+                        ('invalid', None), ('verified', {'present_days': 1})])
+        stamps = iter([1000, 1300, 1600, 1900])
+        monitor = module.Collector('unused', date(2026, 10, 26),
+                                   reader=lambda *_: next(replies), clock=lambda: next(stamps))
+        with patch.object(module.time, 'monotonic', side_effect=[0, 24, 100, 160, 200, 210, 300, 328]):
+            monitor.refresh()
+            monitor.refresh()
+            timed_out = monitor.render().decode()
+            self.assertIn('slo_observation_archive_verification_timed_out 1\n', timed_out)
+            self.assertIn('slo_observation_archive_verification_success 0\n', timed_out)
+            self.assertIn('slo_observation_archive_last_verification_duration_seconds 60\n', timed_out)
+            self.assertEqual(monitor.last_verified, 1000)
+            monitor.refresh()
+            self.assertEqual((monitor.timed_out, monitor.success), (0, 0))
+            monitor.refresh()
+            self.assertEqual((monitor.timed_out, monitor.success, monitor.last_verified), (0, 1, 1900))
 
     def test_concurrent_refresh_cannot_start_second_whole_archive_read(self):
         module = self.module()
