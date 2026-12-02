@@ -5,7 +5,7 @@ import re
 from datetime import date
 from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -55,20 +55,26 @@ def _login_client(request: Request) -> str:
         return request.client.host if request.client else ""
 
 
-def _login_page(request: Request, day: date | None, error: str = "", status: int = 200):
-    return templates.TemplateResponse(request=request, name="login.html",
-                                      context={"day": day, "error": error}, status_code=status)
+def _report_location(path: str, day: date | None, month: date | None) -> str:
+    query = urlencode({key: value for key, value in (("day", day), ("month", month)) if value})
+    return f"{path}?{query}" if query else path
+
+
+def _login_page(request: Request, day: date | None, month: date | None, error: str = "", status: int = 200):
+    return templates.TemplateResponse(request=request, name="login.html", context={
+        "action": _report_location("/auth/login", day, month), "error": error,
+    }, status_code=status)
 
 
 @app.get("/auth/login")
-def login_page(request: Request, day: date | None = None):
+def login_page(request: Request, day: date | None = None, month: date | None = None):
     if _has_session(request):
-        return RedirectResponse(f"/?day={day}" if day else "/", status_code=303)
-    return _login_page(request, day)
+        return RedirectResponse(_report_location("/", day, month), status_code=303)
+    return _login_page(request, day, month)
 
 
 @app.post("/auth/login")
-async def login(request: Request, day: date | None = None):
+async def login(request: Request, day: date | None = None, month: date | None = None):
     _require_same_origin(request)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415)
@@ -80,9 +86,9 @@ async def login(request: Request, day: date | None = None):
     token, status = auth.login(_login_client(request), form.get("password", [""])[0], _configured_password())
     if not token:
         error = ("잠시 후 다시 시도해주세요." if status == 429 else "비밀번호가 올바르지 않습니다.")
-        return _login_page(request, day, error, status)
+        return _login_page(request, day, month, error, status)
     auth.logout(request.cookies.get(auth.COOKIE, ""))
-    response = RedirectResponse(f"/?day={day}" if day else "/", status_code=303)
+    response = RedirectResponse(_report_location("/", day, month), status_code=303)
     response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_AGE, httponly=True,
                         secure=True, samesite="lax")
     return response
@@ -114,10 +120,10 @@ def health():
 
 
 @app.get("/")
-def home(request: Request, day: date | None = None):
+def home(request: Request, day: date | None = None, month: date | None = None):
     if not _has_session(request):
-        return RedirectResponse(f"/auth/login?day={day}" if day else "/auth/login", status_code=303)
-    return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day)})
+        return RedirectResponse(_report_location("/auth/login", day, month), status_code=303)
+    return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day, month)})
 
 
 @app.post("/reports", dependencies=[Depends(require_access)])
