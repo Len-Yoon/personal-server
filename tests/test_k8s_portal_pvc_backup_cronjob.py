@@ -203,6 +203,17 @@ class PortalOnlineSnapshotTests(unittest.TestCase):
     def capture(self, **kwargs):
         return self.tool.capture(self.files, self.state, self.output, **kwargs)
 
+    def test_mt4_ledger_snapshot_excludes_temporary_and_lock_files(self):
+        state = self.state
+        ledger = state / "mt4-closed-trades.json"
+        ledger.write_text('{"1":{"currency":"USD"}}', encoding="utf-8")
+        (state / "mt4-closed-trades.lock").touch()
+        (state / ".mt4-abc12345").write_text("incomplete", encoding="utf-8")
+        self.capture()
+        destination = self.output / "portal-web-state"
+        self.assertEqual({p.name for p in destination.iterdir()}, {ledger.name})
+        self.assertEqual((destination / ledger.name).read_text(), ledger.read_text())
+
     def test_pinned_inode_survives_rename_delete_and_live_writes(self):
         import fcntl
         import os

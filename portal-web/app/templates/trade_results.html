@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% include "file_workspace_header.html" %}
+<section class="hero compact-hero">
+    <h1>자동매매 결과지</h1>
+    <p>MT4 청산 거래 · 한국시간 기준</p>
+</section>
+
+<section class="service-section">
+    {% if not enabled %}
+        <p>MT4 내역 연동이 아직 설정되지 않았습니다.</p>
+    {% elif not report.daily %}
+        <p>가져온 청산 거래 내역이 없습니다.</p>
+    {% else %}
+        <h2>최근 거래일</h2>
+        <ul>
+        {% for day, summary in report.daily %}
+            <li><a href="?day={{ day.isoformat() }}">{{ day }}</a> · {{ summary.count }}건 · {{ summary.net }} {{ report.currency }}</li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+</section>
+
+{% if enabled and report.daily %}
+<section class="service-section">
+    <h2>거래 상세</h2>
+    <form class="file-tools-form" method="get">
+        <label>청산일 <input type="date" name="day" value="{{ report.selected }}" required></label>
+        <button type="submit">조회</button>
+    </form>
+    {% if report.selected_summary %}
+        <p>{{ report.selected_summary.count }}건 · 순손익 {{ report.selected_summary.net }} {{ report.currency }}</p>
+        {% if report.detail_count > 200 %}<p>상세는 최신 200건을 표시합니다.</p>{% endif %}
+        <div style="overflow-x: auto;">
+            <table>
+                <caption>청산 거래 · {{ report.currency }}</caption>
+                <thead><tr>
+                    <th scope="col">청산 시각</th><th scope="col">종목</th><th scope="col">방향</th>
+                    <th scope="col">거래 손익</th><th scope="col">수수료</th><th scope="col">스왑</th><th scope="col">순손익</th>
+                </tr></thead>
+                <tbody>
+                {% for trade in report.details %}
+                    <tr><td>{{ trade.closed_kst.strftime('%H:%M:%S') }}</td><td>{{ trade.symbol }}</td>
+                        <td>{{ "매수" if trade.side == "BUY" else "매도" }}</td>
+                        <td>{{ trade.profit }}</td><td>{{ trade.commission }}</td><td>{{ trade.swap }}</td><td>{{ trade.net }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p>이 날짜에 청산한 거래 내역이 없습니다.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -88,10 +88,10 @@ async def dashboard(request: Request, q: str = Query(default="", max_length=500)
         {
             "icon": "T",
             "name": "자동매매 결과지",
-            "description": "매매 결과, 수익률, 전략별 복기 내용을 관리합니다.",
-            "url": "#",
-            "status": "나중에",
-            "meta": "Trading / Report / Review",
+            "description": "MT4 청산 거래의 날짜별 순손익과 거래 내역을 확인합니다.",
+            "url": "/files/trades",
+            "status": "운영중",
+            "meta": "MT4 / 실현손익",
         },
     ]
 
