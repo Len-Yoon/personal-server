@@ -61,11 +61,14 @@ EXPECTED_DOCKERFILE_BASE_IMAGES = {
     "system-agent/Dockerfile": (
         "python:3.12-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4",
     ),
+    "trade-results/Dockerfile": (
+        "python:3.11-alpine3.24@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929",
+    ),
     "youtube-memo/Dockerfile": (
         "python:3.11-alpine3.24@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929",
     ),
 }
-ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "crawler-worker", "homeops-executor", "system-agent", "car-care-worker"})
+ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "crawler-worker", "homeops-executor", "system-agent", "car-care-worker", "trade-results"})
 DOCKERFILE_DIGEST_TARGETS = frozenset(
     {
         "infra/k8s/slo-evidence/archive/Dockerfile",
@@ -80,6 +83,7 @@ DOCKERFILE_DIGEST_TARGETS = frozenset(
         "infra/k8s/slo-evidence/Dockerfile",
         "infra/k8s/sre-audit-automation/Dockerfile",
         "portal-web/Dockerfile",
+        "trade-results/Dockerfile",
         "sre-telegram-relay/Dockerfile",
         "system-agent/Dockerfile",
         "youtube-memo/Dockerfile",
@@ -169,7 +173,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 15)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 16)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(
