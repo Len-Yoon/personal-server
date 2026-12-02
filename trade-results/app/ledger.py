@@ -84,8 +84,14 @@ def _read(path):
         return {}
 
 
-def import_trades(data, offset):
+def import_trades(data, offset, *, from_day=None):
     rows = parse(data, offset)
+    parsed_count = len(rows)
+    if from_day is not None:
+        rows = {
+            ticket: row for ticket, row in rows.items()
+            if datetime.fromisoformat(row["closed_at"]).astimezone(KST).date() >= from_day
+        }
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_suffix(".lock")
@@ -117,7 +123,10 @@ def import_trades(data, offset):
             finally:
                 if temp is not None:
                     temp.unlink(missing_ok=True)
-        return {"imported": len(rows), "total": len(trades)}
+        result = {"imported": len(rows), "total": len(trades)}
+        if from_day is not None:
+            result["skipped_before_cutoff"] = parsed_count - len(rows)
+        return result
 
 
 def report(selected: date | None):
