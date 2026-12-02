@@ -99,22 +99,52 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                    "TRADE_RESULTS_ORIGIN": "https://trades.example.invalid",
                    "TRADE_RESULTS_ACCOUNT": "123456",
                    "TRADE_RESULTS_LEDGER_PATH": str(Path(temp) / "ledger.json")}
-            with patch.dict(os.environ, env), TestClient(app) as client:
-                credentials = ("viewer", env["TRADE_RESULTS_PASSWORD"])
+            with patch.dict(os.environ, env), TestClient(app, base_url=env["TRADE_RESULTS_ORIGIN"]) as client:
                 uri = "/reports?currency=USD&offset=%2B02:00"
-                self.assertEqual(client.get("/").status_code, 401)
-                self.assertEqual(client.post(uri, auth=credentials, content=report).status_code, 403)
+                initial = client.get("/?day=2026-12-02")
+                self.assertIn('name="password"', initial.text)
+                self.assertNotIn('name="username"', initial.text)
+                self.assertNotIn("www-authenticate", initial.headers)
+                self.assertEqual(client.post(uri, content=report).status_code, 401)
+                origin = {"Origin": env["TRADE_RESULTS_ORIGIN"]}
+                self.assertEqual(client.post("/auth/login", data={"password": env["TRADE_RESULTS_PASSWORD"]}).status_code, 403)
+                denied = client.post("/auth/login", headers=origin, data={"password": "wrong"})
+                self.assertEqual(denied.status_code, 403)
+                logged_in = client.post("/auth/login?day=2026-12-02", headers=origin,
+                                        data={"password": env["TRADE_RESULTS_PASSWORD"]}, follow_redirects=False)
+                self.assertEqual(logged_in.headers["location"], "/?day=2026-12-02")
+                for attribute in ("HttpOnly", "Secure", "SameSite=lax"):
+                    self.assertIn(attribute, logged_in.headers["set-cookie"])
+                self.assertEqual(client.post(uri, content=report).status_code, 403)
                 wrong_account = report.replace(b"Account: 123456", b"Account: 654321")
-                self.assertEqual(client.post(uri, auth=credentials, content=wrong_account,
+                self.assertEqual(client.post(uri, content=wrong_account,
                     headers={"Origin": env["TRADE_RESULTS_ORIGIN"]}).status_code, 400)
                 for _ in range(2):
-                    result = client.post(uri, auth=credentials, content=report,
+                    result = client.post(uri, content=report,
                                          headers={"Origin": env["TRADE_RESULTS_ORIGIN"]})
                     self.assertEqual(result.json(), {"imported": 1, "total": 1})
-                rendered = client.get("/?day=2026-12-02", auth=credentials)
+                rendered = client.get("/?day=2026-12-02")
                 self.assertEqual(rendered.headers["cache-control"], "no-store")
                 self.assertIn("00:05:00", rendered.text)
                 self.assertIn("순손익 3.26 USD", rendered.text)
+                self.assertEqual(client.post("/auth/logout").status_code, 403)
+                self.assertIn('name="password"', client.post("/auth/logout", headers=origin).text)
+                self.assertEqual(client.post(uri, headers=origin, content=report).status_code, 401)
+
+    def test_failed_login_is_limited_per_client(self):
+        from uuid import uuid4
+        from app import auth
+
+        blocked, other = uuid4().hex, uuid4().hex
+        for _ in range(auth.MAX_FAILURES):
+            self.assertEqual(auth.login(blocked, "wrong", "configured")[1], 403)
+        self.assertEqual(auth.login(blocked, "wrong", "configured")[1], 429)
+        session, status = auth.login(other, "configured", "configured")
+        self.assertEqual(status, 303)
+        self.assertTrue(auth.valid(session, "configured"))
+        self.assertFalse(auth.valid(session, "changed"))
+        auth.logout(session)
+        self.assertFalse(auth.valid(session, "configured"))
 
     def test_read_only_collector_import_enforces_account_broker_offset_and_korea_cutoff(self):
         import os
@@ -136,7 +166,7 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                    "TRADE_RESULTS_ACCOUNT": "123456", "MT4_IMPORT_TOKEN": "a" * 48,
                    "MT4_SERVER_OFFSET": "+02:00",
                    "TRADE_RESULTS_LEDGER_PATH": str(Path(temp) / "ledger.json")}
-            with patch.dict(os.environ, env), TestClient(app) as client:
+            with patch.dict(os.environ, env), TestClient(app, base_url=env["TRADE_RESULTS_ORIGIN"]) as client:
                 headers = {
                     "Authorization": "Bearer " + env["MT4_IMPORT_TOKEN"],
                     "X-MT4-Account": env["TRADE_RESULTS_ACCOUNT"], "X-MT4-Server-Offset": "+02:00",
@@ -153,7 +183,9 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 for _ in range(2):
                     result = client.post(path, headers=headers, content=content)
                     self.assertEqual(result.json(), {"imported": 1, "total": 1, "skipped_before_cutoff": 1})
-                rendered = client.get("/?day=2026-12-01", auth=("viewer", env["TRADE_RESULTS_PASSWORD"]))
+                client.post("/auth/login", headers={"Origin": env["TRADE_RESULTS_ORIGIN"]},
+                            data={"password": env["TRADE_RESULTS_PASSWORD"]})
+                rendered = client.get("/?day=2026-12-01")
                 self.assertIn("순손익 95 USD", rendered.text)
                 self.assertIn("00:00:00", rendered.text)
                 self.assertNotIn("EURUSD", rendered.text)
