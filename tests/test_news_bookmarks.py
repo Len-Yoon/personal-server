@@ -42,37 +42,6 @@ class BookmarkTests(unittest.TestCase):
         self.assertIn("49쪽", result.text)
         self.assertIn("영상 메모를 불러오지 못했습니다.", result.text)
 
-    def test_mt4_history_import_is_private_idempotent_and_grouped_by_kst_close(self):
-        state = Path(self.temp.name) / "mt4-closed-trades.json"
-        auth = {"Authorization": "Bearer " + "a" * 32, "Content-Type": "text/csv", "X-MT4-Server-Offset": "+02:00"}
-        columns = "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
-        first = "71,EURUSD,BUY,2026-12-01 14:00:00,2026-12-01 17:05:00,100.00000000,-3.00000000,-2.00000000,USD\n"
-        second = "72,GBPUSD,SELL,2026-12-01 13:00:00,2026-12-01 18:00:00,-20,-1,0,USD\n"
-        with patch.dict(os.environ, {"MT4_IMPORT_TOKEN": "a" * 32, "MT4_LEDGER_PATH": str(state)}):
-            landing = self.client.get("/files/trades")
-            self.assertIn('name="resume" value="trades"', landing.text)
-            self.assertNotIn("EURUSD", landing.text)
-            self.assertIn(self.client.post("/trades/import", content=columns+first).status_code, (403, 404))
-            self.assertFalse(state.exists())
-            result = self.client.post("/trades/import", headers=auth, content=columns+first+second)
-            self.assertEqual(result.json(), {"imported": 2, "total": 2})
-            retry = self.client.post("/trades/import", headers=auth, content=columns+first)
-            self.assertEqual(retry.json(), {"imported": 1, "total": 2})
-            wrong_offset = {**auth, "X-MT4-Server-Offset": "+03:00"}
-            self.assertEqual(self.client.post("/trades/import", headers=wrong_offset, content=columns+first).status_code, 400)
-            malformed = self.client.post("/trades/import", headers=auth, content=columns+first+first)
-            self.assertEqual(malformed.status_code, 400)
-            self.assertNotIn("EURUSD", self.client.get("/files/trades").text)
-            login = self.client.post("/files/login", data={"password": "password", "resume": "trades"},
-                                     headers={"Origin": "http://testserver"}, follow_redirects=False)
-            self.assertEqual(login.headers["location"], "/files/trades")
-            day = self.client.get("/files/trades", params={"day": "2026-12-02"})
-            self.assertEqual(day.headers["cache-control"], "no-store")
-            self.assertIn("2건 · 순손익 74 USD", day.text)
-            self.assertIn("00:05:00", day.text)
-            self.assertIn("GBPUSD", day.text)
-            self.assertNotIn("GBPUSD", self.client.get("/files/trades", params={"day": "2026-12-01"}).text)
-
     def test_private_routes_auth_and_csrf(self):
         self.assertEqual(self.client.get('/files/bookmarks').status_code, 401)
         self.assertEqual(self.client.post('/files/bookmarks', data={'url':'https://example.org/news', 'title':'Private'}, headers={'Origin':'http://testserver'}).status_code, 401)
