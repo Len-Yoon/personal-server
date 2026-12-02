@@ -3,18 +3,19 @@ import hmac
 import os
 import re
 from datetime import date
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from app import ledger, report_parser
+from app import auth, ledger, report_parser
 
 app = FastAPI(title="자동매매 결과지", docs_url=None, redoc_url=None, openapi_url=None)
-auth = HTTPBasic(auto_error=False)
 AUTO_IMPORT_FROM = date(2026, 12, 1)
 ACCOUNT = r"[1-9][0-9]{0,18}"
 directory = Path(__file__).resolve().parent
@@ -22,15 +23,78 @@ templates = Jinja2Templates(directory=directory / "templates")
 app.mount("/static", StaticFiles(directory=directory / "static"), name="static")
 
 
-def require_access(credentials: HTTPBasicCredentials | None = Depends(auth)):
+def _configured_password() -> str:
     password = os.getenv("TRADE_RESULTS_PASSWORD", "")
     if not re.fullmatch(r"[!-~]{16,128}", password) or not os.getenv("TRADE_RESULTS_ORIGIN"):
         raise HTTPException(503, "거래 결과지 인증 설정이 필요합니다.")
     if not re.fullmatch(ACCOUNT, os.getenv("TRADE_RESULTS_ACCOUNT", "")):
         raise HTTPException(503, "거래 결과지 인증 설정이 필요합니다.")
-    if (not credentials or credentials.username != "viewer"
-            or not hmac.compare_digest(credentials.password.encode(), password.encode())):
-        raise HTTPException(401, "거래 결과지 인증이 필요합니다.", {"WWW-Authenticate": 'Basic realm="Trade Results"'})
+    return password
+
+
+def _has_session(request: Request) -> bool:
+    return auth.valid(request.cookies.get(auth.COOKIE, ""), _configured_password())
+
+
+def require_access(request: Request) -> None:
+    if not _has_session(request):
+        raise HTTPException(401, "거래 결과지 로그인이 필요합니다.")
+
+
+def _require_same_origin(request: Request) -> None:
+    origin = os.getenv("TRADE_RESULTS_ORIGIN")
+    if not origin or request.headers.get("origin") != origin:
+        raise HTTPException(403, "거래 결과지에서 다시 시도해주세요.")
+
+
+def _login_client(request: Request) -> str:
+    # The public Cloudflare Tunnel supplies the visitor IP. Local requests use the peer.
+    try:
+        return str(ip_address(request.headers.get("cf-connecting-ip", "")))
+    except ValueError:
+        return request.client.host if request.client else ""
+
+
+def _login_page(request: Request, day: date | None, error: str = "", status: int = 200):
+    return templates.TemplateResponse(request=request, name="login.html",
+                                      context={"day": day, "error": error}, status_code=status)
+
+
+@app.get("/auth/login")
+def login_page(request: Request, day: date | None = None):
+    if _has_session(request):
+        return RedirectResponse(f"/?day={day}" if day else "/", status_code=303)
+    return _login_page(request, day)
+
+
+@app.post("/auth/login")
+async def login(request: Request, day: date | None = None):
+    _require_same_origin(request)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+    content = await _read_upload(request, max_bytes=2048)
+    try:
+        form = parse_qs(content.decode("ascii"), max_num_fields=1, errors="strict")
+    except (UnicodeError, ValueError):
+        raise HTTPException(400, "비밀번호 입력 형식을 확인해주세요.") from None
+    token, status = auth.login(_login_client(request), form.get("password", [""])[0], _configured_password())
+    if not token:
+        error = ("잠시 후 다시 시도해주세요." if status == 429 else "비밀번호가 올바르지 않습니다.")
+        return _login_page(request, day, error, status)
+    auth.logout(request.cookies.get(auth.COOKIE, ""))
+    response = RedirectResponse(f"/?day={day}" if day else "/", status_code=303)
+    response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_AGE, httponly=True,
+                        secure=True, samesite="lax")
+    return response
+
+
+@app.post("/auth/logout")
+def logout(request: Request):
+    _require_same_origin(request)
+    auth.logout(request.cookies.get(auth.COOKIE, ""))
+    response = RedirectResponse("/auth/login", status_code=303)
+    response.delete_cookie(auth.COOKIE, secure=True, httponly=True, samesite="lax")
+    return response
 
 
 @app.middleware("http")
@@ -48,8 +112,10 @@ def health():
     return {"service": "trade-results", "status": "ok"}
 
 
-@app.get("/", dependencies=[Depends(require_access)])
+@app.get("/")
 def home(request: Request, day: date | None = None):
+    if not _has_session(request):
+        return RedirectResponse(f"/auth/login?day={day}" if day else "/auth/login", status_code=303)
     return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day)})
 
 
@@ -66,11 +132,11 @@ async def import_report(request: Request, currency: str, offset: str):
     return result
 
 
-async def _read_upload(request: Request) -> bytes:
+async def _read_upload(request: Request, max_bytes: int = ledger.MAX_BYTES) -> bytes:
     content = bytearray()
     async for chunk in request.stream():
-        if len(content) + len(chunk) > ledger.MAX_BYTES:
-            raise HTTPException(413, "가져오기 파일은 1 MiB 이하만 지원합니다.")
+        if len(content) + len(chunk) > max_bytes:
+            raise HTTPException(413, "요청 크기 제한을 초과했습니다.")
         content.extend(chunk)
     return bytes(content)
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · 자동매매 결과지</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101722; color: #eef3fa; }
+    main { margin: 4rem auto; max-width: 26rem; padding: 1.5rem; background: #182334; border: 1px solid #35465a; border-radius: .75rem; }
+    body { padding: 0 1rem; }
+    form { display: grid; gap: .75rem; }
+    input, button { font: inherit; padding: .65rem; }
+    [role=alert] { color: #ffafaf; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>자동매매 결과지</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/auth/login{% if day %}?day={{ day }}{% endif %}">
+    <label for="password">비밀번호</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" maxlength="128" required>
+    <button type="submit">로그인</button>
+  </form>
+</main>
+</body>
+</html>
