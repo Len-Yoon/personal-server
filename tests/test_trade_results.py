@@ -184,12 +184,73 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                                              content=content).status_code, 403)
                 self.assertEqual(client.post(path, headers={**headers, "X-MT4-Server-Offset": "+03:00"},
                                              content=content).status_code, 400)
+                from app import ledger
+                from datetime import datetime, timedelta, timezone
+
+                ledger_path = Path(env["TRADE_RESULTS_LEDGER_PATH"])
+                self.assertIsNone(ledger.report(None)["collection"])
+                first = client.post(path, headers=headers, content=content)
+                self.assertEqual(first.json(), {"imported": 1, "total": 1, "skipped_before_cutoff": 1})
+                self.assertEqual(ledger.report(None)["collection"]["new_count"], 1)
+                previous = ledger_path.with_suffix(".collection.json").read_bytes()
+                write = ledger._write
+                def reject_status_write(path, data):
+                    if path.name == "ledger.collection.json":
+                        raise OSError("fixture storage failure")
+                    write(path, data)
+
+                new_content = content + "75,GBPUSD,SELL,2027-01-01 08:00:00,2027-01-01 09:00:00,5,0,0,USD\n"
+                with patch.object(ledger, "_write", side_effect=reject_status_write), self.assertLogs(ledger.LOGGER):
+                    result = client.post(path, headers=headers, content=new_content)
+                self.assertEqual(result.json(), {"imported": 2, "total": 2, "skipped_before_cutoff": 1})
+                self.assertIn('"75"', ledger_path.read_text())
+                self.assertEqual(ledger_path.with_suffix(".collection.json").read_bytes(), previous)
+
+                self.assertEqual(client.post(path, headers=headers, content=b"bad csv").status_code, 400)
+                self.assertEqual(ledger_path.with_suffix(".collection.json").read_bytes(), previous)
+                self.assertTrue(ledger._collection_status(ledger_path, datetime.now(timezone.utc)
+                                                          + timedelta(minutes=7))["delayed"])
                 for _ in range(2):
-                    result = client.post(path, headers=headers, content=content)
-                    self.assertEqual(result.json(), {"imported": 1, "total": 1, "skipped_before_cutoff": 1})
+                    result = client.post(path, headers=headers, content=new_content)
+                    self.assertEqual(result.json(), {"imported": 2, "total": 2, "skipped_before_cutoff": 1})
                 client.post("/auth/login", headers={"Origin": env["TRADE_RESULTS_ORIGIN"]},
                             data={"password": env["TRADE_RESULTS_PASSWORD"]})
+                self.assertEqual(ledger.report(None)["collection"]["new_count"], 0)
                 rendered = client.get("/?day=2026-12-01")
+                self.assertIn("마지막 수집 성공", rendered.text)
+                self.assertIn("새 청산 없음", rendered.text)
+                self.assertIn("월 누적 순손익", rendered.text)
+                self.assertIn("100.0%", rendered.text)
+                historical = client.get("/?month=2026-11-01")
+                self.assertIn("이 달에 청산한 거래 내역이 없습니다.", historical.text)
                 self.assertIn("순손익 95 USD", rendered.text)
                 self.assertIn("00:00:00", rendered.text)
                 self.assertNotIn("EURUSD", rendered.text)
+
+    def test_month_totals_use_korean_close_day_and_net_wins(self):
+        from datetime import date
+        import os
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        from app import ledger
+
+        content = (
+            "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+            "71,EURUSD,BUY,2026-11-30 14:00:00,2026-11-30 16:59:59,5,0,0,USD\n"
+            "72,GBPUSD,SELL,2026-11-30 14:00:00,2026-11-30 17:00:00,10,-3,-2,USD\n"
+            "73,GBPUSD,SELL,2026-12-02 14:00:00,2026-12-02 15:00:00,1,-2,0,USD\n"
+            "74,GBPUSD,BUY,2026-12-02 14:00:00,2026-12-02 15:00:01,1,-1,0,USD\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+        }):
+            ledger.import_trades(content.encode(), "+02:00")
+            december = ledger.report(None, date(2026, 12, 1))
+            self.assertEqual(december["monthly_count"], 3)
+            self.assertEqual(december["monthly_net"], 4)
+            self.assertEqual(str(december["win_rate"]), "33.3")
+            self.assertEqual(december["calendar"][0]["cumulative"], 5)
+            self.assertEqual(december["calendar"][1]["cumulative"], 4)
+            self.assertIsNone(december["collection"])
+            self.assertEqual(ledger.report(None, date(2026, 11, 1))["monthly_net"], 5)

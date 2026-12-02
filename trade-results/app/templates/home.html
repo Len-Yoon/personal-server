@@ -14,27 +14,89 @@
     input[type=file] { max-width: 100%; }
     th, td { text-align: left; white-space: nowrap; padding: .65rem; border-bottom: 1px solid #35465a; }
     table { width: 100%; border-collapse: collapse; }
+    .monthly-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .65rem; margin: .85rem 0; }
+    .kpis div { padding: .7rem; border-radius: .45rem; background: #101a29; min-width: 0; }
+    .kpis dt { color: #c1cfe1; font-size: .9rem; }
+    .kpis dd { margin: .25rem 0 0; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+    .collection { color: #c1cfe1; }
+    .collection.delayed, .loss { color: #ffb3ad; }
+    .gain { color: #8ce3b4; }
+    #monthly-net { width: 100%; height: 9rem; display: block; background: #101a29; border-radius: .45rem; }
+    .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .2rem; margin: .6rem 0; }
+    .calendar > * { min-width: 0; padding: .25rem; text-align: center; overflow-wrap: anywhere; }
+    .calendar .day { background: #101a29; border-radius: .25rem; }
+    .calendar a { display: block; }
+    .calendar small { display: block; font-size: .76rem; }
+    .calendar [aria-current="date"] { outline: 1px solid #9ad8ff; }
+    @media (max-width: 600px) {
+        body { padding: .55rem; }
+        section { padding: .7rem; }
+        .calendar > * { padding: .18rem; }
+    }
   </style>
   <script defer src="/static/import.js"></script>
+  <script defer src="/static/monthly.js"></script>
 </head>
 <body>
 <main>
 <form action="/auth/logout" method="post">
   <button type="submit">로그아웃</button>
 </form>
-<section>
-  <h2>MT4 상세 보고서 가져오기</h2>
-  <form id="report-import">
-    <label>보고서 <input type="file" name="reportFile" accept=".htm,.html" required></label>
-    <label>계좌 통화 <input name="currency" pattern="[A-Z0-9]{2,8}" placeholder="USD" required></label>
-    <label>브로커 UTC 오프셋 <input name="offset" pattern="[+-][0-9]{2}:[0-9]{2}" placeholder="+02:00" required></label>
-    <button type="submit">가져오기</button>
-  </form>
-  <p id="report-feedback" role="status"></p>
-</section>
 <section class="hero compact-hero">
     <h1>자동매매 결과지</h1>
     <p>MT4 청산 거래 · 한국시간 기준</p>
+    {% if report.collection %}
+    <p class="collection{% if report.collection.delayed %} delayed{% endif %}">
+      {% if report.collection.delayed %}자동 수집 지연 · {% endif %}
+      마지막 수집 성공 <time datetime="{{ report.collection.last_success.isoformat() }}">{{ report.collection.last_success.strftime('%Y-%m-%d %H:%M') }}</time>
+      · {% if report.collection.new_count %}새 청산 {{ report.collection.new_count }}건{% else %}새 청산 없음{% endif %}
+    </p>
+    {% else %}
+    <p class="collection">자동 수집 성공 기록 대기 중</p>
+    {% endif %}
+</section>
+
+<section aria-labelledby="monthly-heading">
+  <div class="monthly-header">
+    <h2 id="monthly-heading">월간 요약</h2>
+    <form method="get">
+      <label for="trade-month">조회 월</label>
+      <select id="trade-month" name="month">
+      {% for month in report.months %}
+        <option value="{{ month.isoformat() }}"{% if month == report.month %} selected{% endif %}>{{ month.strftime('%Y년 %m월') }}</option>
+      {% endfor %}
+      </select>
+      <button type="submit">보기</button>
+    </form>
+  </div>
+  <dl class="kpis">
+    <div><dt>순손익</dt><dd class="{{ 'gain' if report.monthly_net > 0 else 'loss' if report.monthly_net < 0 else '' }}">{{ report.monthly_net }} {{ report.currency }}</dd></div>
+    <div><dt>청산 건수</dt><dd>{{ report.monthly_count }}건</dd></div>
+    <div><dt>승률</dt><dd>{% if report.win_rate is not none %}{{ report.win_rate }}%{% else %}—{% endif %}</dd></div>
+  </dl>
+  {% if report.monthly_count %}
+  <h3>월 누적 순손익</h3>
+  <canvas id="monthly-net" role="img" aria-label="{{ report.month.strftime('%Y년 %m월') }} 누적 순손익 {{ report.monthly_net }} {{ report.currency }}"
+          data-values="{{ report.calendar|rejectattr('cumulative', 'none')|map(attribute='cumulative')|join(',') }}"></canvas>
+  {% else %}
+  <p>이 달에 청산한 거래 내역이 없습니다.</p>
+  {% endif %}
+  <div class="calendar" aria-label="청산일 달력">
+    {% for name in ['월', '화', '수', '목', '금', '토', '일'] %}<span>{{ name }}</span>{% endfor %}
+    {% for _ in range(report.month.weekday()) %}<span aria-hidden="true"></span>{% endfor %}
+    {% for item in report.calendar %}
+    <div class="day">
+      {% if item.summary %}
+      <a href="?day={{ item.day.isoformat() }}&amp;month={{ report.month.isoformat() }}#trade-detail"
+         aria-label="{{ item.day.isoformat() }} 거래 상세"{% if item.day == report.selected %} aria-current="date"{% endif %}>{{ item.day.day }}일</a>
+      <small class="{{ 'gain' if item.summary.net > 0 else 'loss' if item.summary.net < 0 else '' }}">{{ item.summary.net }}</small>
+      {% else %}
+      <span>{{ item.day.day }}일</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
 </section>
 
 <section class="service-section">
@@ -51,7 +113,7 @@
 </section>
 
 {% if report.daily %}
-<section class="service-section">
+<section class="service-section" id="trade-detail">
     <h2>거래 상세</h2>
     <form class="file-tools-form" method="get">
         <label>청산일 <input type="date" name="day" value="{{ report.selected }}" required></label>
@@ -81,6 +143,16 @@
     {% endif %}
 </section>
 {% endif %}
+<section>
+  <h2>MT4 상세 보고서 가져오기</h2>
+  <form id="report-import">
+    <label>보고서 <input type="file" name="reportFile" accept=".htm,.html" required></label>
+    <label>계좌 통화 <input name="currency" pattern="[A-Z0-9]{2,8}" placeholder="USD" required></label>
+    <label>브로커 UTC 오프셋 <input name="offset" pattern="[+-][0-9]{2}:[0-9]{2}" placeholder="+02:00" required></label>
+    <button type="submit">가져오기</button>
+  </form>
+  <p id="report-feedback" role="status"></p>
+</section>
 </main>
 </body>
 </html>
