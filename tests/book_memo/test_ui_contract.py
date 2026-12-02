@@ -100,31 +100,21 @@ class BookMemoUiContractTests(unittest.TestCase):
         self.assertEqual(result.headers["cache-control"], "no-store")
         self.assertIn('id="reading-progress"', detail.text)
 
-    def test_home_saved_memo_search_links_each_matching_memo(self):
+    def test_home_has_no_memo_search_while_portal_api_keeps_matching_memos(self):
         with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
             from app.services import book_service
 
-            parent = book_service.create_or_get_book({"isbn": "9780000000001", "title": "책 이름"})
-            book_service.create_memo(parent["id"], None, "첫 50% 메모", "내용", 1)
-            book_service.create_memo(parent["id"], None, "두 번째 메모", "달성률 50%", 2)
-            book_service.create_memo(parent["id"], None, "제외 메모", "500 달성", 3)
-            matching = [memo for memo in book_service.list_memos(parent["id"]) if memo["title"] != "제외 메모"]
-            detail_path = f"/books/{parent['id']}"
+            book = book_service.create_or_get_book({"isbn": "9780000000001", "title": "책 이름"})
+            book_service.create_memo(book["id"], None, "메모 검색 확인", "내용", 1)
             with TestClient(app) as client:
-                search = client.get("/", params={"memo_q": "50%"})
-                detail = client.get(detail_path)
-                empty = client.get("/", params={"memo_q": "찾을 수 없는 검색어"})
-                portal_api = client.get("/api/search", params={"q": "50%"})
+                home = client.get("/", params={"memo_q": "메모 검색 확인"})
+                results = client.get("/api/search", params={"q": "메모 검색 확인"})
 
-        self.assertEqual(search.status_code, 200)
-        self.assertIn("내 메모 검색", search.text)
-        self.assertIn("검색 조건에 맞는 메모가 없습니다.", empty.text)
-        self.assertEqual(len(matching), 2)
-        for memo in matching:
-            self.assertIn(f'href="{detail_path}#memo-{memo["id"]}"', search.text)
-            self.assertIn(f'id="memo-{memo["id"]}"', detail.text)
-        self.assertNotIn("제외 메모", search.text)
-        self.assertEqual([hit["url"] for hit in portal_api.json()["results"]], [detail_path])
+        self.assertEqual(home.status_code, 200)
+        self.assertNotIn('id="memo-search"', home.text)
+        self.assertNotIn('name="memo_q"', home.text)
+        self.assertIn('name="q"', home.text)
+        self.assertEqual([item["url"] for item in results.json()["results"]], [f"/books/{book['id']}"])
 
     def test_public_write_controls_are_disabled_and_login_restores_authenticated_forms(self):
         with patch.dict(os.environ, {"DELETE_PASSWORD": "test-draft-password"}), tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
