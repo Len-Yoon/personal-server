@@ -2,6 +2,7 @@ import os
 import ipaddress
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
@@ -44,6 +45,7 @@ async def dashboard(request: Request, q: str = Query(default="", max_length=500)
         return RedirectResponse(url="/admin/status", status_code=302)
     source = source if source in SEARCH_SOURCES else "all"
 
+    trades_url = _trades_url()
     services = [
         {
             "icon": "N",
@@ -88,9 +90,9 @@ async def dashboard(request: Request, q: str = Query(default="", max_length=500)
         {
             "icon": "T",
             "name": "자동매매 결과지",
-            "description": "MT4 청산 거래의 날짜별 순손익과 거래 내역을 확인합니다.",
-            "url": "/files/trades",
-            "status": "운영중",
+            "description": "MT4 청산 거래의 날짜별 순손익을 확인합니다.",
+            "url": trades_url or "#",
+            "status": "운영중" if trades_url else "설정 필요",
             "meta": "MT4 / 실현손익",
         },
     ]
@@ -137,6 +139,17 @@ def memo_entry(request: Request):
 def books_entry(request: Request):
     host = _request_host(request)
     return RedirectResponse(url=service_url("BOOK_MEMO_URL", host, os.getenv("BOOK_MEMO_URL", "")), status_code=302)
+
+
+def _trades_url() -> str:
+    configured = os.getenv("TRADE_RESULTS_URL", "").strip()
+    try:
+        url = urlsplit(configured)
+        if url.scheme == "https" and url.hostname and not url.username and not url.password:
+            return configured
+    except ValueError:
+        pass
+    return ""
 
 
 def _request_host(request: Request) -> str:

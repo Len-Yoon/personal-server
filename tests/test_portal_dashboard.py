@@ -737,6 +737,13 @@ class PortalDashboardTests(unittest.TestCase):
         self.assertEqual(service_url("YOUTUBE_MEMO_URL", "portal.len.pe.kr", ""), "https://memo.len.pe.kr")
         self.assertEqual(service_url("BOOK_MEMO_URL", "portal.len.pe.kr", ""), "https://books.len.pe.kr")
 
+    def test_dashboard_can_link_the_independent_trade_service(self):
+        app = self.load_app()
+        with patch.dict(os.environ, {"TRADE_RESULTS_URL": "https://trades.example.invalid"}), TestClient(app) as client:
+            response = client.get("/")
+        self.assertIn('href="https://trades.example.invalid"', response.text)
+        self.assertIn('data-track-target="자동매매 결과지"', response.text)
+
     def test_dashboard_keeps_original_service_hub_with_existing_entry_points(self):
         """Fails if a visual refactor replaces the original hub or disconnects routes."""
         app = self.load_app()
@@ -747,9 +754,9 @@ class PortalDashboardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("<h1>Len의 개인서버</h1>", response.text)
         self.assertIn('class="service-grid three"', response.text)
-        for url in ("/news", "/memo", "/books", "/files", "/admin/status", "/files/trades"):
+        for url in ("/news", "/memo", "/books", "/files", "/admin/status"):
             self.assertIn(f'href="{url}"', response.text)
-        self.assertIn('data-track-target="자동매매 결과지"', response.text)
+        self.assertIn('class="service-card disabled" href="#"', response.text)
         self.assertIn('class="global-search" method="get" action="/"', response.text)
         self.assertIn('name="q"', response.text)
         self.assertIn('data-track-event="global_search_submitted"', response.text)

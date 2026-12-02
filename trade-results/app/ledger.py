@@ -1,7 +1,6 @@
 """Single-account closed-trade ledger for MT4 reporting."""
 import csv
 import fcntl
-import hmac
 import io
 import json
 import os
@@ -12,7 +11,6 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from app.services.ha_backend import runtime
 
 MAX_BYTES = 1024 * 1024
 MAX_BATCH = 10000
@@ -21,20 +19,6 @@ FIELDS = ("ticket", "symbol", "side", "opened_at", "closed_at", "profit", "commi
 MONEY = ("profit", "commission", "swap")
 IDENTITY = ("symbol", "side", "opened_at", "closed_at", "currency")
 KST = timezone(timedelta(hours=9))
-
-
-def enabled():
-    return _configured_token() is not None and runtime() is None
-
-
-def token_valid(header):
-    token = _configured_token()
-    return token is not None and hmac.compare_digest(header.encode(), b"Bearer " + token.encode())
-
-
-def _configured_token():
-    token = os.getenv("MT4_IMPORT_TOKEN", "")
-    return token if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token) else None
 
 
 def server_offset(value):
@@ -89,10 +73,7 @@ def parse(data, offset):
 
 
 def _path():
-    default = "/var/lib/portal/mt4-closed-trades.json"
-    if os.getenv("APP_ENV") in {"development", "test"}:
-        return Path(os.getenv("MT4_LEDGER_PATH", default))
-    return Path(default)
+    return Path(os.getenv("TRADE_RESULTS_LEDGER_PATH", "/data/trade-results/closed-trades.json"))
 
 
 def _read(path):
@@ -140,7 +121,7 @@ def import_trades(data, offset):
 
 
 def report(selected: date | None):
-    trades = _read(_path()) if enabled() else {}
+    trades = _read(_path())
     daily = defaultdict(lambda: {"count": 0, "net": Decimal(0)})
     details = []
     for trade in trades.values():

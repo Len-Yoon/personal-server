@@ -43,8 +43,6 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
         destination = '/files/bookmarks/prepare?' + urlencode(article)
     elif resume == '1':
         destination = '/files/continue'
-    elif resume == 'trades':
-        destination = '/files/trades'
     if not _file_access_required():
         return RedirectResponse(url=destination, status_code=303)
 
@@ -55,7 +53,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "잠시 후 다시 시도해주세요.",
             status_code=429,
-            next_path=next_path, article=article, resume=resume if resume in {"1", "trades"} else False,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     configured_password = _file_access_password()
@@ -65,7 +63,7 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
             request,
             "파일함 비밀번호가 설정되지 않았습니다.",
             status_code=403,
-            next_path=next_path, article=article, resume=resume if resume in {"1", "trades"} else False,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     if not password_matches(password, configured_password):
@@ -75,14 +73,14 @@ def file_login(request: Request, password: str = Form(""), next_path: str = Form
                 request,
                 "잠시 후 다시 시도해주세요.",
                 status_code=429,
-                next_path=next_path, article=article, resume=resume if resume in {"1", "trades"} else False,
+                next_path=next_path, article=article, resume=resume == "1",
             )
         append_security_event("file_access_password_failed", client=client)
         return _file_login_response(
             request,
             "파일함 비밀번호가 올바르지 않습니다.",
             status_code=403,
-            next_path=next_path, article=article, resume=resume if resume in {"1", "trades"} else False,
+            next_path=next_path, article=article, resume=resume == "1",
         )
 
     clear_auth_failures("file_access", client)
@@ -387,7 +385,7 @@ def _file_login_response(
     status_code: int = 200,
     next_path: str = "",
     article: dict | None = None,
-    resume: bool | str = False,
+    resume: bool = False,
 ):
     return templates.TemplateResponse(
         request=request, name="file_login.html",

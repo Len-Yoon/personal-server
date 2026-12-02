@@ -7,6 +7,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SERVICE_DIRS = {
     str(REPO_ROOT / "portal-web"),
+    str(REPO_ROOT / "trade-results"),
     str(REPO_ROOT / "system-agent"),
     str(REPO_ROOT / "crawler-worker"),
     str(REPO_ROOT / "youtube-memo"),

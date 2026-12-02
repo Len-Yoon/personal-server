@@ -9,8 +9,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.routers import admin, dashboard, files, portfolio, trades
-from app.services import trade_results
+from app.routers import admin, dashboard, files, portfolio
 from app.services.http_metrics import HttpMetrics
 from app.services.global_search import SEARCH_METRICS
 from app.services.security import SECURITY_HEADERS
@@ -139,14 +138,7 @@ async def reject_cross_origin_unsafe_requests(request: Request, call_next):
         and "origin" not in request.headers
         and admin.homeops_scheduler_secret_valid(request.headers.get("x-homeops-scheduler-secret", ""))
     )
-    trade_import_without_origin = (
-        request.method == "POST"
-        and request.url.path == "/trades/import"
-        and "origin" not in request.headers
-        and trade_results.token_valid(request.headers.get("authorization", ""))
-    )
-    if (request.method in _SAFE_METHODS or request.headers.get("origin") == _request_origin(request)
-            or scheduler_without_origin or trade_import_without_origin):
+    if request.method in _SAFE_METHODS or request.headers.get("origin") == _request_origin(request) or scheduler_without_origin:
         return await call_next(request)
 
     response = JSONResponse(
@@ -193,7 +185,6 @@ app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 app.include_router(dashboard.router)
 app.include_router(admin.router)
 app.include_router(files.router)
-app.include_router(trades.router)
 app.include_router(portfolio.router)
 
 

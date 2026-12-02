@@ -9,6 +9,7 @@ from pathlib import Path
 
 SERVICE_PREFIXES = {
     "portal-web/": "portal",
+    "trade-results/": "portal",
     "system-agent/": "system-agent",
     "crawler-worker/": "crawler-worker",
     "homeops-executor/": "homeops-executor",
