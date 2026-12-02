@@ -105,8 +105,12 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertIn('name="password"', initial.text)
                 self.assertNotIn('name="username"', initial.text)
                 self.assertNotIn("www-authenticate", initial.headers)
+                self.assertEqual(initial.headers["referrer-policy"], "same-origin")
                 self.assertEqual(client.post(uri, content=report).status_code, 401)
                 origin = {"Origin": env["TRADE_RESULTS_ORIGIN"]}
+                for blocked_origin in ("null", "https://other.example.invalid"):
+                    self.assertEqual(client.post("/auth/login", headers={"Origin": blocked_origin},
+                                                data={"password": env["TRADE_RESULTS_PASSWORD"]}).status_code, 403)
                 self.assertEqual(client.post("/auth/login", data={"password": env["TRADE_RESULTS_PASSWORD"]}).status_code, 403)
                 denied = client.post("/auth/login", headers=origin, data={"password": "wrong"})
                 self.assertEqual(denied.status_code, 403)
