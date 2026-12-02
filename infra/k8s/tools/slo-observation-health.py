@@ -143,6 +143,9 @@ def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=N
         os.close(directory)
 
 
+VERIFICATION_TIMEOUT_SECONDS = 60
+
+
 def worker(path, required_from, *, acknowledged_window=None):
     try:
         command = [sys.executable, '-B', str(Path(__file__).resolve()),
@@ -150,7 +153,7 @@ def worker(path, required_from, *, acknowledged_window=None):
         if acknowledged_window is not None:
             command.extend(('--acknowledged-missing-window', acknowledged_window))
         result = subprocess.run(command,
-                                capture_output=True, timeout=25, check=False)
+                                capture_output=True, timeout=VERIFICATION_TIMEOUT_SECONDS, check=False)
         if len(result.stdout) > 4096 or result.stderr or result.returncode not in (0, 3):
             return 'invalid', None
         if result.returncode == 3:
@@ -159,7 +162,9 @@ def worker(path, required_from, *, acknowledged_window=None):
         if set(values) != FIELDS or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values.values()):
             return 'invalid', None
         return 'verified', values
-    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return 'timeout', None
+    except (OSError, ValueError, TypeError):
         return 'invalid', None
 
 
@@ -169,16 +174,21 @@ class Collector:
         self.lock = threading.Lock()
         self.running = threading.Lock()
         self.values = {}
-        self.success = self.busy = self.last_attempt = self.last_verified = 0
+        self.success = self.busy = self.timed_out = self.last_attempt = self.last_verified = 0
+        self.last_duration = 0
 
     def refresh(self):
         # Concurrent scrapes never create parallel whole-archive verification.
         if not self.running.acquire(blocking=False):
             return
         try:
+            started = time.monotonic()
             status, values = self.reader(self.path, self.required_from)
+            duration = time.monotonic() - started
             with self.lock:
                 self.last_attempt = self.clock()
+                self.last_duration = duration
+                self.timed_out = int(status == 'timeout')
                 self.busy = int(status == 'busy')
                 if status == 'verified':
                     self.values = values
@@ -193,6 +203,8 @@ class Collector:
     def render(self):
         with self.lock:
             values = dict(self.values, verification_success=self.success, verification_busy=self.busy,
+                          verification_timed_out=self.timed_out,
+                          last_verification_duration_seconds=self.last_duration,
                           last_verification_attempt_timestamp_seconds=self.last_attempt,
                           last_verified_timestamp_seconds=self.last_verified,
                           quota_bytes=ARCHIVE.QUOTA, reserve_bytes=ARCHIVE.RESERVE)
