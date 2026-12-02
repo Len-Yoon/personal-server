@@ -115,3 +115,45 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(rendered.headers["cache-control"], "no-store")
                 self.assertIn("00:05:00", rendered.text)
                 self.assertIn("순손익 3.26 USD", rendered.text)
+
+    def test_read_only_collector_import_enforces_account_broker_offset_and_korea_cutoff(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        content = (
+            "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+            "71,EURUSD,BUY,2026-11-30 14:00:00,2026-11-30 16:59:59,1,0,0,USD\n"
+            "72,GBPUSD,SELL,2026-11-30 14:00:00,2026-11-30 17:00:00,100,-3,-2,USD\n"
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            env = {"TRADE_RESULTS_PASSWORD": "synthetic-password-only",
+                   "TRADE_RESULTS_ORIGIN": "https://trades.example.invalid",
+                   "TRADE_RESULTS_ACCOUNT": "123456", "MT4_IMPORT_TOKEN": "a" * 48,
+                   "MT4_SERVER_OFFSET": "+02:00",
+                   "TRADE_RESULTS_LEDGER_PATH": str(Path(temp) / "ledger.json")}
+            with patch.dict(os.environ, env), TestClient(app) as client:
+                headers = {
+                    "Authorization": "Bearer " + env["MT4_IMPORT_TOKEN"],
+                    "X-MT4-Account": env["TRADE_RESULTS_ACCOUNT"], "X-MT4-Server-Offset": "+02:00",
+                    "Content-Type": "text/csv",
+                }
+                path = "/trades/import"
+                self.assertEqual(client.post(path, content=content).status_code, 404)
+                self.assertEqual(client.post(path, headers={**headers, "Origin": env["TRADE_RESULTS_ORIGIN"]},
+                                             content=content).status_code, 404)
+                self.assertEqual(client.post(path, headers={**headers, "X-MT4-Account": "654321"},
+                                             content=content).status_code, 403)
+                self.assertEqual(client.post(path, headers={**headers, "X-MT4-Server-Offset": "+03:00"},
+                                             content=content).status_code, 400)
+                for _ in range(2):
+                    result = client.post(path, headers=headers, content=content)
+                    self.assertEqual(result.json(), {"imported": 1, "total": 1, "skipped_before_cutoff": 1})
+                rendered = client.get("/?day=2026-12-01", auth=("viewer", env["TRADE_RESULTS_PASSWORD"]))
+                self.assertIn("순손익 95 USD", rendered.text)
+                self.assertIn("00:00:00", rendered.text)
+                self.assertNotIn("EURUSD", rendered.text)
