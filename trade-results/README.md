@@ -20,3 +20,14 @@ MT4 상세 계좌 보고서에서 청산된 매수·매도를 가져와 한국�
 ## 읽기 전용 자동 수집
 
 MT4에 설치한 `tools/mt4/ClosedTradesExport.mq4` 익스퍼트를 별도 차트에 연결하면 주기적으로 청산 거래 CSV를 내보냅니다. 동봉한 업로더를 Windows에서 주기 실행합니다. 서비스와 업로더는 같은 임의의 `MT4_IMPORT_TOKEN`을 사용하며, 수집 계좌와 거래 당시 브로커 오프셋을 서비스의 `TRADE_RESULTS_ACCOUNT`, `MT4_SERVER_OFFSET`에 각각 설정합니다. 이 경로는 한국시간 2026-12-01 이후에 청산한 거래만 집계합니다. 고정 오프셋을 적용할 수 있는 기간만 사용합니다.
+
+### N100 조회 비밀번호 변경
+
+N100의 `C:\personal-server\.env`에서 `TRADE_RESULTS_PASSWORD` 한 줄을 수정합니다. 영문, 숫자 및 `_ @ . -`를 사용할 수 있습니다. WSL에서 아래 명령을 실행하면 해당 값만 거래 결과지에 반영됩니다.
+
+```bash
+cd /mnt/c/personal-server
+python3 infra/k8s/tools/trade-results-password-sync.py --go
+```
+
+현재 값과 같으면 재시작하지 않습니다. 값이 다르면 거래 결과지만 재시작하며, 이전 전용 Secret은 롤백을 위해 보관합니다.
