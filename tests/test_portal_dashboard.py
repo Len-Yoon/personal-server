@@ -747,9 +747,9 @@ class PortalDashboardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("<h1>Len의 개인서버</h1>", response.text)
         self.assertIn('class="service-grid three"', response.text)
-        for url in ("/news", "/memo", "/books", "/files", "/admin/status"):
+        for url in ("/news", "/memo", "/books", "/files", "/admin/status", "/files/trades"):
             self.assertIn(f'href="{url}"', response.text)
-        self.assertIn('class="service-card disabled" href="#"', response.text)
+        self.assertIn('data-track-target="자동매매 결과지"', response.text)
         self.assertIn('class="global-search" method="get" action="/"', response.text)
         self.assertIn('name="q"', response.text)
         self.assertIn('data-track-event="global_search_submitted"', response.text)

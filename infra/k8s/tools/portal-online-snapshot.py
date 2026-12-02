@@ -69,6 +69,10 @@ def state_kind(path, directory=False):
         return "skip"
     if name in {"auth-rate-limit-state.json", ".auth-rate-limit-state.json.lock"}:
         return "atomic" if name.endswith(".json") else "skip"
+    if name == "mt4-closed-trades.json":
+        return "atomic"
+    if name == "mt4-closed-trades.lock" or re.fullmatch(r"\.mt4-[a-z0-9_]{8}", name):
+        return "skip"
     if re.fullmatch(r"\.auth-rate-limit-state\.json\.[a-f0-9]+\.tmp", name):
         return "skip"
     if name == "security-events.txt" or re.fullmatch(r"(?:security-events\.txt/)?security-events-\d{4}-\d{2}-\d{2}\.txt", name):
