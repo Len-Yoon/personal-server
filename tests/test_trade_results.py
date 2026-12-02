@@ -95,7 +95,7 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             "2026.12.01 08:20:50", "2026.12.01 17:05:00",
         ).encode()
         with tempfile.TemporaryDirectory() as temp:
-            env = {"TRADE_RESULTS_PASSWORD": "synthetic-password-only",
+            env = {"TRADE_RESULTS_PASSWORD": "fixture-42@",
                    "TRADE_RESULTS_ORIGIN": "https://trades.example.invalid",
                    "TRADE_RESULTS_ACCOUNT": "123456",
                    "TRADE_RESULTS_LEDGER_PATH": str(Path(temp) / "ledger.json")}

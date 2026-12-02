@@ -25,7 +25,7 @@ app.mount("/static", StaticFiles(directory=directory / "static"), name="static")
 
 def _configured_password() -> str:
     password = os.getenv("TRADE_RESULTS_PASSWORD", "")
-    if not re.fullmatch(r"[!-~]{16,128}", password) or not os.getenv("TRADE_RESULTS_ORIGIN"):
+    if not re.fullmatch(r"[!-~]{1,128}", password) or not os.getenv("TRADE_RESULTS_ORIGIN"):
         raise HTTPException(503, "거래 결과지 인증 설정이 필요합니다.")
     if not re.fullmatch(ACCOUNT, os.getenv("TRADE_RESULTS_ACCOUNT", "")):
         raise HTTPException(503, "거래 결과지 인증 설정이 필요합니다.")
