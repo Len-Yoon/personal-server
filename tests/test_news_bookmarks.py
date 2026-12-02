@@ -21,6 +21,27 @@ class BookmarkTests(unittest.TestCase):
         self.client = TestClient(importlib.import_module('app.main').app)
         self.addCleanup(self.client.close)
 
+    def test_continue_login_and_partial_results(self):
+        from unittest.mock import AsyncMock
+        from app.services import continue_view
+
+        load = AsyncMock(return_value=(
+            {"items": [{"id": 4, "title": "책", "current_page": 49, "current_chapter": "", "progress_percent": 30}], "available": True},
+            {"items": [], "available": False},
+        ))
+        with patch.object(continue_view, "load_resume_items", load):
+            landing = self.client.get("/files/continue")
+            self.assertIn('name="resume" value="1"', landing.text)
+            load.assert_not_awaited()
+            login = self.client.post("/files/login", data={"password": "password", "resume": "1"},
+                                     headers={"Origin": "http://testserver"}, follow_redirects=False)
+            self.assertEqual(login.headers["location"], "/files/continue")
+            result = self.client.get(login.headers["location"])
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.assertIn("/books/4#reading-progress", result.text)
+        self.assertIn("49쪽", result.text)
+        self.assertIn("영상 메모를 불러오지 못했습니다.", result.text)
+
     def test_private_routes_auth_and_csrf(self):
         self.assertEqual(self.client.get('/files/bookmarks').status_code, 401)
         self.assertEqual(self.client.post('/files/bookmarks', data={'url':'https://example.org/news', 'title':'Private'}, headers={'Origin':'http://testserver'}).status_code, 401)

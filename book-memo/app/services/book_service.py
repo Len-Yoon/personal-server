@@ -993,6 +993,17 @@ def _snippet(value: str, limit: int = 140, query: str = "") -> str:
     return f"{'...' if start else ''}{cleaned[start:end].strip()}{'...' if end < len(cleaned) else ''}"
 
 
+def reading_resume() -> list[dict[str, Any]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            """SELECT id, title, current_page, current_chapter, progress_percent
+                   FROM books WHERE reading_status = '읽는 중' AND progress_percent < 100
+                     AND (current_page > 0 OR current_chapter <> '' OR progress_percent > 0)
+                   ORDER BY updated_at DESC, id DESC LIMIT 1"""
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
 @contextmanager
 def _connect() -> Iterator[sqlite3.Connection]:
     if ha_backend.enabled():

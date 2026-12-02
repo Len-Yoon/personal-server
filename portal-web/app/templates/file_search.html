@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "file_workspace_header.html" %}
+<section class="hero compact-hero">
+    <h1>파일함 검색</h1>
+    <p>검색 위치 <strong>{{ search_path or '파일함 전체' }}</strong></p>
+</section>
+{% set workspace_page = "files" %}
+{% include "file_workspace_nav.html" %}
+
+<section class="file-section file-tools" aria-label="검색 결과">
+    <a class="up-link" href="/files{% if search_path %}?{{ {'path': search_path}|urlencode }}{% endif %}">폴더로 돌아가기</a>
+    {% include "file_search_form.html" %}
+    {% if error %}
+        <p class="file-tools-error" role="alert">{{ error }}</p>
+    {% elif results %}
+        {% if results.truncated %}
+            <p role="status">검색 한도에 도달했습니다. 검색할 폴더 범위를 좁혀주세요.</p>
+        {% endif %}
+        {% if results["items"] %}
+            <ul>
+                {% for item in results["items"] %}
+                    <li>
+                        {% if item.type == "folder" %}
+                            <a href="/files?{{ {'path': item.path}|urlencode }}">{{ item.path }}</a> · 폴더
+                        {% else %}
+                            <a href="/files/download?{{ {'path': item.path}|urlencode }}">{{ item.path }}</a>
+                            · <a href="/files?{{ {'path': item.path.rpartition('/')[0]}|urlencode }}">포함 폴더</a>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% elif not results.truncated %}
+            <p role="status">검색 조건에 맞는 파일이나 폴더가 없습니다.</p>
+        {% endif %}
+    {% endif %}
+</section>
+{% endblock %}

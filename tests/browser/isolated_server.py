@@ -23,6 +23,7 @@ def main():
     # importing the application, including lazy SQLite and security stores.
     os.environ.update({
         'APP_ENV': 'test', 'DEMO_MODE': 'false',
+        'PORTAL_CONTINUE_TOKEN': 'isolated-smoke-token-not-for-production',
         'FILE_MANAGER_AUTH_REQUIRED': 'true',
         'FILE_MANAGER_ACCESS_PASSWORD': 'smoke-access-only',
         'DELETE_PASSWORD': 'smoke-delete-only',
@@ -46,6 +47,9 @@ def main():
         nonlocal news_calls
         if request.url.host != 'smoke.invalid':
             raise RuntimeError('external upstream prohibited')
+        if request.url.path == '/api/continue':
+            assert request.headers.get('Authorization') == 'Bearer isolated-smoke-token-not-for-production'
+            return httpx.Response(200, json={'items': []})
         if request.url.path == '/news':
             news_calls += 1
             if news_calls == 1:

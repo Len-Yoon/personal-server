@@ -75,6 +75,24 @@ class YoutubeMemoUiContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_continue_api_returns_three_recent_memos_without_content(self):
+        with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
+            from app.services import memo_service
+            video = memo_service.create_or_get_video(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title_fetcher=lambda *_: "영상",
+            )
+            for index in range(4):
+                memo_service.create_memo(video["id"], f"메모 {index}", "본문")
+            with TestClient(app) as client:
+                self.assertEqual(client.get("/api/continue").status_code, 404)
+                with patch.dict(os.environ, {"PORTAL_CONTINUE_TOKEN": "a" * 48}):
+                    self.assertEqual(client.get("/api/continue").status_code, 404)
+                    result = client.get("/api/continue", headers={"Authorization": "Bearer " + "a" * 48})
+        items = result.json()["items"]
+        self.assertEqual([item["title"] for item in items], ["메모 3", "메모 2", "메모 1"])
+        self.assertTrue(all(set(item) == {"id", "title", "video_id", "video_title"} for item in items))
+        self.assertEqual(result.headers["cache-control"], "no-store")
+
     def test_home_saved_memo_search_links_each_matching_memo(self):
         with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
             from app.services import memo_service

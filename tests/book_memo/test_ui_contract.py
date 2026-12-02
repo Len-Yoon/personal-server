@@ -80,6 +80,26 @@ class BookMemoUiContractTests(unittest.TestCase):
         result = subprocess.run(["node", "--test", "tests/book_memo/toc_preview_client.test.mjs"], cwd=root, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_continue_api_only_returns_a_reading_book_with_saved_progress(self):
+        with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
+            from app.services import book_service
+            book = book_service.create_or_get_book({"isbn": "resume-fixture", "title": "읽던 책"})
+            finished = book_service.create_or_get_book({"isbn": "finished-fixture", "title": "완료한 책"})
+            book_service.update_progress(book["id"], "읽는 중", 49, "2장", 30)
+            book_service.update_progress(finished["id"], "완료", 200, "", 100)
+            with TestClient(app) as client:
+                self.assertEqual(client.get("/api/continue").status_code, 404)
+                with patch.dict(os.environ, {"PORTAL_CONTINUE_TOKEN": "a" * 48}):
+                    self.assertEqual(client.get("/api/continue").status_code, 404)
+                    result = client.get("/api/continue", headers={"Authorization": "Bearer " + "a" * 48})
+                detail = client.get(f"/books/{book['id']}")
+        self.assertEqual(result.json()["items"], [{
+            "id": book["id"], "title": "읽던 책", "current_page": 49,
+            "current_chapter": "2장", "progress_percent": 30,
+        }])
+        self.assertEqual(result.headers["cache-control"], "no-store")
+        self.assertIn('id="reading-progress"', detail.text)
+
     def test_home_saved_memo_search_links_each_matching_memo(self):
         with tempfile.TemporaryDirectory() as tempdir, self.loaded_app(tempdir) as app:
             from app.services import book_service

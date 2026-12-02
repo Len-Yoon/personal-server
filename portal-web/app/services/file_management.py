@@ -114,47 +114,66 @@ def move(path, destination='', new_name=None):
     return result
 
 
-def search(query):
+def validate_folder(path):
+    _parts(path)
     if ha_files.enabled():
-        return ha_files.search(query)
+        return ha_files.validate_folder(path)
+    file_store.ensure_storage()
+    with file_store._open_storage_item(path) as fd:
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise NotADirectoryError('폴더 경로가 아닙니다.')
+
+def search(query, *, scope=""):
+    if ha_files.enabled():
+        return ha_files.search(query, scope=scope, max_results=MAX_SEARCH_RESULTS)
+    parts = _parts(scope, root=True)
     query = query.strip().casefold()
     if not query or len(query) > 200:
         raise ValueError('검색어는 1~200자로 입력해주세요.')
+
     results, visited, truncated = [], 0, False
+
     def visit(fd, prefix, depth=0):
         nonlocal visited, truncated
         if depth > 64:
             truncated = True
-            return
+            return False
         with os.scandir(fd) as scan:
             for entry in scan:
+                if visited >= MAX_SEARCH_ENTRIES or len(results) >= MAX_SEARCH_RESULTS:
+                    truncated = True
+                    return True
+                visited += 1
                 if entry.name.startswith('.'):
                     continue
-                visited += 1
-                if visited > MAX_SEARCH_ENTRIES or len(results) >= MAX_SEARCH_RESULTS:
-                    truncated = True
-                    return
                 try:
-                    child = file_store._open_child_fd(fd, entry.name)
-                except (OSError, ValueError):
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                except OSError:
+                    continue
+                directory = stat.S_ISDIR(mode)
+                if not directory and not stat.S_ISREG(mode):
+                    continue
+                child_parts = prefix + [entry.name]
+                if query in entry.name.casefold():
+                    results.append({'name': entry.name, 'path': '/'.join(child_parts), 'type': 'folder' if directory else 'file'})
+                if not directory:
                     continue
                 try:
-                    mode = os.fstat(child).st_mode
-                    directory = stat.S_ISDIR(mode)
-                    if not directory and not stat.S_ISREG(mode):
-                        continue
-                    path = '/'.join(prefix + [entry.name])
-                    if query in entry.name.casefold():
-                        results.append({'name': entry.name, 'path': path, 'type': 'folder' if directory else 'file'})
-                    if directory:
-                        visit(child, prefix + [entry.name], depth + 1)
+                    child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                except OSError:
+                    continue
+                try:
+                    if visit(child, child_parts, depth + 1):
+                        return True
                 finally:
                     os.close(child)
-                if truncated:
-                    return
+        return False
+
     file_store.ensure_storage()
-    with file_store._open_storage_item('') as fd:
-        visit(fd, [])
+    with file_store._open_storage_item(scope) as fd:
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise NotADirectoryError('폴더 경로가 아닙니다.')
+        visit(fd, parts)
     return {'items': results, 'truncated': truncated}
 
 

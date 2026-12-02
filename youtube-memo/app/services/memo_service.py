@@ -649,6 +649,16 @@ def _snippet(value: str, query: str = "", limit: int = 140) -> str:
     return f"{'...' if start else ''}{excerpt}{'...' if start + limit < len(cleaned) else ''}"
 
 
+def recent_memos() -> list[dict[str, Any]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            """SELECT memos.id, memos.title, memos.video_id, videos.title AS video_title
+                   FROM memos JOIN videos ON videos.id = memos.video_id
+                   ORDER BY memos.updated_at DESC, memos.id DESC LIMIT 3"""
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
 @contextmanager
 def _connect() -> Iterator[sqlite3.Connection]:
     if ha_backend.enabled():

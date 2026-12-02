@@ -1,0 +1,9 @@
+<form class="file-tools-form" action="/files/search" method="get" role="search" aria-label="하위 폴더 포함 검색">
+    <input type="hidden" name="path" value="{{ search_path }}">
+    <label for="descendant-search">
+        하위 폴더 포함 이름 검색
+        <input id="descendant-search" type="search" name="q" value="{{ q|default('') }}"
+               maxlength="200" required>
+    </label>
+    <button type="submit">검색</button>
+</form>
