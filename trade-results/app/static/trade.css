@@ -142,7 +142,8 @@ button:disabled { cursor: wait; opacity: .68; }
 .panel { padding: clamp(.9rem, 2.5vw, 1.75rem); }
 .monthly-panel { border-color: rgba(96, 165, 250, .42); }
 .panel > p, .panel > form { margin-top: .7rem; }
-.collection { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem; margin-top: .8rem; border: 1px solid var(--border); border-radius: .55rem; padding: .35rem .6rem; color: var(--muted); background: var(--surface); font-size: .88rem; }
+.collection-times { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; }
+.collection { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .3rem; margin: 0; border: 1px solid var(--border); border-radius: .55rem; padding: .35rem .6rem; color: var(--muted); background: var(--surface); font-size: .88rem; }
 .collection.delayed { color: var(--loss); border-color: #70454f; }
 .collection time { color: var(--text); font-weight: 650; }
 .monthly-header, .inline-form { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }

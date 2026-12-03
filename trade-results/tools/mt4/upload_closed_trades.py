@@ -60,7 +60,7 @@ def importer_url(origin):
     return f"{parts.scheme}://{parts.netloc}/trades/import"
 
 
-def csv_snapshot(path):
+def snapshot_with_metadata(path):
     if path.suffix.lower() != ".csv":
         raise UploadError("Use the published CSV snapshot.")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -86,6 +86,11 @@ def csv_snapshot(path):
                 raise RetryableUploadError("Snapshot has an invalid row or more than 10,000 rows.")
     except (UnicodeError, csv.Error):
         raise RetryableUploadError("Snapshot is not valid UTF-8 CSV.") from None
+    return payload, count, after.st_mtime_ns // 1_000_000_000
+
+
+def csv_snapshot(path):
+    payload, count, _ = snapshot_with_metadata(path)
     return payload, count
 
 
@@ -98,14 +103,17 @@ def validate_credentials(offset, token, account):
         raise UploadError("Set the MT4 account number using ASCII digits.")
 
 
-def upload(url, payload, offset, token, account, count):
-    request = Request(url, data=payload, headers={
+def upload(url, payload, offset, token, account, count, *, source_updated_at=None):
+    headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "text/csv; charset=utf-8",
         "X-MT4-Account": account,
         "X-MT4-Server-Offset": offset,
         "Accept": "application/json",
-    }, method="POST")
+    }
+    if source_updated_at is not None:
+        headers["X-MT4-Source-Updated-At"] = str(source_updated_at)
+    request = Request(url, data=payload, headers=headers, method="POST")
     try:
         # Do not forward the bearer credential through environmental proxy or redirect settings.
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=20) as response:
@@ -146,12 +154,13 @@ def main(argv=None):
         last_uploaded = None
         while True:
             try:
-                payload, count = csv_snapshot(args.csv)
-                digest = hashlib.sha256(payload).digest()
-                if digest != last_uploaded:
-                    imported, total, skipped = upload(url, payload, args.server_offset, token, args.account, count)
+                payload, count, source_updated_at = snapshot_with_metadata(args.csv)
+                snapshot = hashlib.sha256(payload).digest(), source_updated_at
+                if snapshot != last_uploaded:
+                    imported, total, skipped = upload(url, payload, args.server_offset, token, args.account, count,
+                                                       source_updated_at=source_updated_at)
                     print(f"imported={imported} total={total} skipped_before_cutoff={skipped}", flush=True)
-                    last_uploaded = digest
+                    last_uploaded = snapshot
             except RetryableUploadError as error:
                 if args.interval is None:
                     raise

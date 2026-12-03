@@ -216,8 +216,22 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 client.post("/auth/login", headers={"Origin": env["TRADE_RESULTS_ORIGIN"]},
                             data={"password": env["TRADE_RESULTS_PASSWORD"]})
                 self.assertEqual(ledger.report(None)["collection"]["new_count"], 0)
+                stale_source = int((datetime.now(timezone.utc) - timedelta(minutes=8)).timestamp())
+                sourced = client.post(path, headers={**headers, "X-MT4-Source-Updated-At": str(stale_source)},
+                                      content=new_content)
+                self.assertEqual(sourced.status_code, 200)
+                state = ledger.report(None)["collection"]
+                self.assertEqual(state["source_updated_at"].timestamp(), stale_source)
+                self.assertTrue(state["source_delayed"])
+                self.assertFalse(state["delayed"])
+                future = str(int((datetime.now(timezone.utc) + timedelta(minutes=10)).timestamp()))
+                self.assertEqual(client.post(path, headers={**headers, "X-MT4-Source-Updated-At": future},
+                                             content=new_content).status_code, 400)
+                self.assertEqual(ledger.report(None)["collection"], state)
                 rendered = client.get("/?day=2026-12-01")
-                self.assertIn("마지막 수집 성공", rendered.text)
+                self.assertIn("MT4 원본 갱신", rendered.text)
+                self.assertIn("원본 갱신 지연", rendered.text)
+                self.assertIn("서버 반영", rendered.text)
                 self.assertIn("새 청산 없음", rendered.text)
                 self.assertIn("월 누적 순손익", rendered.text)
                 self.assertIn("100.0%", rendered.text)
@@ -286,6 +300,13 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 report = ledger.report(None, month, side="BUY")
                 self.assertEqual(report["analytics"]["drawdown"], 7)
                 self.assertEqual(report["analytics"]["longest_loss"], 2)
+                self.assertEqual(str(report["analytics"]["payoff_ratio"]), "3.00")
+                self.assertEqual(report["analytics"]["average_profit"], "7")
+                self.assertEqual(report["analytics"]["average_loss"], "-2.33333333")
+                months = dict(report["comparison"])
+                self.assertEqual(months[date(2026, 11, 1)]["net"], 99)
+                self.assertEqual(months[month]["drawdown"], 7)
+                self.assertIsNone(ledger.report(None, date(2026, 11, 1))["analytics"]["payoff_ratio"])
                 self.assertEqual(report["monthly_count"], 5)
                 self.assertEqual(report["selected_summary"]["count"], 4)
                 self.assertEqual(report["selected_summary"]["net"], 4)
@@ -307,3 +328,32 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(rows[1]["종목"], "'+TEST")
                 self.assertEqual(rows[1]["순손익"], "-4")
                 self.assertEqual(rows[0]["청산 시각 (KST)"], "2026-12-01 00:00:00+09:00")
+
+    def test_uploader_sends_mtime_from_the_read_snapshot(self):
+        import os
+        from pathlib import Path
+        import runpy
+        import tempfile
+        from unittest.mock import MagicMock, patch
+
+        uploader = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                                      / "trade-results/tools/mt4/upload_closed_trades.py"))
+        body = (",".join(uploader["FIELDS"]) + "\n").encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.csv"
+            path.write_bytes(body)
+            stamp = 1_800_000_001
+            os.utime(path, (stamp, stamp))
+            payload, count, updated_at = uploader["snapshot_with_metadata"](path)
+            self.assertEqual((payload, count, updated_at), (body, 0, stamp))
+            self.assertEqual(uploader["csv_snapshot"](path), (body, 0))
+        fake_opener = MagicMock()
+        response = fake_opener.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b'{"imported":0,"total":0,"skipped_before_cutoff":0}'
+        with patch.dict(uploader["upload"].__globals__, {"build_opener": lambda *_: fake_opener}):
+            self.assertEqual(uploader["upload"]("https://example.invalid/trades/import", payload,
+                                               "+02:00", "a" * 48, "123", count,
+                                               source_updated_at=updated_at), (0, 0, 0))
+        request = fake_opener.open.call_args.args[0]
+        self.assertEqual(request.get_header("X-mt4-source-updated-at"), str(stamp))

@@ -107,6 +107,17 @@ def _write(path, value):
             temp.unlink(missing_ok=True)
 
 
+def parse_source_timestamp(value):
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,10}", value):
+        raise ValueError("원본 갱신 시각 형식을 확인해주세요.")
+    stamp = datetime.fromtimestamp(int(value), timezone.utc)
+    if stamp > datetime.now(timezone.utc) + timedelta(minutes=2):
+        raise ValueError("원본 갱신 시각이 서버보다 앞서 있습니다.")
+    return stamp
+
+
 def _collection_status(path, now):
     try:
         status = _read(path.with_suffix(".collection.json"))
@@ -116,11 +127,21 @@ def _collection_status(path, now):
             return None
     except (OSError, KeyError, TypeError, ValueError):
         return None
+    source = None
+    if status.get("source_updated_at"):
+        try:
+            source = datetime.fromisoformat(status["source_updated_at"])
+            if source.tzinfo is None:
+                source = None
+        except (TypeError, ValueError):
+            source = None
     return {"last_success": last.astimezone(KST), "new_count": count,
+            "source_updated_at": source.astimezone(KST) if source else None,
+            "source_delayed": source is not None and now - source > timedelta(minutes=6),
             "delayed": now - last > timedelta(minutes=6)}
 
 
-def import_trades(data, offset, *, from_day=None):
+def import_trades(data, offset, *, from_day=None, source_updated_at=None):
     rows = parse(data, offset)
     parsed_count = len(rows)
     if from_day is not None:
@@ -150,6 +171,7 @@ def import_trades(data, offset, *, from_day=None):
                 _write(path.with_suffix(".collection.json"), {
                     "last_success": datetime.now(timezone.utc).isoformat(),
                     "new_count": new_count,
+                    "source_updated_at": source_updated_at.isoformat() if source_updated_at else None,
                 })
             except OSError:
                 LOGGER.warning("mt4_collection_status_write_failed")
@@ -177,24 +199,41 @@ def _win_rate(wins, count):
     return round(Decimal(wins) * 100 / count, 1) if count else None
 
 
-def _analytics(trades):
-    symbols = defaultdict(list)
-    directions = defaultdict(list)
+def _risk(trades):
     balance = peak = drawdown = Decimal(0)
     streak = longest = 0
     for trade in sorted(trades, key=_chronological):
         net = trade["net"]
-        symbols[trade["symbol"]].append(trade)
-        directions[trade["side"]].append(trade)
         balance += net
         peak = max(peak, balance)
         drawdown = max(drawdown, peak - balance)
         streak = streak + 1 if net < 0 else 0
         longest = max(longest, streak)
+    return {"drawdown": drawdown, "longest_loss": longest}
+
+
+def _analytics(trades):
+    symbols = defaultdict(list)
+    directions = defaultdict(list)
+    profits = []
+    losses = []
+    for trade in trades:
+        net = trade["net"]
+        symbols[trade["symbol"]].append(trade)
+        directions[trade["side"]].append(trade)
+        if net > 0:
+            profits.append(net)
+        elif net < 0:
+            losses.append(net)
+    average_profit = sum(profits) / len(profits) if profits else None
+    average_loss = sum(losses) / len(losses) if losses else None
     return {
         "symbols": [(name, _summary(symbols[name])) for name in sorted(symbols)],
         "directions": [(name, _summary(directions[name])) for name in ("BUY", "SELL") if name in directions],
-        "drawdown": drawdown, "longest_loss": longest,
+        "average_profit": format(round(average_profit, 8).normalize(), "f") if average_profit is not None else None,
+        "average_loss": format(round(average_loss, 8).normalize(), "f") if average_loss is not None else None,
+        "payoff_ratio": round(average_profit / abs(average_loss), 2) if profits and losses else None,
+        **_risk(trades),
     }
 
 
@@ -231,7 +270,7 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
     month = (month or selected or current_month).replace(day=1)
     daily = defaultdict(lambda: {"count": 0, "net": Decimal(0), "wins": 0})
     details = []
-    monthly_trades = []
+    trades_by_month = defaultdict(list)
     filtered = bool(symbol or side)
     for trade in trades.values():
         closed = datetime.fromisoformat(trade["closed_at"]).astimezone(KST)
@@ -240,16 +279,14 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
         daily[day]["count"] += 1
         daily[day]["net"] += net
         daily[day]["wins"] += int(net > 0)
-        in_month = day.replace(day=1) == month
-        if in_month or day == selected:
-            item = {**trade, "closed_kst": closed, "net": net}
-            if in_month:
-                monthly_trades.append(item)
-            matches_period = day == selected or (selected is None and in_month)
-            matches_symbol = symbol is None or trade["symbol"] == symbol
-            matches_side = side is None or trade["side"] == side
-            if matches_period and matches_symbol and matches_side:
-                details.append(item)
+        trade_month = day.replace(day=1)
+        item = {**trade, "closed_kst": closed, "net": net}
+        trades_by_month[trade_month].append(item)
+        matches_period = day == selected or (selected is None and trade_month == month)
+        matches_symbol = symbol is None or trade["symbol"] == symbol
+        matches_side = side is None or trade["side"] == side
+        if matches_period and matches_symbol and matches_side:
+            details.append(item)
     days = sorted(daily, reverse=True)
     months = sorted({current_month, month, *(day.replace(day=1) for day in days)}, reverse=True)
     month_days = [month.replace(day=number) for number in range(1, monthrange(month.year, month.month)[1] + 1)]
@@ -269,11 +306,18 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
     if selected:
         details = [item for item in details if item["closed_kst"].date() == selected]
     details.sort(key=_chronological, reverse=True)
+    analytics = _analytics(trades_by_month[month])
+    comparison = []
+    for available in months:
+        items = trades_by_month[available]
+        summary = _summary(items)
+        summary["drawdown"] = analytics["drawdown"] if available == month else _risk(items)["drawdown"]
+        comparison.append((available, summary))
     return {
         "daily": [(day, daily[day]) for day in days[:31]], "selected": selected,
         "details": details[:200], "detail_count": len(details),
         "selected_summary": _summary(details) if details else None, "currency": next(iter(trades.values()), {}).get("currency", ""),
         "month": month, "months": months, "calendar": calendar, "monthly_count": count, "monthly_net": cumulative,
-        "win_rate": _win_rate(wins, count), "analytics": _analytics(monthly_trades),
+        "win_rate": _win_rate(wins, count), "analytics": analytics, "comparison": comparison,
         "collection": collection, "symbol": symbol, "side": side,
     }

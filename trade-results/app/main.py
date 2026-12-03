@@ -186,6 +186,8 @@ async def import_closed_trades(request: Request):
         raise HTTPException(400, "설정한 브로커 시간대와 일치하지 않습니다.")
     content = await _read_upload(request)
     try:
-        return await run_in_threadpool(ledger.import_trades, content, offset, from_day=AUTO_IMPORT_FROM)
+        source_updated_at = ledger.parse_source_timestamp(request.headers.get("x-mt4-source-updated-at"))
+        return await run_in_threadpool(ledger.import_trades, content, offset, from_day=AUTO_IMPORT_FROM,
+                                       source_updated_at=source_updated_at)
     except (ValueError, csv.Error):
         raise HTTPException(400, "거래 CSV의 시간대, 열 형식과 거래 내용을 확인해주세요.") from None
