@@ -4,7 +4,8 @@ metadata:
   name: trade-results-pvc-backup
   namespace: personal-server
 spec:
-  schedule: "55 2 * * *"
+  # Template only. The existing backup sequence triggers the Job on success.
+  schedule: "30 2 * * *"
   timeZone: Asia/Seoul
   startingDeadlineSeconds: 600
   suspend: true

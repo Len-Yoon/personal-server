@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the trade ledger after the existing backup sequence
+After=personal-server-pvc-backup-sequence.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO_ROOT@
+ExecStart=/usr/bin/python3 @REPO_ROOT@/infra/k8s/tools/trade-results-after-sequence.py --go
+TimeoutStartSec=1800
