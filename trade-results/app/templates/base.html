@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}자동매매 결과지{% endblock %}</title>
+  <link rel="stylesheet" href="{{ request.url_for('static', path='trade.css').path }}">
+  {% block scripts %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="자동매매 결과지 홈">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>자동매매 결과지</span>
+      </a>
+      {% block header_actions %}{% endblock %}
+    </div>
+  </header>
+  {% block content %}{% endblock %}
+</body>
+</html>
