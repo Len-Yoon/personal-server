@@ -2,6 +2,8 @@
 
 Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자동매매 결과를 운영합니다. Windows에서는 MT4가 실행되고, WSL에서는 공용 Caddy와 K3s 웹 서비스가 돌아갑니다. [개인서버 홈](https://len.pe.kr/)
 
+<a name="운영-구조"></a>
+
 ## 운영 구조 🖥️
 
 [![N100 개인서버 운영 구조. Cloudflare Tunnel, Caddy, K3s와 Docker, MT4 수집 및 암호화 백업 경로](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
@@ -14,6 +16,8 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 | 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. 재구축 설정과 인증 자료는 Mac에 암호화 보관 |
 
 공개 웹 요청은 **Cloudflare Tunnel → Caddy → 각 앱**으로 전달됩니다. 거래 결과지도 같은 Caddy를 사용합니다. MT4 청산 내역은 2분 간격의 예약 업로더가 K3s 내부에서 거래 서비스로 보냅니다. 차량 OAuth 콜백은 별도의 비공개 경로를 사용합니다. [공개 경로 상세](docs/cloudflare-tunnel.md)
+
+<a name="주요-기능과-화면"></a>
 
 ## 주요 기능과 화면 🖼️
 
@@ -128,6 +132,8 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 </details>
 
+<a name="검증"></a>
+
 ## 검증 ✅
 
 2026-12-03 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서 기동한 상태를 확인했습니다. Caddy·차량관리·System Agent·HomeOps 실행기는 Docker에서 실행 중입니다.
@@ -137,6 +143,8 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 - Mac에서 암호화 설정 사본을 복구하고 Caddy·Tunnel 규칙과 Windows 예약 작업 정의를 확인했습니다. 네트워크가 차단된 K3s에 운영 Secret 19개를 복원해 대조했습니다. 새 Windows·WSL 장비에서 전체 서비스를 기동하는 복구 훈련은 별도입니다.
 - 과거 Hyper-V VM A/B·PostgreSQL 동기 복제와 전원 재기동 후 자동 복구 검증은 [VM 운영 기록](docs/n100-vm-operations.md)에 남겨뒀습니다.
 
+<a name="빠른-상태-확인"></a>
+
 ## 빠른 상태 확인 🔎
 
 ```sh
@@ -145,9 +153,13 @@ curl --fail --silent --show-error https://len.pe.kr/health
 
 이 명령은 Portal 공개 경로의 응답을 확인합니다. 백업 완료 여부와 수집 상태는 각 작업의 증적에서 확인합니다.
 
+<a name="변경과-증적"></a>
+
 ## 변경과 증적 📝
 
 기능 브랜치에서 검증하고 PR 검사가 통과하면 main에 병합합니다. 병합 검증 뒤에는 작업 브랜치를 정리합니다. CI 증적은 90일 보존하며 장기 보관이 필요한 자료는 별도 증적 저장소에 보관합니다. [작업 완료 절차](docs/codex-work-loop.md) · [증적 보관 기준](docs/agent-loop-evidence.md)
+
+<a name="운영-문서"></a>
 
 ## 운영 문서 📚
 
