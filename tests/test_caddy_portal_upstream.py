@@ -76,6 +76,7 @@ class CaddyPortalUpstreamContractTest(unittest.TestCase):
         ports = re.findall(r"(?m)^      - [\"']?([^\s\"']*:8088)(?:/tcp)?[\"']?$", caddy)
         self.assertEqual(ports, ["127.0.0.1:8088:8088"])
         self.assertIn("TRADE_RESULTS_UPSTREAM: ${TRADE_RESULTS_UPSTREAM:-127.0.0.1:1}", caddy)
+        self.assertIn("./caddy/Caddyfile:/etc/caddy/Caddyfile:ro", caddy)
 
     def test_n100_caddy_does_not_wait_for_k3s_book_memo_rollback_container(self):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
