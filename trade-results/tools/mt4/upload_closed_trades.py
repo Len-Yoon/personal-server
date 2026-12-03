@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Upload an MT4 closed-trade CSV snapshot with an explicit broker UTC offset."""
+"""Upload an MT4 closed-trade CSV snapshot with explicit broker time settings."""
 
 import argparse
 import csv
+from datetime import datetime, timezone
 import hashlib
 import io
 import ipaddress
@@ -16,12 +17,14 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 FIELDS = ("ticket", "symbol", "side", "opened_at", "closed_at", "profit", "commission", "swap", "currency")
 MAX_BYTES = 1024 * 1024
 MAX_ROWS = 10_000
 MAX_RESPONSE_BYTES = 4096
+WALL_TIME_PATTERN = r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}"
 
 
 class UploadError(ValueError):
@@ -103,6 +106,46 @@ def validate_credentials(offset, token, account):
         raise UploadError("Set the MT4 account number using ASCII digits.")
 
 
+def broker_timezone(name):
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise UploadError("Use an available IANA timezone matching the broker's historical clock.") from None
+
+
+def broker_time_to_utc(value, zone):
+    try:
+        if not re.fullmatch(WALL_TIME_PATTERN, value):
+            raise ValueError
+        wall = datetime.fromisoformat(value)
+        candidates = set()
+        for fold in (0, 1):
+            utc = wall.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+            if utc.astimezone(zone).replace(tzinfo=None) == wall:
+                candidates.add(utc)
+    except (OverflowError, ValueError):
+        raise RetryableUploadError("Snapshot contains an invalid broker timestamp.") from None
+    if len(candidates) != 1:
+        raise RetryableUploadError("Broker timestamp is ambiguous or nonexistent in the configured timezone.")
+    return candidates.pop().replace(tzinfo=None).isoformat(sep=" ")
+
+
+def utc_snapshot(payload, zone):
+    """Convert a validated snapshot to UTC using each timestamp's own offset."""
+    rows = csv.reader(io.StringIO(payload.decode("utf-8"), newline=""), strict=True)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n" if payload.endswith(b"\r\n") else "\n")
+    writer.writerow(next(rows))
+    for row in rows:
+        row[3] = broker_time_to_utc(row[3], zone)
+        row[4] = broker_time_to_utc(row[4], zone)
+        writer.writerow(row)
+    result = output.getvalue().encode("utf-8")
+    if len(result) > MAX_BYTES:
+        raise RetryableUploadError("Converted snapshot exceeds the 1 MiB upload limit.")
+    return result
+
+
 def upload(url, payload, offset, token, account, count, *, source_updated_at=None):
     headers = {
         "Authorization": f"Bearer {token}",
@@ -141,7 +184,9 @@ def main(argv=None):
     parser.add_argument("--csv", required=True, type=Path, help="published MT4 CSV snapshot")
     parser.add_argument("--results-url", "--portal-url", required=True, help="trade-results service origin")
     parser.add_argument("--account", required=True, help="same MT4 account number configured in the exporter")
-    parser.add_argument("--server-offset", required=True, help="fixed broker UTC offset; use = for negative offsets")
+    time_settings = parser.add_mutually_exclusive_group(required=True)
+    time_settings.add_argument("--server-offset", help="fixed broker UTC offset; use = for negative offsets")
+    time_settings.add_argument("--broker-timezone", help="verified historical IANA timezone of the broker clock")
     parser.add_argument("--interval", type=int, metavar="30..3600",
                         help="repeat at this interval in seconds")
     args = parser.parse_args(argv)
@@ -150,14 +195,18 @@ def main(argv=None):
     token = os.environ.get("MT4_IMPORT_TOKEN", "")
     try:
         url = importer_url(args.results_url)
-        validate_credentials(args.server_offset, token, args.account)
+        zone = broker_timezone(args.broker_timezone) if args.broker_timezone is not None else None
+        offset = "+00:00" if zone is not None else args.server_offset
+        validate_credentials(offset, token, args.account)
         last_uploaded = None
         while True:
             try:
                 payload, count, source_updated_at = snapshot_with_metadata(args.csv)
                 snapshot = hashlib.sha256(payload).digest(), source_updated_at
                 if snapshot != last_uploaded:
-                    imported, total, skipped = upload(url, payload, args.server_offset, token, args.account, count,
+                    if zone is not None:
+                        payload = utc_snapshot(payload, zone)
+                    imported, total, skipped = upload(url, payload, offset, token, args.account, count,
                                                        source_updated_at=source_updated_at)
                     print(f"imported={imported} total={total} skipped_before_cutoff={skipped}", flush=True)
                     last_uploaded = snapshot
