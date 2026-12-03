@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import stat
@@ -8,14 +9,70 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 TOOL = Path(__file__).resolve().parents[1] / "infra/k8s/tools/trade-results-recovery.py"
+BACKUP = TOOL.with_name("trade-results-pvc-backup.py")
 ROW = {
     "ticket": "11", "symbol": "NAS100", "side": "BUY", "currency": "USD",
     "opened_at": "2026-10-31T13:00:00+00:00", "closed_at": "2026-10-31T16:00:00+00:00",
     "profit": "-30", "commission": "-3", "swap": "-0.53",
 }
+
+
+class TradeResultsBackupTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("trade_backup", BACKUP)
+        self.backup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.backup)
+
+    def test_round_trip_verifies_remote_ciphertext_before_scratch_restore(self):
+        self.verify_round_trip(corrupt_download=False)
+
+    def test_corrupted_remote_copy_stops_before_decryption(self):
+        self.verify_round_trip(corrupt_download=True)
+
+    def verify_round_trip(self, *, corrupt_download):
+        phases = []
+        original_umask = os.umask(0o077)
+        self.addCleanup(os.umask, original_umask)
+
+        def capture(path):
+            path.write_bytes(b"private-plaintext")
+
+        def execute(*args, **_kwargs):
+            if args[0] == "age" and args[1] == "-R":
+                Path(args[-2]).write_bytes(b"encrypted")
+                phases.append("encrypt")
+            elif args[0] == "rclone" and "--immutable" in args:
+                self.assertEqual(Path(args[-2]).read_bytes(), b"encrypted")
+                self.assertFalse(Path(args[-2]).with_name("snapshot.json").exists())
+                self.assertTrue(args[-1].startswith(self.backup.REMOTE + "/"))
+                phases.append("upload")
+            elif args[0] == "rclone":
+                self.assertTrue(args[-2].startswith(self.backup.REMOTE + "/"))
+                self.assertFalse(Path(args[-1]).with_name("snapshot.age").exists())
+                Path(args[-1]).write_bytes(b"damaged" if corrupt_download else b"encrypted")
+                phases.append("download")
+            elif args[0] == "age" and args[1] == "-d":
+                self.assertEqual(Path(args[-1]).name, "download.age")
+                Path(args[-2]).write_bytes(b"restored")
+                phases.append("decrypt")
+            else:
+                self.assertEqual(args[-2], "verify")
+                self.assertEqual(Path(args[-1]).read_bytes(), b"restored")
+                phases.append("restore")
+                return "trade_results_recovery=PASS trades=1 months=1 collection=1"
+            return ""
+
+        with patch.object(self.backup, "capture", side_effect=capture), \
+                patch.object(self.backup, "run", side_effect=execute), patch("builtins.print"):
+            self.assertEqual(self.backup.main(), int(corrupt_download))
+        expected = ["encrypt", "upload", "download"]
+        if not corrupt_download:
+            expected.extend(("decrypt", "restore"))
+        self.assertEqual(phases, expected)
 
 
 class TradeResultsRecoveryTests(unittest.TestCase):
