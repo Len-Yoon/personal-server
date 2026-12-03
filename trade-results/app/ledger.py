@@ -159,7 +159,70 @@ def import_trades(data, offset, *, from_day=None):
         return result
 
 
-def report(selected: date | None, month: date | None = None):
+def _net(trade):
+    return sum((Decimal(trade[key]) for key in MONEY), Decimal(0))
+
+
+def _chronological(trade):
+    return trade["closed_kst"], int(trade["ticket"])
+
+
+def _summary(trades):
+    count = len(trades)
+    return {"count": count, "net": sum((trade["net"] for trade in trades), Decimal(0)),
+            "win_rate": _win_rate(sum(trade["net"] > 0 for trade in trades), count)}
+
+
+def _win_rate(wins, count):
+    return round(Decimal(wins) * 100 / count, 1) if count else None
+
+
+def _analytics(trades):
+    symbols = defaultdict(list)
+    directions = defaultdict(list)
+    balance = peak = drawdown = Decimal(0)
+    streak = longest = 0
+    for trade in sorted(trades, key=_chronological):
+        net = trade["net"]
+        symbols[trade["symbol"]].append(trade)
+        directions[trade["side"]].append(trade)
+        balance += net
+        peak = max(peak, balance)
+        drawdown = max(drawdown, peak - balance)
+        streak = streak + 1 if net < 0 else 0
+        longest = max(longest, streak)
+    return {
+        "symbols": [(name, _summary(symbols[name])) for name in sorted(symbols)],
+        "directions": [(name, _summary(directions[name])) for name in ("BUY", "SELL") if name in directions],
+        "drawdown": drawdown, "longest_loss": longest,
+    }
+
+
+def _csv_symbol(symbol):
+    # A symbol is text even when it starts with a spreadsheet formula prefix.
+    return "'" + symbol if symbol.startswith(("=", "+", "-", "@")) else symbol
+
+
+def monthly_csv(month: date):
+    csv_file = io.StringIO(newline="")
+    writer = csv.writer(csv_file)
+    writer.writerow(["티켓", "종목", "방향", "진입 시각 (KST)", "청산 시각 (KST)",
+                     "거래 손익", "수수료", "스왑", "순손익", "통화"])
+    month = month.replace(day=1)
+    items = []
+    for trade in _read(_path()).values():
+        closed = datetime.fromisoformat(trade["closed_at"]).astimezone(KST)
+        if closed.date().replace(day=1) == month:
+            items.append({**trade, "closed_kst": closed})
+    for trade in sorted(items, key=_chronological):
+        opened = datetime.fromisoformat(trade["opened_at"]).astimezone(KST)
+        writer.writerow([trade["ticket"], _csv_symbol(trade["symbol"]), trade["side"],
+                         opened.isoformat(sep=" "), trade["closed_kst"].isoformat(sep=" "),
+                         *(trade[key] for key in MONEY), format(_net(trade), "f"), trade["currency"]])
+    return csv_file.getvalue().encode("utf-8-sig")
+
+
+def report(selected: date | None, month: date | None = None, *, symbol=None, side=None):
     now = datetime.now(KST)
     path = _path()
     collection = _collection_status(path, now)
@@ -168,15 +231,25 @@ def report(selected: date | None, month: date | None = None):
     month = (month or selected or current_month).replace(day=1)
     daily = defaultdict(lambda: {"count": 0, "net": Decimal(0), "wins": 0})
     details = []
+    monthly_trades = []
+    filtered = bool(symbol or side)
     for trade in trades.values():
         closed = datetime.fromisoformat(trade["closed_at"]).astimezone(KST)
         day = closed.date()
-        net = sum((Decimal(trade[key]) for key in MONEY), Decimal(0))
+        net = _net(trade)
         daily[day]["count"] += 1
         daily[day]["net"] += net
         daily[day]["wins"] += int(net > 0)
-        if selected == day or (selected is None and day.replace(day=1) == month):
-            details.append({**trade, "closed_kst": closed, "net": net})
+        in_month = day.replace(day=1) == month
+        if in_month or day == selected:
+            item = {**trade, "closed_kst": closed, "net": net}
+            if in_month:
+                monthly_trades.append(item)
+            matches_period = day == selected or (selected is None and in_month)
+            matches_symbol = symbol is None or trade["symbol"] == symbol
+            matches_side = side is None or trade["side"] == side
+            if matches_period and matches_symbol and matches_side:
+                details.append(item)
     days = sorted(daily, reverse=True)
     months = sorted({current_month, month, *(day.replace(day=1) for day in days)}, reverse=True)
     month_days = [month.replace(day=number) for number in range(1, monthrange(month.year, month.month)[1] + 1)]
@@ -191,14 +264,16 @@ def report(selected: date | None, month: date | None = None):
             wins += summary["wins"]
             cumulative += summary["net"]
         calendar.append({"day": day, "summary": summary, "cumulative": cumulative if day <= through else None})
-    selected = selected or next((item["day"] for item in reversed(calendar) if item["summary"]), None)
-    details = [item for item in details if item["closed_kst"].date() == selected]
-    details.sort(key=lambda item: (item["closed_kst"], int(item["ticket"])), reverse=True)
+    if selected is None and not filtered:
+        selected = next((item["day"] for item in reversed(calendar) if item["summary"]), None)
+    if selected:
+        details = [item for item in details if item["closed_kst"].date() == selected]
+    details.sort(key=_chronological, reverse=True)
     return {
         "daily": [(day, daily[day]) for day in days[:31]], "selected": selected,
         "details": details[:200], "detail_count": len(details),
-        "selected_summary": daily.get(selected), "currency": next(iter(trades.values()), {}).get("currency", ""),
+        "selected_summary": _summary(details) if details else None, "currency": next(iter(trades.values()), {}).get("currency", ""),
         "month": month, "months": months, "calendar": calendar, "monthly_count": count, "monthly_net": cumulative,
-        "win_rate": round(Decimal(wins) * 100 / count, 1) if count else None,
-        "collection": collection,
+        "win_rate": _win_rate(wins, count), "analytics": _analytics(monthly_trades),
+        "collection": collection, "symbol": symbol, "side": side,
     }

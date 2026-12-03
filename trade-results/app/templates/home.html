@@ -38,6 +38,7 @@
       {% endfor %}
       </select>
       <button class="primary" type="submit">보기</button>
+      <a class="secondary export-link" href="/reports/monthly.csv?month={{ report.month.isoformat() }}">CSV 다운로드</a>
     </form>
   </div>
   <dl class="kpis">
@@ -76,6 +77,37 @@
   </div>
 </section>
 
+{% if report.monthly_count %}
+<section class="panel" aria-labelledby="analytics-heading">
+  <h2 id="analytics-heading">월간 거래 분석</h2>
+  <dl class="kpis risk-kpis">
+    <div><dt>최대 낙폭</dt><dd>{{ report.analytics.drawdown }} {{ report.currency }}</dd></div>
+    <div><dt>최장 연속 손실</dt><dd>{{ report.analytics.longest_loss }}건</dd></div>
+  </dl>
+  <p class="muted">낙폭은 월초 0부터 청산 순손익을 쌓아 계산합니다. 미청산 손익은 반영되지 않습니다.</p>
+  <div class="month-content analytics-grid">
+    {% for label, groups, key in [('종목별', report.analytics.symbols, 'symbol'), ('방향별', report.analytics.directions, 'side')] %}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="{{ label }} 성과">
+      <table>
+        <caption>{{ label }} 성과</caption>
+        <thead><tr><th scope="col">{{ '종목' if key == 'symbol' else '방향' }}</th><th scope="col">청산</th><th scope="col">순손익</th><th scope="col">승률</th></tr></thead>
+        <tbody>
+        {% for name, summary in groups %}
+        <tr>
+          <th scope="row"><a href="?{{ {'month': report.month.isoformat(), key: name}|urlencode }}#trade-detail">{{ name if key == 'symbol' else '매수' if name == 'BUY' else '매도' }}</a></th>
+          <td>{{ summary.count }}건</td>
+          <td class="{{ 'gain' if summary.net > 0 else 'loss' if summary.net < 0 else '' }}">{{ summary.net }} {{ report.currency }}</td>
+          <td>{{ summary.win_rate }}%</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <section class="panel recent-panel">
     {% if not report.daily %}
         <p>가져온 청산 거래 내역이 없습니다.</p>
@@ -97,9 +129,15 @@
 <section class="panel" id="trade-detail">
     <h2>거래 상세</h2>
     <form class="inline-form" method="get">
+        {% if report.symbol %}<input type="hidden" name="symbol" value="{{ report.symbol }}">{% endif %}
+        {% if report.side %}<input type="hidden" name="side" value="{{ report.side }}">{% endif %}
         <label>청산일 <input type="date" name="day" value="{{ report.selected or '' }}" required></label>
         <button class="primary" type="submit">조회</button>
     </form>
+    {% if report.symbol or report.side %}
+    <p class="muted">필터 · {{ report.symbol or '' }}{% if report.side %} {{ '매수' if report.side == 'BUY' else '매도' }}{% endif %}
+      · <a href="?month={{ report.month.isoformat() }}{% if report.selected %}&amp;day={{ report.selected.isoformat() }}{% endif %}#trade-detail">필터 해제</a></p>
+    {% endif %}
     {% if report.selected_summary %}
         <p>{{ report.selected_summary.count }}건 · 순손익 {{ report.selected_summary.net }} {{ report.currency }}</p>
         {% if report.detail_count > 200 %}<p>상세는 최신 200건을 표시합니다.</p>{% endif %}
@@ -112,7 +150,7 @@
                 </tr></thead>
                 <tbody>
                 {% for trade in report.details %}
-                    <tr><td>{{ trade.closed_kst.strftime('%H:%M:%S') }}</td><td>{{ trade.symbol }}</td>
+                    <tr><td>{{ trade.closed_kst.strftime('%H:%M:%S' if report.selected else '%m-%d %H:%M:%S') }}</td><td>{{ trade.symbol }}</td>
                         <td>{{ "매수" if trade.side == "BUY" else "매도" }}</td>
                         <td>{{ trade.profit }}</td><td>{{ trade.commission }}</td><td>{{ trade.swap }}</td><td>{{ trade.net }}</td></tr>
                 {% endfor %}
@@ -120,7 +158,7 @@
             </table>
         </div>
     {% else %}
-        <p>이 날짜에 청산한 거래 내역이 없습니다.</p>
+        <p>조회 조건에 맞는 청산 거래가 없습니다.</p>
     {% endif %}
 </section>
 {% endif %}

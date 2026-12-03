@@ -5,11 +5,12 @@ import re
 from datetime import date
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
@@ -18,6 +19,8 @@ from app import auth, ledger, report_parser
 app = FastAPI(title="자동매매 결과지", docs_url=None, redoc_url=None, openapi_url=None)
 AUTO_IMPORT_FROM = date(2026, 12, 1)
 ACCOUNT = r"[1-9][0-9]{0,18}"
+SymbolFilter = Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_.+/#-]{1,40}$")]
+SideFilter = Literal["BUY", "SELL"] | None
 directory = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=directory / "templates")
 app.mount("/static", StaticFiles(directory=directory / "static"), name="static")
@@ -55,26 +58,30 @@ def _login_client(request: Request) -> str:
         return request.client.host if request.client else ""
 
 
-def _report_location(path: str, day: date | None, month: date | None) -> str:
-    query = urlencode({key: value for key, value in (("day", day), ("month", month)) if value})
+def _report_location(path: str, day: date | None, month: date | None, symbol=None, side=None) -> str:
+    query = urlencode({key: value for key, value in {
+        "day": day, "month": month, "symbol": symbol, "side": side,
+    }.items() if value})
     return f"{path}?{query}" if query else path
 
 
-def _login_page(request: Request, day: date | None, month: date | None, error: str = "", status: int = 200):
+def _login_page(request: Request, day: date | None, month: date | None, symbol, side, error: str = "", status: int = 200):
     return templates.TemplateResponse(request=request, name="login.html", context={
-        "action": _report_location("/auth/login", day, month), "error": error,
+        "action": _report_location("/auth/login", day, month, symbol, side), "error": error,
     }, status_code=status)
 
 
 @app.get("/auth/login")
-def login_page(request: Request, day: date | None = None, month: date | None = None):
+def login_page(request: Request, day: date | None = None, month: date | None = None,
+               symbol: SymbolFilter = None, side: SideFilter = None):
     if _has_session(request):
-        return RedirectResponse(_report_location("/", day, month), status_code=303)
-    return _login_page(request, day, month)
+        return RedirectResponse(_report_location("/", day, month, symbol, side), status_code=303)
+    return _login_page(request, day, month, symbol, side)
 
 
 @app.post("/auth/login")
-async def login(request: Request, day: date | None = None, month: date | None = None):
+async def login(request: Request, day: date | None = None, month: date | None = None,
+               symbol: SymbolFilter = None, side: SideFilter = None):
     _require_same_origin(request)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415)
@@ -86,9 +93,9 @@ async def login(request: Request, day: date | None = None, month: date | None = 
     token, status = auth.login(_login_client(request), form.get("password", [""])[0], _configured_password())
     if not token:
         error = ("잠시 후 다시 시도해주세요." if status == 429 else "비밀번호가 올바르지 않습니다.")
-        return _login_page(request, day, month, error, status)
+        return _login_page(request, day, month, symbol, side, error, status)
     auth.logout(request.cookies.get(auth.COOKIE, ""))
-    response = RedirectResponse(_report_location("/", day, month), status_code=303)
+    response = RedirectResponse(_report_location("/", day, month, symbol, side), status_code=303)
     response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_AGE, httponly=True,
                         secure=True, samesite="lax")
     return response
@@ -120,10 +127,17 @@ def health():
 
 
 @app.get("/")
-def home(request: Request, day: date | None = None, month: date | None = None):
+def home(request: Request, day: date | None = None, month: date | None = None,
+               symbol: SymbolFilter = None, side: SideFilter = None):
     if not _has_session(request):
-        return RedirectResponse(_report_location("/auth/login", day, month), status_code=303)
-    return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day, month)})
+        return RedirectResponse(_report_location("/auth/login", day, month, symbol, side), status_code=303)
+    return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day, month, symbol=symbol, side=side)})
+
+
+@app.get("/reports/monthly.csv", dependencies=[Depends(require_access)])
+def export_month(month: date):
+    return Response(ledger.monthly_csv(month), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="trade-results-{month:%Y-%m}.csv"'})
 
 
 @app.post("/reports", dependencies=[Depends(require_access)])

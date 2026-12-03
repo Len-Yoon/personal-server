@@ -147,6 +147,9 @@ button:disabled { cursor: wait; opacity: .68; }
 .collection time { color: var(--text); font-weight: 650; }
 .monthly-header, .inline-form { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
 .monthly-header { justify-content: space-between; }
+.export-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .45rem .85rem; border: 1px solid; border-radius: 1rem; text-decoration: none; font-weight: 700; }
+.risk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analytics-grid .table-scroll { margin-top: .85rem; }
 .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.35rem, 2vw, .8rem); margin: 1rem 0; }
 .kpis > div { min-width: 0; padding: clamp(.55rem, 2vw, .95rem); border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); }
 .kpis dt { color: var(--muted); font-size: .85rem; }
