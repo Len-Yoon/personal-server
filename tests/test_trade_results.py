@@ -254,3 +254,56 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertEqual(december["calendar"][1]["cumulative"], 4)
             self.assertIsNone(december["collection"])
             self.assertEqual(ledger.report(None, date(2026, 11, 1))["monthly_net"], 5)
+
+    def test_month_filters_risk_and_authenticated_csv(self):
+        import os
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+
+        from app import ledger
+        from app.main import app
+        from datetime import date
+        from fastapi.testclient import TestClient
+
+        content = (
+            "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+            "10,EURUSD,BUY,2026-11-30 16:00:00,2026-11-30 17:00:00,7,0,0,USD\n"
+            "13,GBPUSD,BUY,2026-12-01 08:00:00,2026-12-01 09:00:00,-2,0,0,USD\n"
+            "11,+TEST,SELL,2026-12-01 08:00:00,2026-12-01 09:00:00,-3,-1,0,USD\n"
+            "14,GBPUSD,BUY,2026-12-01 08:00:00,2026-12-01 10:00:00,0,0,0,USD\n"
+            "15,EURUSD,BUY,2026-12-02 08:00:00,2026-12-02 11:00:00,-1,0,0,USD\n"
+            "16,GBPUSD,BUY,2026-11-30 14:00:00,2026-11-30 16:59:59,99,0,0,USD\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            origin = "https://trades.example.invalid"
+            env = {"TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+                   "TRADE_RESULTS_PASSWORD": "fixture-42@", "TRADE_RESULTS_ACCOUNT": "123456",
+                   "TRADE_RESULTS_ORIGIN": origin}
+            with patch.dict(os.environ, env), TestClient(app, base_url=origin) as client:
+                ledger.import_trades(content.encode(), "+02:00")
+                month = date(2026, 12, 1)
+                report = ledger.report(None, month, side="BUY")
+                self.assertEqual(report["analytics"]["drawdown"], 7)
+                self.assertEqual(report["analytics"]["longest_loss"], 2)
+                self.assertEqual(report["monthly_count"], 5)
+                self.assertEqual(report["selected_summary"]["count"], 4)
+                self.assertEqual(report["selected_summary"]["net"], 4)
+                self.assertEqual(dict(report["analytics"]["symbols"])["EURUSD"]["win_rate"], 50)
+                csv_url = "/reports/monthly.csv?month=2026-12-01"
+                self.assertEqual(client.get(csv_url).status_code, 401)
+                page = client.get("/?month=2026-12-01&symbol=%2BTEST")
+                self.assertEqual(page.url.query, b"month=2026-12-01&symbol=%2BTEST")
+                client.post(str(page.url), headers={"Origin": origin}, data={"password": env["TRADE_RESULTS_PASSWORD"]})
+                page = client.get("/?month=2026-12-01&symbol=%2BTEST")
+                self.assertIn("종목별 성과", page.text)
+                self.assertIn("필터 해제", page.text)
+                self.assertIn("1건 · 순손익 -4 USD", page.text)
+                export = client.get(csv_url)
+                self.assertIn('filename="trade-results-2026-12.csv"', export.headers["content-disposition"])
+                self.assertEqual(export.headers["cache-control"], "no-store")
+                rows = list(csv.DictReader(io.StringIO(export.content.decode("utf-8-sig"))))
+                self.assertEqual([row["티켓"] for row in rows], ["10", "11", "13", "14", "15"])
+                self.assertEqual(rows[1]["종목"], "'+TEST")
+                self.assertEqual(rows[1]["순손익"], "-4")
+                self.assertEqual(rows[0]["청산 시각 (KST)"], "2026-12-01 00:00:00+09:00")
