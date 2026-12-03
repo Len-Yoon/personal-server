@@ -44,7 +44,7 @@ def make_job(template, day):
             "metadata": {"name": f"{NAME}-{day.replace('-', '')}", "namespace": NAMESPACE,
                          "labels": {"personal-server/trade-backup-date": day},
                          "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
-                                              "name": NAME, "uid": metadata["uid"]}]},
+                                              "name": NAME, "uid": metadata["uid"], "controller": True}]},
             "spec": copy.deepcopy(template["spec"]["jobTemplate"]["spec"])}
 
 
