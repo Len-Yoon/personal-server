@@ -1,4 +1,5 @@
 import fcntl
+import copy
 import hashlib
 import importlib.util
 import json
@@ -14,11 +15,31 @@ from unittest.mock import patch
 
 TOOL = Path(__file__).resolve().parents[1] / "infra/k8s/tools/trade-results-recovery.py"
 BACKUP = TOOL.with_name("trade-results-pvc-backup.py")
+HANDOFF = TOOL.with_name("trade-results-after-sequence.py")
 ROW = {
     "ticket": "11", "symbol": "NAS100", "side": "BUY", "currency": "USD",
     "opened_at": "2026-10-31T13:00:00+00:00", "closed_at": "2026-10-31T16:00:00+00:00",
     "profit": "-30", "commission": "-3", "swap": "-0.53",
 }
+
+
+class TradeResultsHandoffTests(unittest.TestCase):
+    def test_same_day_job_reconciliation_rejects_template_drift(self):
+        spec = importlib.util.spec_from_file_location("trade_handoff", HANDOFF)
+        handoff = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(handoff)
+        cronjob = {"metadata": {"uid": "trade-template"}, "spec": {"jobTemplate": {
+            "spec": {"backoffLimit": 0, "template": {
+                "spec": {"containers": [{"image": handoff.IMAGE}]}
+            }}
+        }}}
+        desired = handoff.make_job(cronjob, "2026-12-04")
+        self.assertEqual(desired["metadata"]["name"], "trade-results-pvc-backup-20261204")
+        actual = copy.deepcopy(desired)
+        actual["spec"]["selector"] = {"matchLabels": {"job-name": desired["metadata"]["name"]}}
+        self.assertTrue(handoff.matching_job(actual, desired))
+        actual["spec"]["template"]["spec"]["containers"][0]["image"] = "wrong-image"
+        self.assertFalse(handoff.matching_job(actual, desired))
 
 
 class TradeResultsBackupTests(unittest.TestCase):
