@@ -1,5 +1,7 @@
 import concurrent.futures
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +37,36 @@ class RestartIdempotencyTests(unittest.TestCase):
         operation.assert_called_once_with("system-agent")
         self.assertNotIn(b"secret-approval-fixture", self.path.read_bytes())
         self.assertNotIn(b"fixture-secret", self.path.read_bytes())
+
+    def test_online_backup_restores_committed_wal_and_restart_decisions(self):
+        from app.services.idempotency import ClaimError, RestartStore
+
+        backup_tool = Path(__file__).resolve().parents[2] / "infra/k8s/tools/homeops-ledger-backup.py"
+        restored = self.path.with_name("restored.sqlite3")
+        with sqlite3.connect(self.path) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            model = RestartStore(self.path)
+            for request in ("done", "unknown", "outdated"):
+                self.assertIsNone(model.claim(request, "test-digest"))
+            model.complete("done", {"status": "accepted"})
+            model.complete("outdated", {"status": "accepted"})
+            writer.execute("UPDATE restart_claims SET created_at=0 WHERE request_id='outdated'")
+            writer.commit()
+            self.assertTrue(self.path.with_suffix(".sqlite3-wal").is_file())
+            for args in (("snapshot", self.path, restored), ("verify", restored)):
+                result = subprocess.run([sys.executable, str(backup_tool), *map(str, args)],
+                                        capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        replay = RestartStore(restored)
+        self.assertEqual(replay.claim("done", "test-digest"), {"status": "accepted"})
+        for request, digest, failure in (
+            ("done", "different-digest", "restart_request_conflict"),
+            ("unknown", "test-digest", "restart_outcome_unknown"),
+            ("outdated", "test-digest", "restart_request_expired"),
+        ):
+            with self.subTest(request=request), self.assertRaisesRegex(ClaimError, failure):
+                replay.claim(request, digest)
 
     def test_same_id_cannot_change_service_or_approval(self):
         with patch.object(self.main.docker_ops, "restart_service", return_value={"status": "running"}) as operation:

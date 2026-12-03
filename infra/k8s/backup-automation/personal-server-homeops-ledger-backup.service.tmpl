@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the independent HomeOps executor ledger
+After=personal-server-trade-results-backup.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO_ROOT@
+ExecStart=/bin/bash @REPO_ROOT@/infra/k8s/backup-automation/homeops-ledger-backup.sh @BACKUP_IMAGE@ @CREDENTIAL_DIRECTORY@
+TimeoutStartSec=900
