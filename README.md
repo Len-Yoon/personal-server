@@ -1,115 +1,120 @@
 # Personal Server V1
 
-Intel N100 한 대에서 Portal을 포함한 개인 서비스 7개를 운영합니다. Windows가 외부 접속과 쓰기 권한 확인을 담당하고, Hyper-V의 Linux VM 두 대가 PostgreSQL을 동기 복제합니다. 앱은 VM A에서 실행하고 데이터베이스 쓰기도 A에만 허용합니다.
-
-[프로젝트 사례와 면접 문답](docs/portfolio-devops.md) · [포트폴리오 소개 문안](docs/portfolio-content.md) · [VM 운영 기준](docs/n100-vm-operations.md)
+Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자동매매 결과를 운영합니다. Windows에서는 MT4가 실행되고, WSL에서는 공용 Caddy와 K3s 웹 서비스가 돌아갑니다. [개인서버 홈](https://len.pe.kr/)
 
 ## 운영 구조
 
-[![N100 운영 구조도. Windows 외부 진입, VM A 운영 앱과 쓰기 권한, VM B 동기 대기](docs/images/n100-vm-architecture.svg)](docs/images/n100-vm-architecture.svg)
-
-파란선은 외부 웹 요청, 보라색 점선은 격리 및 쓰기 권한 확인, 초록선은 PostgreSQL 동기 복제 경로입니다. 구조도를 누르면 원본 크기로 볼 수 있습니다.
+[![N100 개인서버 운영 구조. Cloudflare Tunnel, Caddy, K3s와 Docker, MT4 수집 및 암호화 백업 경로](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
 
 | 위치 | 담당 |
 |---|---|
-| Windows | Cloudflare Tunnel과 Caddy로 공개 웹 요청 전달. 격리 상태를 확인하고 DB 쓰기 권한 관리 |
-| VM A | Portal, 뉴스 수집기, Book Memo, YouTube Memo, 차량관리, System Agent, HomeOps 실행기와 내부 브로커 실행. PostgreSQL 쓰기 담당 |
-| VM B | PostgreSQL 동기 대기. 정상 운영에서 앱과 DB 쓰기 권한은 A에 배치 |
-| 물리 호스트 | Windows와 VM 두 대가 같은 N100의 CPU·메모리·스토리지를 공유. N100 전원이나 스토리지 장애는 양쪽 VM에 영향 |
+| Windows | MT4와 읽기 전용 청산 내역 수집기, WSL 기동 지원 |
+| WSL · Docker | 공용 Caddy, 차량관리, System Agent, HomeOps 실행기 |
+| WSL · Kubernetes | Portal, 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, 예약 업로더, 수집 감시와 관측 |
+| 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. 재구축 설정과 인증 자료는 Mac에 암호화 보관 |
 
-## 가장 어려웠던 점
+공개 웹 요청은 **Cloudflare Tunnel → Caddy → 각 앱**으로 전달됩니다. 거래 결과지도 같은 Caddy를 사용합니다. MT4 청산 내역은 2분 간격의 예약 업로더가 K3s 내부에서 거래 서비스로 보냅니다. 차량 OAuth 콜백은 별도의 비공개 경로를 사용합니다. [공개 경로 상세](docs/cloudflare-tunnel.md)
 
-**N100 한 대의 자원으로 VM 두 대와 서비스 7개의 복구 경로를 함께 운영하는 일이 가장 어려웠습니다.** Windows, 두 VM, PostgreSQL과 앱이 같은 자원을 쓰므로, 평상시 사용량뿐 아니라 장애 복구 중 앱 기동과 DB 검증이 겹치는 순간까지 고려했습니다. 동기 복제와 A 단일 쓰기를 유지하면서, B는 대기 역할로 운영하고 기동 구간을 따로 검증했습니다.
+## 주요 기능과 화면
 
-실제 복구 중 Windows 권한 조회가 6초 제한을 넘겨 시작한 앱이 종료된 적이 있었습니다. 같은 Windows 연결에서 갱신이 겹친 읽기만 다시 확인하도록 수정했고, 운영 읽기에서 재확인까지 약 4.4~4.5초를 측정했습니다. 앞선 기동 기록은 보존한 채 중단 지점을 대조한 뒤 앱을 다시 시작했습니다. [설계 판단과 장애 사례](docs/portfolio-devops.md#가장-어려웠던-점)
+2026-12-03에 공개 화면을 읽기 전용으로 촬영했습니다. 인증 뒤의 거래 대시보드는 현재 앱을 Mac에서 합성 데이터로 실행한 예시입니다. 이전 기능 화면은 촬영 범위를 표시해 함께 보존했습니다. [이미지 안내](docs/images/README.md)
 
-## 주요 기능
+### Portal · 서비스 허브
 
-| 서비스 | 사용자 기능 |
-|---|---|
-| Portal | 전체 검색, 서비스 연결, 파일·메모 관리. 결과가 없을 때와 서비스가 현재 응답 없음 상태일 때를 구분 |
-| 뉴스 수집 | 기사 수집·보관과 수집 최신성 확인. 마지막 정상 수집을 표시 |
-| Book Memo · YouTube Memo | 책과 영상 메모 검색·저장 |
-| 차량관리 | 차량 상태·정비 기록과 연동 작업 |
-| System Agent · HomeOps | 시스템 상태 조회와 허용된 운영 작업 |
+서비스를 한곳에서 열고 뉴스·책·영상의 전체 검색을 사용할 수 있습니다. 검색 결과가 없는 경우와 대상 서비스가 현재 응답 없음 상태인 경우를 구분합니다.
 
-## 주요 화면
-
-아래는 기존 실제 서비스 캡처입니다. 기능을 보여주는 화면이며, 시각·수치·상태는 촬영 당시 기준입니다. [이미지 출처와 촬영 범위](docs/images/README.md)
-
+![Portal의 서비스 카드와 빠른 연결](docs/images/current/portal.png)
 
 <details>
-<summary>Portal · 서비스 허브와 전체 검색</summary>
+<summary>뉴스 허브 · 게시 기사와 수집 최신성</summary>
 
-  서비스를 한곳에서 찾아 열 수 있고, 뉴스·책·영상의 검색 대상을 고를 수 있습니다.
+마지막 정상 수집 시각을 확인하고 주제별 기사를 조회하거나 보관합니다.
 
-![Portal 서비스 카드와 전체 검색 대상 선택](docs/images/portal-dashboard.png) 
-</details>
-
-
-<details>
-<summary>뉴스 허브 · 수집 상태와 주제별 기사</summary>
-
-마지막 정상 수집 시각을 확인하고, 세계 경제·IT·AI 등 주제별 기사로 이동하거나 기사를 보관할 수 있습니다.
-
-![뉴스 허브의 수집 최신성과 주제별 뉴스](docs/images/news-hub.png)
+![뉴스 허브의 정상 수집 시각과 기사 영역](docs/images/current/news.png)
 
 </details>
 
 <details>
-<summary>Book Memo · 도서 검색과 목차 선택</summary>
+<summary>책 메모 · 도서 검색과 목차 선택</summary>
 
-YES24에서 책을 검색하고 책과 메모를 관리합니다. 목차 미리보기에서는 필요한 항목을 골라 저장할 수 있습니다.
+외부 서점에서 책을 검색하고 필요한 목차와 메모를 저장합니다.
 
-![Book Memo의 YES24 검색과 가져오기·내보내기](docs/images/book-memo.png)
+![공개 책 메모 화면의 검색과 가져오기·내보내기](docs/images/current/books.png)
 
-![Book Memo의 목차 미리보기와 항목 선택](docs/images/book-toc-preview.png)
-
-</details>
-
-<details>
-<summary>YouTube Memo · 영상과 메모 관리</summary>
-
-영상을 등록하고 저장 목록과 메모를 관리합니다. 로그인 후 영상과 메모를 저장하거나 가져오기·내보내기를 사용할 수 있습니다.
-
-![YouTube Memo의 영상 등록과 저장 목록](docs/images/youtube-memo.png)
+![목차 선택의 이전 촬영 예시](docs/images/book-toc-preview.png)
 
 </details>
 
 <details>
-<summary>파일함 · 업로드, 검색, 이동 및 휴지통</summary>
+<summary>유튜브 메모 · 영상 등록과 메모 관리</summary>
 
-Portal에서 로그인한 뒤 파일을 업로드·검색·정렬·이동할 수 있습니다. 화면은 개인 파일을 제외한 도구 영역입니다.
+영상 링크를 등록해 메모를 작성하고 가져오기·내보내기를 사용합니다.
 
-![Portal 파일함의 업로드·검색·파일 정리 도구](docs/images/file-manager.png)
-
-</details>
-
-<details>
-<summary>관리자 화면 · 서버 상태와 백업 기록</summary>
-
-서버 자원과 서비스 상태를 확인할 수 있습니다. 백업 화면은 확인 가능한 백업·복원 기록을 보여줍니다. 아래 수치와 백업 상태는 이전 촬영 시점의 값입니다.
-
-![관리자 화면의 서버 자원과 서비스 상태](docs/images/admin-status.png)
-
-![관리자 화면의 서비스별 백업 및 복원 기록](docs/images/admin-backup-status.png)
+![공개 유튜브 메모의 영상 등록 화면](docs/images/current/youtube.png)
 
 </details>
 
 <details>
-<summary>차량관리 · 운행 및 정비 알림 예시</summary>
+<summary>거래 결과지 · MT4 청산 내역과 월별 순손익</summary>
 
-차량 운행 기록과 주행거리, 소모품 정비 안내를 제공합니다. 이미지는 과거 Telegram 알림 예시입니다.
+청산 기록을 자동 수집해 월간 순손익·승률·낙폭을 계산합니다. MT4 원본 갱신 시각과 서버 반영 시각을 따로 표시하고 월별 CSV를 내려받을 수 있습니다.
 
-![차량관리 Telegram 운행 및 정비 알림](docs/images/car-care-telegram-status.png)
+![실제 공개 거래 결과지의 비밀번호 로그인](docs/images/current/trades-login.png)
+
+![현재 거래 결과지 앱의 월간 요약과 차트. 합성 거래 데이터로 촬영한 화면](docs/images/current/trades-demo.png)
+
+</details>
+
+<details>
+<summary>파일함 · 인증과 파일 관리</summary>
+
+인증을 통과하면 파일 업로드, 검색, 이동과 휴지통 복원을 사용할 수 있습니다.
+
+![현재 공개 파일함 인증 화면](docs/images/current/files-login.png)
+
+![파일 관리 기능의 이전 촬영 예시](docs/images/file-manager.png)
+
+</details>
+
+<details>
+<summary>관리자 · System Agent와 HomeOps</summary>
+
+System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 실행합니다. 두 구성요소는 관리자 기능의 내부 서비스입니다.
+
+![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
+
+![서버 상태의 이전 관리자 화면](docs/images/admin-status.png)
+
+![백업 상태의 이전 관리자 화면](docs/images/admin-backup-status.png)
+
+</details>
+
+<details>
+<summary>차량관리 · 운행·정비 알림</summary>
+
+차량 운행·주행거리·소모품 상태를 조회하고 Telegram으로 안내합니다. 아래는 이전 촬영 예시입니다.
+
+![차량관리의 과거 Telegram 알림 화면](docs/images/car-care-telegram-status.png)
+
+</details>
+
+<details>
+<summary>포트폴리오 · 공개 진입 화면</summary>
+
+공개 주소에서는 현재 준비 안내가 표시됩니다. 프로젝트 운영 사례는 [포트폴리오 문서](docs/portfolio-devops.md)에 정리했습니다.
+
+![포트폴리오 공개 페이지의 준비 안내](docs/images/current/portfolio.png)
 
 </details>
 
 ## 검증
 
-2026-11-24 운영 복구에서 앱 7개와 내부 브로커의 기동을 확인했습니다. A·B의 쓰기 폐쇄를 확인한 뒤 A에만 쓰기를 허용했고, B의 동기 대기를 확인했습니다. 기존 DB와 기동 이력을 이어받아, [Portal](https://len.pe.kr/) 첫 화면과 공개 health 응답을 검증했습니다. [운영 검증 범위](docs/n100-vm-operations.md#검증-결과)
+2026-12-03 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서 기동한 상태를 확인했습니다. Caddy·차량관리·System Agent·HomeOps 실행기는 Docker에서 실행 중입니다.
 
-**남은 과제는 전원 재기동 후 자동 복구입니다.** VM 자동 시작과 Windows 서비스의 시작 순서를 구성하고, A 단일 쓰기·앱 7개·Portal이 다시 정상화되는지 실제 재부팅에서 확인해야 합니다.
+- 기존 02:30 연속 백업과 차량 후속 백업이 성공하면 거래 원장과 HomeOps 실행기 원장이 차례로 이어집니다. 새 정기 연계는 12월 4일 첫 회차에서 확인할 예정입니다.
+- Mac에서 실제 Drive 백업의 Portal·책·유튜브·뉴스·차량·거래 원장·HomeOps 실행기 데이터를 격리 복원했습니다. HomeOps 첫 사본은 운영 요청 기록 0건이었습니다.
+- Mac에서 암호화 설정 사본을 복구하고 Caddy·Tunnel 규칙과 Windows 예약 작업 정의를 확인했습니다. 네트워크가 차단된 K3s에 운영 Secret 19개를 복원해 대조했습니다. 새 Windows·WSL 장비에서 전체 서비스를 기동하는 복구 훈련은 별도입니다.
+- 과거 Hyper-V VM A/B·PostgreSQL 동기 복제와 전원 재기동 후 자동 복구 검증은 [VM 운영 기록](docs/n100-vm-operations.md)에 남겨뒀습니다.
 
 ## 빠른 상태 확인
 
@@ -117,13 +122,16 @@ Portal에서 로그인한 뒤 파일을 업로드·검색·정렬·이동할 수
 curl --fail --silent --show-error https://len.pe.kr/health
 ```
 
-외부 요청 경로의 응답을 확인하는 명령입니다. 두 DB의 역할과 앱 전체 기동 여부는 운영 호스트에서 별도로 확인합니다.
+이 명령은 Portal 공개 경로의 응답을 확인합니다. 백업 완료 여부와 수집 상태는 각 작업의 증적에서 확인합니다.
+
+## 변경과 증적
+
+기능 브랜치에서 검증하고 PR 검사가 통과하면 main에 병합합니다. 병합 검증 뒤에는 작업 브랜치를 정리합니다. CI 증적은 90일 보존하며 장기 보관이 필요한 자료는 별도 증적 저장소에 보관합니다. [작업 완료 절차](docs/codex-work-loop.md) · [증적 보관 기준](docs/agent-loop-evidence.md)
 
 ## 운영 문서
 
-- [현재 VM 운영 기준 및 복구 확인 순서](docs/n100-vm-operations.md)
-- [운영 문서 색인](docs/README.md)
-- [저장소 검증과 변경 절차](docs/codex-work-loop.md)
-- [WSL·K3s 전환 전 자동 배포 절차 기록](docs/n100-github-auto-deploy.md)
-
-기능 브랜치에서 변경을 검증하고 PR 검사가 통과하면 main 병합을 진행합니다. 운영 반영과 외부 검증은 별도 기록으로 남깁니다. CI 증적은 90일 보존과 필요한 장기 보관 기준을 따릅니다. [증적 보관 기준](docs/agent-loop-evidence.md)
+- [N100 장애 시 재구축 런북](docs/20261203_N100_재구축_런북.md)
+- [Cloudflare Tunnel·Caddy](docs/cloudflare-tunnel.md)
+- [N100 자동배포 정책](docs/n100-github-auto-deploy.md)
+- [거래 원장 복원 절차](docs/trade-results-recovery.md) · [HomeOps 실행기 원장 백업 절차](docs/20261203_HomeOps_독립백업_준비.md)
+- [운영 문서 색인](docs/README.md) · [변경·검증 절차](docs/codex-work-loop.md)

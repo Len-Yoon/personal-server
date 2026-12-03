@@ -1,12 +1,8 @@
 # Cloudflare Tunnel 운영 가이드
 
-## VM 전환 이후
+## 현재 운영 경로
 
-현재 Windows에서 Cloudflare Tunnel과 Caddy가 실행되며, 공개 웹 요청은 VM A의 앱으로 전달됨. Portal 첫 화면과 Portal·뉴스·책·영상·차량의 공개 health를 확인함. Windows Tunnel과 Caddy는 수동 시작 상태임. [현재 VM 운영 확인](n100-vm-operations.md)
-
-아래 ingress 매핑과 Linux 서비스 명령은 이전 WSL·K3s 환경을 복원하거나 당시 구성을 대조할 때 사용하는 기록임.
-
-현재 공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo**로 제공함. Hyundai OAuth callback인 `car.len.pe.kr`은 Caddy 경로에 포함하지 않음. 공유기 포트포워딩은 이 경로에 사용하지 않음.
+2026-12-03 기준 공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo**임. 거래 결과지도 공용 Caddy의 전용 루프백 리스너를 거치며, Hyundai OAuth callback은 별도의 비공개 경로를 사용함. [N100 재구축 런북](20261203_N100_재구축_런북.md)
 
 ## 현재 ingress 기준
 
@@ -18,6 +14,7 @@
 | `news.len.pe.kr` | WSL loopback Caddy | K3s `crawler-worker` Service |
 | `memo.len.pe.kr` | WSL loopback Caddy | K3s `youtube-memo` Service |
 | `books.len.pe.kr` | WSL loopback Caddy | K3s `book-memo` Service |
+| `trades.len.pe.kr` | WSL 루프백 전용 Caddy 리스너 | K3s `trade-results` Service |
 | `car.len.pe.kr` | `car-care-worker` 비공개 callback upstream | Hyundai OAuth callback |
 
 뉴스는 Caddy를 거쳐 K3s `crawler-worker` Service로 연결되며, Book Memo·YouTube Memo도 각각 K3s Service로 연결됨. Caddy 경유 여부나 private callback upstream은 Tunnel 설정 대조 결과이며, 주소 값 자체는 운영 문서에 기록하지 않음.

@@ -1,16 +1,14 @@
 # 운영 참조
 
-## VM 전환 이후
+## 2026-12-03 운영 기준
 
-현재 운영 요청은 Windows의 Cloudflare Tunnel과 Caddy를 거쳐 VM A의 앱으로 전달됨. PostgreSQL 쓰기는 A, 동기 대기는 B가 담당함. 점검과 재기동 순서는 [N100 VM 운영 기준](n100-vm-operations.md)을 따름.
-
-아래 WSL·K3s·Compose 항목은 VM 전환 전 운영 절차와 복원 근거임. 섹션 제목의 현재 상태는 해당 기록 당시를 기준으로 함.
+N100 Windows에서 WSL 기반 K3s와 Docker Compose를 운영함. 현재 배치와 새 호스트 재구축 순서는 [프로젝트 README](../README.md)와 [N100 재구축 런북](20261203_N100_재구축_런북.md)을 따름. 이전 Hyper-V VM A/B 및 PostgreSQL 동기 복제 검증은 [N100 VM 운영 기록](n100-vm-operations.md)에 보관함.
 
 현재 N100 개인 서버의 서비스 구조와 일상 점검 기준 문서임. 이 서버는 서비스 실행뿐 아니라 관측성, 장애 감지, 복구, 백업·복원 검증, 알림을 연결한 SRE 운영 체계로 관리함. 비밀값은 `.env`, Kubernetes Secret, GitHub Secret에만 보관하며 이 문서·명령 출력에 기록하지 않음.
 
 ## 현재 런타임
 
-**Cloudflare Tunnel → Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo** 경로로 공개 서비스를 제공함. 차량 OAuth callback만 별도 비공개 upstream을 사용함. Caddy는 Portal·Crawler Worker·Book Memo·YouTube Memo의 K3s Service로 전달함.
+**Cloudflare Tunnel → Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo** 경로로 공개 서비스를 제공함. 거래 결과지도 공용 Caddy에서 K3s Service로 전달함. 차량 OAuth callback은 별도 비공개 upstream을 사용함.
 
 | 구성 | 실행 위치 | 상태 데이터 |
 |---|---|---|
@@ -18,6 +16,7 @@
 | `crawler-worker` | K3s `personal-server` namespace | `crawler-worker-data` PVC |
 | `youtube-memo` | K3s `personal-server` namespace | `youtube-memo-data` PVC |
 | `book-memo` | K3s `personal-server` namespace | `book-memo-data` PVC |
+| `trade-results`, `trade-results-collection-monitor` | K3s `personal-server` namespace | 거래 결과지 전용 PVC. 수집기는 Windows MT4 원본 갱신과 서버 반영 지연을 따로 점검 |
 | `system-agent`, `homeops-executor` | Docker Compose 내부 경계 | 호스트 상태·제한형 운영 작업 |
 | `car-care-worker` | Docker Compose | 차량관리 데이터·Telegram |
 | Prometheus·Grafana·Alertmanager relay | K3s `monitoring` namespace | monitoring PVC와 Kubernetes Secret |
@@ -36,6 +35,7 @@ Portal PVC는 `portal-web-files-dynamic`, `portal-web-state-dynamic` 두 개임.
 | `news.len.pe.kr` | Cloudflare Tunnel → Caddy → K3s `crawler-worker` Service |
 | `memo.len.pe.kr` | Cloudflare Tunnel → Caddy → K3s `youtube-memo` Service |
 | `books.len.pe.kr` | Cloudflare Tunnel → Caddy → K3s `book-memo` Service |
+| `trades.len.pe.kr` | Cloudflare Tunnel → Caddy의 전용 루프백 리스너 → K3s `trade-results` Service |
 | `car.len.pe.kr` | `car-care-worker` OAuth callback. Caddy가 아닌 별도 Cloudflare Tunnel ingress의 비공개 callback upstream |
 
 ## 운영 상태 확인 기록
@@ -62,6 +62,8 @@ Loki 로그 관측 실습은 `observability-lab` namespace의 전용 자원과 `
 ## 차량 DB 백업과 자동 보관
 
 현재 적용된 백업·보관·감시 기준임. [현재 검증 상태](20260921_프로젝트보완_개발계획.md)와 [차량 자동화 상세 안내](../car-care-worker/tools/automation/README.md)를 참조함.
+
+전체 백업은 매일 02:30 KST에 시작함. 아래 기존 5개 서비스 백업이 성공한 뒤 거래 원장, HomeOps 실행기 원장 순서로 진행함. 2026-12-03 기준 개별 실백업 격리 복원 결과와 첫 전체 정기 실행 확인 범위는 [N100 재구축 런북](20261203_N100_재구축_런북.md)에 기록함.
 
 | 항목 | 현재 적용 기준 | 비고 |
 |---|---|---|

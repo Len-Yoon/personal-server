@@ -28,6 +28,8 @@ python3 infra/k8s/tools/trade-results-recovery.py verify /path/to/private-backup
 
 ## 거래 서비스 통신 제한 적용 조건
 
+2026-12-03 기준 공개 웹은 Cloudflare Tunnel에서 공용 Caddy를 거쳐 거래 서비스에 연결되며, 예약 업로더는 내부 서비스로 수집 데이터를 보냅니다. 아래 표는 정책 검토 당시 확인한 경로와 적용 전에 다시 확인할 사항입니다. [현재 공개 연결](cloudflare-tunnel.md)
+
 | 경로 | 확인 결과 | 적용 전 확인 |
 |---|---|---|
 | 공개 웹 | WSL 호스트에서 실행 중인 Cloudflare Tunnel이 거래 서비스 ClusterIP의 8004 포트로 직접 연결 | 적용 환경에서 실제 연결에 쓰이는 CNI 출발지와 노드 자체 트래픽의 정책 적용 범위를 확인 |
