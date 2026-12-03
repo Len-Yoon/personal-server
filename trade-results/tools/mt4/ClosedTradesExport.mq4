@@ -3,6 +3,8 @@
 input long ExpectedAccountNumber = 0;
 input int ExportEverySeconds = 60;
 input datetime ExportFromServerTime = D'2026.11.30 00:00:00';
+input int RollingLookbackDays = 0;
+input datetime ExportBeforeServerTime = 0;
 
 const string OutputName = "mt4-closed-trades.csv";
 const int MaxRows = 10000;
@@ -26,13 +28,28 @@ bool WriteLine(const int file, const string line)
    uchar encoded[];
    // StringToCharArray count=-1 includes the terminating zero.
    const int length = StringToCharArray(line + "\r\n", encoded, 0, -1, CP_UTF8) - 1;
-   if (length <= 0 || FileTell(file) + (ulong)length > (ulong)MaxBytes)
+   if (length <= 0)
       return false;
+   if (FileTell(file) + (ulong)length > (ulong)MaxBytes)
+   {
+      Print("MT4 closed trades export: selected history exceeds the snapshot byte limit.");
+      return false;
+   }
    return FileWriteArray(file, encoded, 0, length) == (uint)length;
 }
 
 bool WriteHistory(const int file)
 {
+   datetime cutoff = ExportFromServerTime;
+   if (RollingLookbackDays > 0)
+   {
+      const datetime brokerNow = TimeCurrent();
+      if (brokerNow < ExportFromServerTime)
+         return false;
+      const datetime rollingCutoff = (datetime)((long)brokerNow - (long)RollingLookbackDays * 86400);
+      if (rollingCutoff > cutoff)
+         cutoff = rollingCutoff;
+   }
    if (!WriteLine(file, "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency"))
       return false;
    const int historyCount = OrdersHistoryTotal();
@@ -44,10 +61,14 @@ bool WriteHistory(const int file)
          return false;
       const int type = OrderType();
       const datetime closedAt = OrderCloseTime();
-      if ((type != OP_BUY && type != OP_SELL) || closedAt < ExportFromServerTime)
+      if ((type != OP_BUY && type != OP_SELL) || closedAt < cutoff
+          || (ExportBeforeServerTime > 0 && closedAt >= ExportBeforeServerTime))
          continue;
       if (++rows > MaxRows)
+      {
+         Print("MT4 closed trades export: selected history exceeds the snapshot row limit.");
          return false;
+      }
       const string side = type == OP_BUY ? "BUY" : "SELL";
       const string row = IntegerToString(OrderTicket()) + "," + CsvText(OrderSymbol()) + "," + side
          + "," + WallTime(OrderOpenTime()) + "," + WallTime(closedAt)
@@ -86,9 +107,11 @@ bool ExportHistory()
 int OnInit()
 {
    if (ExpectedAccountNumber <= 0 || AccountInfoInteger(ACCOUNT_LOGIN) != ExpectedAccountNumber
-       || ExportEverySeconds < 30 || ExportEverySeconds > 3600 || ExportFromServerTime <= 0)
+       || ExportEverySeconds < 30 || ExportEverySeconds > 3600 || ExportFromServerTime <= 0
+       || RollingLookbackDays < 0 || RollingLookbackDays > 3650
+       || (ExportBeforeServerTime != 0 && (ExportBeforeServerTime <= ExportFromServerTime || RollingLookbackDays > 0)))
    {
-      Print("MT4 closed trades export: check local account and interval settings.");
+      Print("MT4 closed trades export: check local account, interval and history settings.");
       return INIT_PARAMETERS_INCORRECT;
    }
    if (!EventSetTimer(ExportEverySeconds))

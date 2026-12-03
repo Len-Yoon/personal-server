@@ -28,6 +28,34 @@ def trade(ticket="10001", *, side="buy", time="2026.12.01 08:15", taxes="0.00", 
                      "2026.12.01 08:20:50", "1.12", "-0.14", taxes, "-0.10", profit)
 
 
+class CollectionMonitorTests(unittest.TestCase):
+    def test_metrics_distinguish_source_and_apply_and_exclude_trade_data(self):
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from app.collection_monitor import metrics
+
+        now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+        with TemporaryDirectory() as directory:
+            path = Path(directory, "closed-trades.json")
+            path.write_text("invalid-ledger-with-private-data", encoding="utf-8")
+            with patch("app.collection_monitor._path", return_value=path):
+                self.assertIn(b"trade_collection_last_apply_timestamp_seconds 0", metrics(now))
+                path.with_suffix(".collection.json").write_text(
+                    '{"last_success":"2026-12-03T11:59:00+00:00","new_count":1,'
+                    '"source_updated_at":"2026-12-03T11:30:00+00:00"}',
+                    encoding="utf-8",
+                )
+                result = metrics(now)
+            apply_stamp = int(now.timestamp()) - 60
+            source_stamp = int(now.timestamp()) - 1800
+            self.assertIn(f"trade_collection_last_apply_timestamp_seconds {apply_stamp}".encode(), result)
+            self.assertIn(f"trade_collection_source_updated_timestamp_seconds {source_stamp}".encode(), result)
+            self.assertNotIn(b"private-data", result)
+
+
 class Mt4ReportParserTests(unittest.TestCase):
     def test_closed_market_rows_preserve_columns_and_exclude_other_sections(self):
         report = detailed_report(
@@ -357,3 +385,30 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                                                source_updated_at=updated_at), (0, 0, 0))
         request = fake_opener.open.call_args.args[0]
         self.assertEqual(request.get_header("X-mt4-source-updated-at"), str(stamp))
+
+    def test_mt4_uploader_converts_both_trade_timestamps_across_dst(self):
+        import runpy
+        from pathlib import Path
+
+        uploader = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                                      / "trade-results/tools/mt4/upload_closed_trades.py"))
+        zone = uploader["broker_timezone"]("America/New_York")
+        for line_ending in ("\r\n", "\n"):
+            with self.subTest(line_ending=line_ending):
+                header = ",".join(uploader["FIELDS"])
+                snapshot = (header + line_ending
+                            + "42,NAS100,BUY,2026-03-08 01:59:00,2026-03-08 03:01:00,8.5,-1,0,USD" + line_ending)
+                normalized = (header + line_ending
+                              + "42,NAS100,BUY,2026-03-08 06:59:00,2026-03-08 07:01:00,8.5,-1,0,USD" + line_ending)
+                self.assertEqual(uploader["utc_snapshot"](snapshot.encode(), zone), normalized.encode())
+
+    def test_mt4_uploader_rejects_ambiguous_and_nonexistent_times(self):
+        import runpy
+        from pathlib import Path
+
+        uploader = runpy.run_path(str(Path(__file__).resolve().parents[1]
+                                      / "trade-results/tools/mt4/upload_closed_trades.py"))
+        zone = uploader["broker_timezone"]("America/New_York")
+        for stamp in ("2026-11-01 01:30:00", "2026-03-08 02:30:00"):
+            with self.subTest(stamp=stamp), self.assertRaises(uploader["RetryableUploadError"]):
+                uploader["broker_time_to_utc"](stamp, zone)

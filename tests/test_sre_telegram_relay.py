@@ -877,6 +877,22 @@ class RelayServiceTest(unittest.TestCase):
             self.assertNotIn("private-node", message)
             self.assertNotIn("private-volume", message)
 
+    def test_trade_collection_alerts_identify_distinct_failures(self):
+        relay = RelayService(k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
+        presentations = {
+            "TradeCollectionMonitorUnavailable": "거래 수집 감시 응답 없음",
+            "TradeCollectionApplyStale": "거래 결과지 서버 반영 지연",
+            "TradeCollectionSourceStale": "MT4 원본 갱신 시각 누락 또는 지연",
+        }
+        for name, title in presentations.items():
+            with self.subTest(name=name):
+                message = relay._format_alert("firing", [{"labels": {
+                    "alertname": name, "instance": "private-host",
+                }}])
+                self.assertIn(title, message)
+                self.assertIn("대상: 자동매매 결과지", message)
+                self.assertNotIn("private-host", message)
+
     def test_host_disk_alerts_use_fixed_presentations_without_external_metadata(self):
         relay = RelayService(k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
         presentations = {

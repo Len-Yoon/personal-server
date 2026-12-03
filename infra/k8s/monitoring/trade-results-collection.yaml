@@ -1,0 +1,143 @@
+# Prepare with the approved trade-results image and verify the current PVC topology.
+# This monitor has no Service or public route.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trade-results-collection-monitor
+  namespace: personal-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: trade-results-collection-monitor
+  template:
+    metadata:
+      labels:
+        app: trade-results-collection-monitor
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monitor
+          image: personal-server-trade-results:pending-approved-image
+          imagePullPolicy: Never
+          command: ["python", "-B", "-m", "app.collection_monitor"]
+          ports:
+            - name: metrics
+              containerPort: 9102
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: ledger
+              mountPath: /data/trade-results
+              readOnly: true
+      volumes:
+        - name: ledger
+          persistentVolumeClaim:
+            claimName: trade-results-data
+            readOnly: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: trade-results-collection
+  namespace: monitoring
+  labels:
+    release: personal-server-monitoring
+spec:
+  namespaceSelector:
+    matchNames: [personal-server]
+  selector:
+    matchLabels:
+      app: trade-results-collection-monitor
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 60s
+      scrapeTimeout: 5s
+      relabelings:
+        - targetLabel: component
+          replacement: trade-results-collection-monitor
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: trade-results-collection
+  namespace: monitoring
+  labels:
+    release: personal-server-monitoring
+spec:
+  groups:
+    - name: trade-results-collection
+      rules:
+        - alert: TradeCollectionMonitorUnavailable
+          expr: >-
+            (kube_deployment_spec_replicas{namespace="personal-server",deployment="trade-results-collection-monitor"} > 0)
+            unless on(namespace) (up{namespace="personal-server",component="trade-results-collection-monitor"} == 1)
+          for: 8m
+          labels:
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "거래 수집 감시 응답 없음"
+        - alert: TradeCollectionApplyStale
+          expr: time() - trade_collection_last_apply_timestamp_seconds > 360
+          for: 4m
+          labels:
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "거래 결과지 서버 반영 지연"
+        - alert: TradeCollectionSourceStale
+          expr: >-
+            (time() - trade_collection_source_updated_timestamp_seconds > 360)
+            and (time() - trade_collection_last_apply_timestamp_seconds <= 360)
+          for: 4m
+          labels:
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "MT4 원본 갱신 시각 누락 또는 지연"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trade-results-collection-monitor
+  namespace: personal-server
+spec:
+  podSelector:
+    matchLabels:
+      app: trade-results-collection-monitor
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9102
+  egress: []

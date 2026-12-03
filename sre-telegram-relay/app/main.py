@@ -53,6 +53,9 @@ _PVC_BACKUP_WARNING_AT: dict[tuple[str, str, int | None], float] = {}
 MAX_QUARTERLY_AUDIT_DELIVERED_RUN_IDS = 128
 ALERT_STATE_TTL_SECONDS = 4 * 60 * 60
 ALERT_PRESENTATIONS = {
+    "TradeCollectionMonitorUnavailable": ("거래 수집 감시 응답 없음", "MT4 원본과 서버 반영 시각을 확인할 수 없음"),
+    "TradeCollectionApplyStale": ("거래 결과지 서버 반영 지연", "최근 청산 결과의 반영 여부를 확인해야 함"),
+    "TradeCollectionSourceStale": ("MT4 원본 갱신 시각 누락 또는 지연", "서버 수집은 응답하지만 MT4의 최근 청산 결과가 누락될 수 있음"),
     "PodRestartIncrease": ("서비스가 반복 재시작됨", "서비스 기능이 불안정할 수 있음"),
     "PortalUnavailable": ("Portal 접속 불가", "웹사이트가 열리지 않을 수 있음"),
     "DeploymentUnavailable": ("서비스 실행 수 부족", "일부 기능이 정상 동작하지 않을 수 있음"),
@@ -74,6 +77,9 @@ ALERT_PRESENTATIONS = {
     "ObservationArchiveQuotaNearFull": ("관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음"),
 }
 ALERT_TARGETS_BY_NAME = {
+    "TradeCollectionMonitorUnavailable": "자동매매 결과지",
+    "TradeCollectionApplyStale": "자동매매 결과지",
+    "TradeCollectionSourceStale": "자동매매 결과지",
     "CarCareBackupFailed": "차량 DB 백업",
     "CarCareBackupMissed": "차량 DB 백업",
     "NewsCollectionStale": "News Hub 뉴스 수집기",
