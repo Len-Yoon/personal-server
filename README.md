@@ -19,11 +19,14 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 2026-12-03에 공개 화면을 읽기 전용으로 촬영했습니다. 인증 뒤의 거래 대시보드는 현재 앱을 Mac에서 합성 데이터로 실행한 예시입니다. 이전 기능 화면은 촬영 범위를 표시해 함께 보존했습니다. [이미지 안내](docs/images/README.md)
 
-### Portal · 서비스 허브
+<details>
+<summary>Portal · 서비스 허브</summary>
 
 서비스를 한곳에서 열고 뉴스·책·영상의 전체 검색을 사용할 수 있습니다. 검색 결과가 없는 경우와 대상 서비스가 현재 응답 없음 상태인 경우를 구분합니다.
 
 ![Portal의 서비스 카드와 빠른 연결](docs/images/current/portal.png)
+
+</details>
 
 <details>
 <summary>뉴스 허브 · 게시 기사와 수집 최신성</summary>
