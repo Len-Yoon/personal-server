@@ -71,9 +71,10 @@ class CaddyPortalUpstreamContractTest(unittest.TestCase):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
         block = _site_block(caddyfile, "http://trades.len.pe.kr:8088")
         self.assertIn("reverse_proxy {env.TRADE_RESULTS_UPSTREAM}", block)
-        self.assertIn("header_up X-Forwarded-Proto https", caddyfile)
+        self.assertIn("header_up X-Forwarded-Proto https", block)
         caddy = compose[compose.index("  caddy:"):]
-        self.assertIn('      - "127.0.0.1:8088:8088"', caddy)
+        ports = re.findall(r"(?m)^      - [\"']?([^\s\"']*:8088)(?:/tcp)?[\"']?$", caddy)
+        self.assertEqual(ports, ["127.0.0.1:8088:8088"])
         self.assertIn("TRADE_RESULTS_UPSTREAM: ${TRADE_RESULTS_UPSTREAM:-127.0.0.1:1}", caddy)
 
     def test_n100_caddy_does_not_wait_for_k3s_book_memo_rollback_container(self):
