@@ -36,7 +36,7 @@ h3 { font-size: .95rem; color: var(--muted); font-weight: 650; }
 
 button, input, select { font: inherit; }
 button, input, select { min-height: 2.75rem; border-radius: .55rem; }
-input, select { border: 1px solid #40526b; padding: .48rem .65rem; color: var(--text); background: var(--surface); max-width: 100%; }
+input, select { min-width: 0; border: 1px solid #40526b; padding: .48rem .65rem; color: var(--text); background: var(--surface); max-width: 100%; }
 button { border: 1px solid transparent; padding: .45rem .95rem; cursor: pointer; white-space: nowrap; font-weight: 700; }
 button:disabled { cursor: wait; opacity: .68; }
 .primary { background: var(--accent); color: #0a2237; }
@@ -85,7 +85,7 @@ thead { color: var(--muted); background: var(--surface); }
 tbody tr:last-child td { border-bottom: 0; }
 
 .import-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr) minmax(8rem, 1fr) auto; align-items: end; gap: .65rem; }
-.import-form label { display: grid; gap: .28rem; min-width: 0; color: var(--muted); font-size: .88rem; }
+.import-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .28rem; min-width: 0; color: var(--muted); font-size: .88rem; }
 input[type=file] { width: 100%; }
 #report-feedback:empty { display: none; }
 
