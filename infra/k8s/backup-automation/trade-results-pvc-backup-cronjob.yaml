@@ -1,0 +1,74 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: trade-results-pvc-backup
+  namespace: personal-server
+spec:
+  schedule: "45 5 * * *"
+  timeZone: Asia/Seoul
+  startingDeadlineSeconds: 600
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: personal-server-trade-results-pvc-backup:unconfigured-do-not-run
+              imagePullPolicy: Never
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 768Mi
+              volumeMounts:
+                - name: source
+                  mountPath: /data/trade-results
+                  readOnly: true
+                - name: credentials
+                  mountPath: /run/secrets/trade-results-backup
+                  readOnly: true
+                - name: scratch
+                  mountPath: /tmp
+          volumes:
+            - name: source
+              persistentVolumeClaim:
+                claimName: trade-results-data
+                readOnly: true
+            - name: credentials
+              secret:
+                secretName: book-memo-pvc-backup-runtime
+                defaultMode: 0444
+                items:
+                  - key: rclone-config
+                    path: rclone-config
+                  - key: rclone-config-passphrase
+                    path: rclone-config-passphrase
+                  - key: age-recipient
+                    path: age-recipient
+                  - key: age-identity
+                    path: age-identity
+            - name: scratch
+              emptyDir:
+                medium: Memory
+                sizeLimit: 384Mi
