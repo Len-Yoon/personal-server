@@ -7,6 +7,7 @@ MT4 상세 계좌 보고서에서 청산된 매수·매도를 가져와 한국�
 - Python 3.11에서 `requirements.txt`를 설치하고 이 디렉터리에서 `uvicorn app.main:app --host 127.0.0.1 --port 8004`를 실행합니다.
 - `TRADE_RESULTS_PASSWORD`에 1~128자의 공백 없는 ASCII 비밀번호를 공급합니다. `TRADE_RESULTS_ACCOUNT`에는 해당 MT4 계좌 번호를 설정합니다. 보고서의 계좌 번호는 메모리에서만 대조됩니다. 웹 로그인은 `/auth/login`에서 비밀번호만 받습니다. HTTPS 전용 세션은 최대 8시간 유지되며 로그아웃이나 서비스 재시작 시 종료됩니다. `TRADE_RESULTS_ORIGIN`에는 브라우저가 접속하는 정확한 주소(HTTPS 예시 `https://trades.example.invalid`)를 설정합니다.
 - 공개 로그인은 Cloudflare Tunnel을 통해서만 제공하며, Cloudflare가 설정한 방문자 IP를 기준으로 실패 횟수를 제한합니다. 클러스터 내부 주소와 포트는 외부에 직접 노출하지 않습니다.
+- N100의 Cloudflare Tunnel은 거래 호스트를 Caddy의 루프백 포트 8088로 전달합니다. Caddy는 N100 프로젝트 `.env`의 `TRADE_RESULTS_UPSTREAM`으로 K3s 거래 Service를 지정합니다. Service를 재생성해 주소가 바뀌면 이 값도 갱신합니다. MT4 예약 업로더는 기존 내부 Service를 계속 사용합니다.
 - 컨테이너는 포트 8004를 사용합니다. 거래 원장은 `/data/trade-results/closed-trades.json`에 저장합니다. 운영에서는 거래 서비스 전용 저장소를 해당 디렉터리에 연결하고 HTTPS 뒤에서 제공합니다. Portal에는 승인된 HTTPS 거래 서비스 주소를 `TRADE_RESULTS_URL`로 설정합니다.
 
 ## 상세 보고서 가져오기

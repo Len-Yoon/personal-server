@@ -66,6 +66,16 @@ class CaddyPortalUpstreamContractTest(unittest.TestCase):
         self.assertIn("PORTAL_UPSTREAM: ${PORTAL_UPSTREAM:-portal-web:8000}", caddy)
         self.assertIn("host.docker.internal:host-gateway", caddy)
 
+    def test_trade_results_origin_is_published_only_on_loopback(self):
+        caddyfile = (ROOT / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+        compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
+        block = _site_block(caddyfile, "http://trades.len.pe.kr:8088")
+        self.assertIn("reverse_proxy {env.TRADE_RESULTS_UPSTREAM}", block)
+        self.assertIn("header_up X-Forwarded-Proto https", caddyfile)
+        caddy = compose[compose.index("  caddy:"):]
+        self.assertIn('      - "127.0.0.1:8088:8088"', caddy)
+        self.assertIn("TRADE_RESULTS_UPSTREAM: ${TRADE_RESULTS_UPSTREAM:-127.0.0.1:1}", caddy)
+
     def test_n100_caddy_does_not_wait_for_k3s_book_memo_rollback_container(self):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
         caddy = compose[compose.index("  caddy:"):]

@@ -60,3 +60,11 @@ books.len.pe.kr {
     import common_tls
     reverse_proxy {env.BOOK_MEMO_UPSTREAM}
 }
+
+# Cloudflare terminates public HTTPS. This origin is published on loopback only.
+http://trades.len.pe.kr:8088 {
+    encode zstd gzip
+    reverse_proxy {env.TRADE_RESULTS_UPSTREAM} {
+        header_up X-Forwarded-Proto https
+    }
+}
