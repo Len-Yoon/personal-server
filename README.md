@@ -20,7 +20,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 2026-12-03에 공개 화면을 읽기 전용으로 촬영했습니다. 인증 뒤의 거래 대시보드는 현재 앱을 Mac에서 합성 데이터로 실행한 예시입니다. 이전 기능 화면은 촬영 범위를 표시해 함께 보존했습니다. [이미지 안내](docs/images/README.md)
 
 <details>
-<summary>Portal · 서비스 허브</summary>
+<summary>🏠 Portal · 서비스 허브</summary>
+
+<br>
 
 서비스를 한곳에서 열고 뉴스·책·영상의 전체 검색을 사용할 수 있습니다. 검색 결과가 없는 경우와 대상 서비스가 현재 응답 없음 상태인 경우를 구분합니다.
 
@@ -29,7 +31,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>뉴스 허브 · 게시 기사와 수집 최신성</summary>
+<summary>📰 뉴스 허브 · 게시 기사와 수집 최신성</summary>
+
+<br>
 
 마지막 정상 수집 시각을 확인하고 주제별 기사를 조회하거나 보관합니다.
 
@@ -38,7 +42,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>책 메모 · 도서 검색과 목차 선택</summary>
+<summary>📚 책 메모 · 도서 검색과 목차 선택</summary>
+
+<br>
 
 외부 서점에서 책을 검색하고 필요한 목차와 메모를 저장합니다.
 
@@ -49,7 +55,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>유튜브 메모 · 영상 등록과 메모 관리</summary>
+<summary>🎬 유튜브 메모 · 영상 등록과 메모 관리</summary>
+
+<br>
 
 영상 링크를 등록해 메모를 작성하고 가져오기·내보내기를 사용합니다.
 
@@ -58,7 +66,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>거래 결과지 · MT4 청산 내역과 월별 순손익</summary>
+<summary>📈 거래 결과지 · MT4 청산 내역과 월별 순손익</summary>
+
+<br>
 
 청산 기록을 자동 수집해 월간 순손익·승률·낙폭을 계산합니다. MT4 원본 갱신 시각과 서버 반영 시각을 따로 표시하고 월별 CSV를 내려받을 수 있습니다.
 
@@ -69,7 +79,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>파일함 · 인증과 파일 관리</summary>
+<summary>📁 파일함 · 인증과 파일 관리</summary>
+
+<br>
 
 인증을 통과하면 파일 업로드, 검색, 이동과 휴지통 복원을 사용할 수 있습니다.
 
@@ -80,7 +92,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
-<summary>관리자 · System Agent와 HomeOps</summary>
+<summary>🛠️ 관리자 · System Agent와 HomeOps</summary>
+
+<br>
 
 System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 실행합니다. 두 구성요소는 관리자 기능의 내부 서비스입니다.
 
@@ -93,7 +107,9 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 </details>
 
 <details>
-<summary>차량관리 · 운행·정비 알림</summary>
+<summary>🚗 차량관리 · 운행·정비 알림</summary>
+
+<br>
 
 차량 운행·주행거리·소모품 상태를 조회하고 Telegram으로 안내합니다. 아래는 이전 촬영 예시입니다.
 
@@ -102,7 +118,9 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 </details>
 
 <details>
-<summary>포트폴리오 · 공개 진입 화면</summary>
+<summary>💼 포트폴리오 · 공개 진입 화면</summary>
+
+<br>
 
 공개 주소에서는 현재 준비 안내가 표시됩니다. 프로젝트 운영 사례는 [포트폴리오 문서](docs/portfolio-devops.md)에 정리했습니다.
 
