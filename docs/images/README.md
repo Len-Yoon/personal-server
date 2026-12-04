@@ -19,7 +19,8 @@
 | [유튜브 메모장](current/youtube.png) | 공개 운영 페이지 | 영상 URL 입력과 내보내기 진입 |
 | [저장한 영상](current/youtube-library.png) | 운영 화면 | 영상 등록과 저장 목록. 개인 제목·링크·태그 가림 |
 | [거래 결과지 로그인](current/trades-login.png) | 공개 운영 페이지 | 비밀번호 입력 |
-| [거래 요약](current/trades-dashboard.png) · [거래 복기](current/trades-review.png) | 인증된 운영 화면 | 월별 분석·수집 상태·거래 상세와 복기 편집. 거래 값·식별 정보·메모 가림 |
+| [월간 거래 분석](current/trades-monthly-analysis.png) · [거래 상세](current/trades-detail.png) | 인증된 운영 화면 | 좁은 화면에서 각 영역을 촬영함. 표 제목은 캡처에서 줄바꿈을 적용하고 거래 값과 청산일을 가림 |
+| [거래 결과지 전체 화면 원본](current/trades-dashboard.png) · [거래 복기](current/trades-review.png) | 인증된 운영 화면 | 월별 분석·수집 상태·거래 상세와 복기 편집. 거래 값·식별 정보·메모 가림 |
 | [파일함 로그인](current/files-login.png) | 공개 운영 페이지 | 파일함 인증 |
 | [파일함 목록](current/files-list.png) · [PDF 미리보기](current/files-preview.png) | 인증된 운영 화면 | 목록의 파일명 가림. PDF 페이지 이동과 원본 다운로드는 같은 운영 파일함에서 촬영용 임시 문서로 표시함 |
 | [관리자 로그인](current/admin-login.png) | 공개 운영 페이지 | 관리자 인증 |
