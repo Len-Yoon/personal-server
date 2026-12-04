@@ -27,7 +27,8 @@ jobs:
           check_health() {
             local service="$1"
             local url="$2"
-            if ! curl --fail --silent --show-error --max-time 20 "$url" >/dev/null; then
+            local status
+            if ! status="$(curl --disable --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")" || [[ "$status" != 200 ]]; then
               failed_services+=("$service")
               printf 'Public health check failed: %s\n' "$service" >&2
             fi
@@ -37,8 +38,12 @@ jobs:
           check_health "news" "https://news.len.pe.kr/health"
           check_health "youtube_memo" "https://memo.len.pe.kr/health"
           check_health "book_memo" "https://books.len.pe.kr/health"
+          check_health "trades" "https://trades.len.pe.kr/health"
 
           if ((${#failed_services[@]} > 0)); then
+            if ((${#failed_services[@]} == 5)); then
+              printf 'all_unreachable=true\n' >> "$GITHUB_OUTPUT"
+            fi
             (IFS=,; printf 'failed_services=%s\n' "${failed_services[*]}") >> "$GITHUB_OUTPUT"
             exit 1
           fi
@@ -50,9 +55,14 @@ jobs:
           script: |
             const incidentTitle = "[SRE] len.pe.kr 공개 상태 장애";
             const downSentMarker = "<!-- uptime-down-telegram:sent -->";
+            const allDownSentMarker = "<!-- uptime-all-down-telegram:sent -->";
             const affectedServicesMarker = "<!-- uptime-affected-services: ";
             const state = "${{ steps.health.outcome }}";
             const failedServices = "${{ steps.health.outputs.failed_services }}";
+            const allUnreachable = "${{ steps.health.outputs.all_unreachable }}" === "true";
+            if (state === "failure" && !failedServices) {
+              throw new Error("Health checks did not produce a service result.");
+            }
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -100,8 +110,13 @@ jobs:
                   body: incidentBody,
                 })).data;
               }
-              core.setOutput('affected_services', affectedServices);
-              if (!(activeIncident.body || "").includes(downSentMarker)) {
+              const body = activeIncident.body || "";
+              if (allUnreachable && !body.includes(allDownSentMarker)) {
+                core.setOutput('affected_services', 'all_public_services');
+                core.setOutput('notification', 'all_down');
+                core.setOutput('issue_number', String(activeIncident.number));
+              } else if (!body.includes(downSentMarker)) {
+                core.setOutput('affected_services', failedServices);
                 core.setOutput('notification', 'down');
                 core.setOutput('issue_number', String(activeIncident.number));
               }
@@ -110,7 +125,11 @@ jobs:
 
             if (state === "success" && incident && (incident.body || "").includes(downSentMarker)) {
               const affectedMatch = (incident.body || "").match(/<!-- uptime-affected-services: ([a-z_,]+) -->/);
-              core.setOutput('affected_services', affectedMatch ? affectedMatch[1] : 'all_public_services');
+              if ((incident.body || "").includes(allDownSentMarker)) {
+                core.setOutput('affected_services', 'all_public_services');
+              } else {
+                core.setOutput('affected_services', affectedMatch ? affectedMatch[1] : 'unknown');
+              }
               core.setOutput('notification', 'recovered');
               core.setOutput('issue_number', String(incident.number));
             }
@@ -155,6 +174,7 @@ jobs:
               news) printf "%s" "News Hub (news.len.pe.kr)" ;;
               youtube_memo) printf "%s" "YouTube Memo (memo.len.pe.kr)" ;;
               book_memo) printf "%s" "Book Memo (books.len.pe.kr)" ;;
+              trades) printf "%s" "자동매매 결과지 (trades.len.pe.kr)" ;;
               all_public_services) printf "%s" "전체 공개 서비스" ;;
               *) printf "%s" "확인 대상 서비스" ;;
             esac
@@ -171,6 +191,13 @@ jobs:
           }
           affected_services="$(format_affected_services "$FAILED_SERVICES")"
           case "$NOTIFICATION" in
+            all_down)
+              message="$(printf '%s\n%s\n%s\n%s' \
+                '[전체 공개 접속 장애]' \
+                '문제: 공개 서비스 5곳이 같은 외부 점검에서 모두 응답하지 않거나 상태 확인에 실패했습니다.' \
+                "대상: ${affected_services}" \
+                '상태: 다음 외부 점검에서 복구 여부를 확인합니다.')"
+              ;;
             down)
               message="$(printf '%s\n%s\n%s\n%s\n%s' \
                 '[외부 장애]' \
@@ -180,8 +207,12 @@ jobs:
                 '상태: 다음 외부 점검에서 복구 여부를 확인합니다.')"
               ;;
             recovered)
+              heading='[외부 복구]'
+              if [[ "$FAILED_SERVICES" == all_public_services ]]; then
+                heading='[전체 공개 접속 복구]'
+              fi
               message="$(printf '%s\n%s\n%s\n%s' \
-                '[외부 복구]' \
+                "$heading" \
                 '문제: 공개 서비스 접속이 정상으로 돌아왔습니다.' \
                 "대상: ${affected_services}" \
                 '상태: 외부 health 응답을 확인했습니다.')"
@@ -243,6 +274,7 @@ jobs:
             const notification = "${{ steps.incident.outputs.notification }}";
             const issueNumber = Number("${{ steps.incident.outputs.issue_number }}");
             const downSentMarker = "<!-- uptime-down-telegram:sent -->";
+            const allDownSentMarker = "<!-- uptime-all-down-telegram:sent -->";
             const recoveryMarker = "<!-- uptime-recovered-telegram:accepted -->";
             const deliveryFailureMarker = "<!-- uptime-telegram-delivery:failed -->";
             const delivery = "${{ steps.telegram.outputs.delivery }}";
@@ -271,9 +303,12 @@ jobs:
               throw new Error("Unknown Telegram delivery state.");
             }
 
-            if (notification === "down") {
+            if (notification === "down" || notification === "all_down") {
               const currentBody = issue.data.body || "";
-              const body = currentBody.includes(downSentMarker) ? currentBody : `${currentBody}\n${downSentMarker}`;
+              let body = currentBody.includes(downSentMarker) ? currentBody : `${currentBody}\n${downSentMarker}`;
+              if (notification === "all_down" && !body.includes(allDownSentMarker)) {
+                body = `${body}\n${allDownSentMarker}`;
+              }
               await github.rest.issues.update({
                 owner: context.repo.owner,
                 repo: context.repo.repo,

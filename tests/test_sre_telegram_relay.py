@@ -1002,6 +1002,7 @@ class RelayServiceTest(unittest.TestCase):
                 }
             ],
         )
+        self.assertTrue(message.startswith("[뉴스 수집 지연]\n"))
         self.assertIn("뉴스 수집 지연 또는 실패", message)
         self.assertIn("최신 뉴스가 갱신되지 않을 수 있음", message)
         self.assertIn("대상: News Hub 뉴스 수집기", message)
@@ -1017,7 +1018,15 @@ class RelayServiceTest(unittest.TestCase):
             "resolved",
             [{"labels": {"alertname": "NewsCollectionStale"}}],
         )
-        self.assertIn("상태: 정상으로 돌아왔습니다.", resolved_message)
+        self.assertTrue(resolved_message.startswith("[뉴스 수집 경고 해제]\n"))
+        self.assertIn("상태: 수집 지연 경고 조건이 해제됐습니다.", resolved_message)
+        mixed_message = relay._format_alert("firing", [
+            {"labels": {"alertname": "NewsCollectionStale"}},
+            {"labels": {"alertname": "PortalUnavailable"}},
+        ])
+        self.assertTrue(mixed_message.startswith("[장애 감지]\n"))
+        self.assertIn("뉴스 수집 지연 또는 실패", mixed_message)
+        self.assertIn("Portal 접속 불가", mixed_message)
 
     def test_absent_or_unreadable_backup_status_configmap_keeps_relay_healthy(self):
         for error in (

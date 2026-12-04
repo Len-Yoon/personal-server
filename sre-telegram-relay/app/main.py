@@ -965,13 +965,18 @@ class RelayService:
 
     def _format_alert(self, status: str, alerts: list[Any]) -> str:
         heading = "[장애 감지]" if status == "firing" else "[복구 확인]"
-        test_only = bool(alerts) and all(
-            isinstance(alert, dict) and isinstance(alert.get("labels"), dict)
-            and alert["labels"].get("alertname") == "HostDiskNotificationTest"
-            for alert in alerts
-        )
-        if test_only:
+
+        def only_alert(name: str) -> bool:
+            return bool(alerts) and all(
+                isinstance(alert, dict) and isinstance(alert.get("labels"), dict)
+                and alert["labels"].get("alertname") == name
+                for alert in alerts
+            )
+
+        if only_alert("HostDiskNotificationTest"):
             heading = "[알림 시험]" if status == "firing" else "[알림 시험 종료]"
+        elif only_alert("NewsCollectionStale"):
+            heading = "[뉴스 수집 지연]" if status == "firing" else "[뉴스 수집 경고 해제]"
         entries: list[str] = []
         for alert in alerts[:MAX_ALERT_ITEMS]:
             if not isinstance(alert, dict):
@@ -984,8 +989,11 @@ class RelayService:
             target = _format_alert_target(safe_labels, alert_name)
             if alert_name == "HostDiskNotificationTest":
                 state = "알림 전송 경로를 시험 중입니다." if status == "firing" else "알림 시험이 종료되었습니다."
-            elif status == "firing" and alert_name == "NewsCollectionStale":
-                state = "다음 수집 상태를 확인 중입니다."
+            elif alert_name == "NewsCollectionStale":
+                state = (
+                    "다음 수집 상태를 확인 중입니다."
+                    if status == "firing" else "수집 지연 경고 조건이 해제됐습니다."
+                )
             else:
                 state = "상태를 확인 중입니다." if status == "firing" else "정상으로 돌아왔습니다."
             lines = [f"문제: {problem}", f"영향: {impact}", f"대상: {target}", f"상태: {state}"]
