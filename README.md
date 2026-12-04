@@ -21,7 +21,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖼️ 주요 기능과 화면
 
-공개 화면은 2026-12-03에 읽기 전용으로 촬영했습니다. 인증 뒤의 거래 대시보드는 같은 날 Mac에서 합성 데이터로 촬영한 예시입니다. 12월 4일 추가한 거래 복기와 파일함 미리보기는 아래 기능 설명과 운영 검증에 기록했습니다. [이미지 안내](docs/images/README.md)
+공개 화면은 2026-12-04에 운영 페이지에서 다시 촬영했습니다. 거래 복기, 파일함 미리보기, 책 목차와 관리자 화면은 같은 날 Mac에서 예시 데이터로 실행한 화면입니다. [이미지 안내](docs/images/README.md)
 
 <details>
 <summary>Portal · 서비스 허브</summary>
@@ -54,7 +54,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![공개 책 메모 화면의 검색과 가져오기·내보내기](docs/images/current/books.png)
 
-![목차 선택의 이전 촬영 예시](docs/images/book-toc-preview.png)
+![도서 검색 결과의 목차 미리보기와 선택 항목. 예시 데이터](docs/images/current/books-toc.png)
 
 </details>
 
@@ -80,7 +80,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![실제 공개 거래 결과지의 비밀번호 로그인](docs/images/current/trades-login.png)
 
-![2026-12-03 거래 결과지의 월간 요약과 차트. 합성 거래 데이터로 촬영한 화면](docs/images/current/trades-demo.png)
+![거래 결과지의 월간 순손익과 MT4 수집 시각. 합성 거래 데이터](docs/images/current/trades-demo.png)
+
+![청산 거래에 복기 메모와 태그를 입력하는 화면. 합성 거래 데이터](docs/images/current/trades-review.png)
 
 </details>
 
@@ -93,7 +95,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![현재 공개 파일함 인증 화면](docs/images/current/files-login.png)
 
-![파일 관리 기능의 이전 촬영 예시](docs/images/file-manager.png)
+![파일을 선택하고 미리보기를 열 수 있는 파일함. 예시 파일](docs/images/current/files-list.png)
+
+![PDF의 첫 페이지와 다음 페이지·원본 다운로드 버튼. 예시 문서](docs/images/current/files-preview.png)
 
 </details>
 
@@ -106,9 +110,9 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 ![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
 
-![서버 상태의 이전 관리자 화면](docs/images/admin-status.png)
+![서버 자원, 서비스 응답과 컨테이너 상태. 예시 데이터](docs/images/current/admin-demo.png)
 
-![백업 상태의 이전 관리자 화면](docs/images/admin-backup-status.png)
+![관리자 화면의 백업·격리 복원 검증 시각. 예시 데이터](docs/images/current/admin-backups.png)
 
 </details>
 
@@ -117,9 +121,7 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 <br>
 
-차량 운행·주행거리·소모품 상태를 조회하고 Telegram으로 안내합니다. 아래는 이전 촬영 예시입니다.
-
-![차량관리의 과거 Telegram 알림 화면](docs/images/car-care-telegram-status.png)
+차량 운행·주행거리·소모품 상태는 Telegram에서 확인합니다. [기존 차량관리 알림 예시](docs/images/car-care-telegram-status.png)
 
 </details>
 
