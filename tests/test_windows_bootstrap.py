@@ -963,7 +963,8 @@ SCRIPT_DIR=.
     def test_k3s_recovery_only_starts_inactive_service(self):
         action_needed = SCRIPT[SCRIPT.index("function Test-RecoveryActionNeeded") : SCRIPT.index("function Invoke-TargetedRecovery")]
         action = SCRIPT[SCRIPT.index("function Invoke-TargetedRecovery") : SCRIPT.index("function Enter-RecoveryLock")]
-        self.assertIn('"systemctl", "is-active", "--quiet", "k3s"', action_needed)
+        self.assertIn('"systemctl", "show", "--property=ActiveState", "--value", "k3s"', action_needed)
+        self.assertIn('return ($serviceState -in @("inactive", "failed"))', action_needed)
         self.assertIn('"systemctl", "start", "k3s"', action)
         self.assertNotIn("systemctl restart k3s", action_needed + action)
 
@@ -997,8 +998,75 @@ SCRIPT_DIR=.
     def test_keepalive_health_requires_task_and_wsl_command(self):
         health = SCRIPT[SCRIPT.index("function Get-RecoveryHealth") : SCRIPT.index("function Save-RecoveryFailureState")]
         self.assertIn("Get-ScheduledTask -TaskName \"PersonalServer-WSL-KeepAlive\"", health)
-        self.assertIn("Invoke-WslWithTimeout", health)
+        self.assertIn("Test-WslGuestResponding", health)
         self.assertNotIn("& wsl.exe", health)
+
+    def test_unreachable_wsl_defers_guest_probes_and_recovery_even_if_task_is_running(self):
+        pwsh = shutil.which("pwsh")
+        self.assertIsNotNone(pwsh, "PowerShell is required for the WSL recovery fixture")
+        probes = SCRIPT[
+            SCRIPT.index("function Test-WslGuestResponding") : SCRIPT.index("function Write-RecoveryEvent")
+        ]
+        action_needed = SCRIPT[
+            SCRIPT.index("function Test-RecoveryActionNeeded") : SCRIPT.index("function Invoke-TargetedRecovery")
+        ]
+        fixture = r'''
+$ErrorActionPreference = "Stop"
+$WslDistribution = "Ubuntu-24.04"
+function Get-ScheduledTask {
+    param($TaskName)
+    if ($TaskName -ne "PersonalServer-WSL-KeepAlive") { throw "unexpected task" }
+    return @{State="Running"}
+}
+function Invoke-WslWithTimeout {
+    param($Arguments, $Operation, [switch]$CaptureOutput)
+    if (($Arguments -join " ") -eq "-d Ubuntu-24.04 --exec /bin/true") {
+        $script:probes++
+        return $script:guestResponding
+    }
+    if ($script:guestResponding -and $CaptureOutput -and $Operation -eq "K3s recovery service check") {
+        return $script:serviceState
+    }
+    throw "unexpected dependent probe"
+}
+function Write-RecoveryEvent {
+    param($Component, $Event, $Status)
+    if ($Component -ne "keepalive" -or $Event -ne "wsl_guest_probe" -or $Status -ne "unavailable") {
+        throw "unclassified WSL failure"
+    }
+}
+$script:probes = 0
+$script:guestResponding = $false
+$health = Get-RecoveryHealth
+if ($health.keepalive -ne "unhealthy") { throw "Running task hid an unreachable guest" }
+foreach ($component in @("k3s", "portal", "nodeport", "tunnel")) {
+    if ($health[$component] -ne "deferred") { throw "dependent health was not deferred" }
+}
+foreach ($component in @("k3s", "portal", "tunnel")) {
+    if (Test-RecoveryActionNeeded $component) { throw "dependent recovery was not deferred" }
+}
+if ($probes -ne 4) { throw "unexpected number of guest probes" }
+$script:guestResponding = $true
+foreach ($state in @(
+    @{value=$null; expected=$false},
+    @{value="active"; expected=$false},
+    @{value="activating"; expected=$false},
+    @{value="inactive"; expected=$true},
+    @{value="failed"; expected=$true}
+)) {
+    $script:serviceState = $state.value
+    if ((Test-RecoveryActionNeeded "k3s") -ne $state.expected) {
+        throw "K3s recovery did not require an explicitly inactive service"
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "wsl-guest-unreachable.ps1"
+            script.write_text(probes + action_needed + fixture, encoding="utf-8")
+            result = subprocess.run(
+                [pwsh, "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=20
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_wsl_health_and_recovery_commands_have_process_timeout(self):
         runner = SCRIPT
