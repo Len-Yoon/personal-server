@@ -445,6 +445,10 @@ function Start-PersonalServerStack {
     Write-Info "Ensured Docker stack is up and Cloudflare Tunnel is running."
 }
 
+function Test-WslGuestResponding {
+    return (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--exec", "/bin/true") -Operation "WSL guest execution probe")
+}
+
 function Get-RecoveryHealth {
     param([switch]$RequirePublicPortalHealth)
 
@@ -457,7 +461,13 @@ function Get-RecoveryHealth {
     }
 
     $keepAliveTask = Get-ScheduledTask -TaskName "PersonalServer-WSL-KeepAlive" -ErrorAction SilentlyContinue
-    if ($null -ne $keepAliveTask -and $keepAliveTask.State -eq "Running" -and (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--", "true") -Operation "WSL KeepAlive probe")) {
+    if (-not (Test-WslGuestResponding)) {
+        $health.k3s = "deferred"
+        $health.nodeport = "deferred"
+        Write-RecoveryEvent -Component "keepalive" -Event "wsl_guest_probe" -Status "unavailable"
+        return $health
+    }
+    if ($null -ne $keepAliveTask -and $keepAliveTask.State -eq "Running") {
         $health.keepalive = "healthy"
     }
 
@@ -732,13 +742,21 @@ function Get-RecoveryActionName([string]$Component) {
 }
 
 function Test-RecoveryActionNeeded([string]$Component) {
+    if ($Component -in @("k3s", "portal", "tunnel") -and -not (Test-WslGuestResponding)) {
+        Write-RecoveryEvent -Component "keepalive" -Event "wsl_guest_probe" -Status "unavailable"
+        return $false
+    }
     switch ($Component) {
         "keepalive" {
             $keepAliveTask = Get-ScheduledTask -TaskName "PersonalServer-WSL-KeepAlive" -ErrorAction SilentlyContinue
             return ($null -eq $keepAliveTask -or $keepAliveTask.State -ne "Running")
         }
         "k3s" {
-            return (-not (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "-u", "root", "--", "systemctl", "is-active", "--quiet", "k3s") -Operation "K3s recovery service check"))
+            $serviceState = Invoke-WslWithTimeout -Arguments @(
+                "-d", $WslDistribution, "-u", "root", "--exec",
+                "systemctl", "show", "--property=ActiveState", "--value", "k3s"
+            ) -Operation "K3s recovery service check" -CaptureOutput
+            return ($serviceState -in @("inactive", "failed"))
         }
         "portal" {
             return $true
