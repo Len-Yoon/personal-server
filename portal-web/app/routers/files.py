@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from fastapi.templating import Jinja2Templates
 
-from app.services import continue_view, file_store
+from app.services import continue_view, file_preview, file_store
 from app.services.host_urls import portal_home_url, request_host_from_headers, service_base_urls
 from app.services.security import (
     password_matches,
@@ -31,6 +31,14 @@ templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "tem
 templates.env.filters["filesize"] = file_store.format_size
 FILE_ACCESS_COOKIE = "file_manager_access"
 FILE_ACCESS_MAX_AGE = 8 * 60 * 60
+_PREVIEW_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; img-src data:; style-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+}
 
 
 @router.post("/login")
@@ -238,6 +246,42 @@ def download_file(request: Request, path: str):
 
     append_security_event("file_downloaded", path=path)
     return FileResponse(file_path, filename=file_path.name)
+
+
+@router.get("/preview")
+def preview_file(
+    request: Request,
+    path: Annotated[str, Query(min_length=1, max_length=16384)],
+    page: Annotated[int, Query(ge=1, le=file_preview.MAX_PDF_PAGES)] = 1,
+):
+    _require_file_access(request)
+    preview = None
+    message, status = "", 200
+    try:
+        preview = file_preview.load(path, page)
+    except file_store.PreviewSizeExceeded:
+        message, status = "미리보기 용량 한도를 초과했습니다.", 413
+    except file_preview.PreviewUnavailable as exc:
+        message, status = str(exc), exc.status
+    except (ValueError, FileNotFoundError, NotADirectoryError):
+        raise HTTPException(404, "파일을 찾을 수 없습니다.") from None
+    except OSError:
+        message, status = "현재 파일을 읽을 수 없습니다. 잠시 후 다시 시도해주세요.", 503
+
+    return templates.TemplateResponse(
+        request=request, name="file_preview.html", status_code=status,
+        headers=_PREVIEW_HEADERS,
+        context={
+            "title": "파일 미리보기",
+            "path": path,
+            "name": Path(path).name,
+            "folder_url": _directory_url(path.strip("/").rpartition("/")[0]),
+            "preview": preview,
+            "page": page,
+            "message": message,
+            "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
+        },
+    )
 
 
 @router.post("/download-bulk")

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}거래 복기 · 자동매매 결과지{% endblock %}
+
+{% block content %}
+<main class="login-layout">
+  <section class="panel" aria-labelledby="review-title">
+    <h1 id="review-title">거래 복기</h1>
+    <p class="muted">티켓 {{ trade.ticket }} · {{ trade.symbol }} · {{ '매수' if trade.side == 'BUY' else '매도' }}</p>
+    <p class="muted">청산 <time datetime="{{ closed.isoformat() }}">{{ closed.strftime('%Y-%m-%d %H:%M:%S') }} KST</time></p>
+    {% if saved %}<p class="gain" role="status">복기를 저장했습니다.</p>{% endif %}
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <form class="review-form" method="post" action="{{ action }}">
+      <label for="review-note">복기 메모</label>
+      <textarea id="review-note" name="note" rows="5" maxlength="{{ max_note }}">{{ review.note or '' }}</textarea>
+      <fieldset>
+        <legend>복기 태그 (최대 {{ max_tags }}개)</legend>
+        {% for tag, label in review_tags.items() %}
+        <label><input type="checkbox" name="tag" value="{{ tag }}"{% if tag in (review.tags or []) %} checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      <button class="primary" type="submit">저장</button>
+    </form>
+    <p><a href="{{ back }}">거래 상세로 돌아가기</a></p>
+  </section>
+</main>
+{% endblock %}

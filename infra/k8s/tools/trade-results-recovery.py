@@ -54,13 +54,19 @@ def expected_report(rows):
     months = {}
     currencies = set()
     for ticket, row in rows.items():
-        if (ticket != row["ticket"] or set(row) != set(ledger.FIELDS)
-                or any(not isinstance(value, str) for value in row.values())
+        if (not isinstance(row, dict) or set(row) - {"review"} != set(ledger.FIELDS)
+                or any(not isinstance(row[name], str) for name in ledger.FIELDS)
+                or ticket != row["ticket"]
                 or not re.fullmatch(r"[1-9][0-9]{0,9}", ticket)
                 or not re.fullmatch(r"[A-Za-z0-9_.+/#-]{1,40}", row["symbol"])
                 or row["side"] not in {"BUY", "SELL"}
                 or not re.fullmatch(r"[A-Z0-9]{2,8}", row["currency"])):
             raise ValueError("invalid trade row")
+        if "review" in row:
+            review = row["review"]
+            if not isinstance(review, dict) or set(review) != {"note", "tags"}:
+                raise ValueError("invalid trade review")
+            ledger.validate_review(review["note"], review["tags"])
         currencies.add(row["currency"])
         close = datetime.fromisoformat(row["closed_at"])
         opened = datetime.fromisoformat(row["opened_at"])
@@ -115,14 +121,20 @@ def verify_write(rows):
     writer.writerow([ticket, symbol, "BUY", "2000-01-01 00:00:00",
                      "2000-01-01 00:00:01", "1", "0", "0", currency])
     # Exercise the writer at the cap by first freeing one row in the scratch copy.
+    path = ledger._path()
+    original = rows
     if len(rows) == ledger.MAX_TRADES:
-        path = ledger._path()
-        ledger._write(path, dict(list(rows.items())[1:]))
+        original = dict(list(rows.items())[1:])
+        ledger._write(path, original)
     result = ledger.import_trades(out.getvalue().encode(), "+00:00")
     report = ledger.report(None, datetime(2000, 1, 1).date(), symbol=symbol)
     if (result != {"imported": 1, "total": min(len(rows) + 1, ledger.MAX_TRADES)}
             or not any(trade["ticket"] == ticket for trade in report["details"])):
         raise ValueError("restored ledger write did not round trip")
+    if any("review" in row for row in original.values()):
+        restored = ledger._read(path)
+        if any(restored.get(ticket) != row for ticket, row in original.items()):
+            raise ValueError("restored trade reviews did not round trip")
 
 
 def capture(directory, output):

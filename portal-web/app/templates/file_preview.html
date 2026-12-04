@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "file_workspace_header.html" %}
+
+<section class="file-section file-tools file-preview">
+    <header class="section-header">
+        <div>
+            <h1>{{ name }}</h1>
+            <p>파일 미리보기</p>
+        </div>
+        <div class="file-preview-actions">
+            <a class="up-link" href="{{ folder_url }}">폴더로 돌아가기</a>
+            <a class="up-link" href="/files/download?{{ {'path': path}|urlencode }}">원본 다운로드</a>
+        </div>
+    </header>
+
+    {% if message %}
+        <p class="file-tools-error" role="alert">{{ message }}</p>
+    {% elif preview.text is not none %}
+        {% if preview.text %}
+            <pre class="file-preview-text" tabindex="0"><code>{{ preview.text }}</code></pre>
+        {% else %}
+            <p>빈 텍스트 파일입니다.</p>
+        {% endif %}
+    {% elif preview.image_url %}
+        {% if preview.page_count %}
+            <nav class="file-preview-actions" aria-label="PDF 페이지">
+                {% if page > 1 %}
+                    <a class="up-link" href="/files/preview?{{ {'path': path, 'page': page - 1}|urlencode }}">이전 페이지</a>
+                {% endif %}
+                <span>{{ page }} / {{ preview.page_count }} 페이지</span>
+                {% if page < preview.page_count %}
+                    <a class="up-link" href="/files/preview?{{ {'path': path, 'page': page + 1}|urlencode }}">다음 페이지</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+        <img class="file-preview-image" src="{{ preview.image_url }}" alt="{{ name }}{% if preview.page_count %} {{ page }}페이지{% endif %}">
+    {% endif %}
+</section>
+{% endblock %}

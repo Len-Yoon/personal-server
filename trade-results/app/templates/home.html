@@ -39,6 +39,7 @@
   <div class="monthly-header">
     <h2 id="monthly-heading">월간 요약</h2>
     <form class="inline-form" method="get">
+      {% if report.tag %}<input type="hidden" name="tag" value="{{ report.tag }}">{% endif %}
       <label for="trade-month">조회 월</label>
       <select id="trade-month" name="month">
       {% for month in report.months %}
@@ -72,7 +73,7 @@
     {% for item in report.calendar %}
     <div class="day">
       {% if item.summary %}
-      <a href="?day={{ item.day.isoformat() }}&amp;month={{ report.month.isoformat() }}#trade-detail"
+      <a href="?day={{ item.day.isoformat() }}&amp;month={{ report.month.isoformat() }}{% if report.tag %}&amp;tag={{ report.tag }}{% endif %}#trade-detail"
          aria-label="{{ item.day.isoformat() }} 거래 상세"{% if item.day == report.selected %} aria-current="date"{% endif %}>{{ item.day.day }}일</a>
       <small class="{{ 'gain' if item.summary.net > 0 else 'loss' if item.summary.net < 0 else '' }}">{{ item.summary.net }}</small>
       {% else %}
@@ -108,7 +109,7 @@
         <tbody>
         {% for name, summary in groups %}
         <tr>
-          <th scope="row"><a href="?{{ {'month': report.month.isoformat(), key: name}|urlencode }}#trade-detail">{{ name if key == 'symbol' else '매수' if name == 'BUY' else '매도' }}</a></th>
+          <th scope="row"><a href="?{{ {'month': report.month.isoformat(), key: name}|urlencode }}{% if report.tag %}&amp;tag={{ report.tag }}{% endif %}#trade-detail">{{ name if key == 'symbol' else '매수' if name == 'BUY' else '매도' }}</a></th>
           <td>{{ summary.count }}건</td>
           <td class="{{ 'gain' if summary.net > 0 else 'loss' if summary.net < 0 else '' }}">{{ summary.net }} {{ report.currency }}</td>
           <td>{{ summary.win_rate }}%</td>
@@ -131,7 +132,7 @@
       <tbody>
       {% for available, summary in report.comparison %}
       <tr>
-        <th scope="row"><a href="?month={{ available.isoformat() }}#monthly-heading"{% if available == report.month %} aria-current="true"{% endif %}>{{ available.strftime('%Y년 %m월') }}</a></th>
+        <th scope="row"><a href="?month={{ available.isoformat() }}{% if report.tag %}&amp;tag={{ report.tag }}{% endif %}#monthly-heading"{% if available == report.month %} aria-current="true"{% endif %}>{{ available.strftime('%Y년 %m월') }}</a></th>
         <td class="{{ 'gain' if summary.net > 0 else 'loss' if summary.net < 0 else '' }}">{{ summary.net }} {{ report.currency }}</td>
         <td>{{ summary.count }}건</td>
         <td>{% if summary.win_rate is not none %}{{ summary.win_rate }}%{% else %}—{% endif %}</td>
@@ -152,7 +153,7 @@
         <ul class="recent-list">
         {% for day, summary in report.daily %}
             <li>
-              <a href="?day={{ day.isoformat() }}#trade-detail">{{ day }}</a>
+              <a href="?day={{ day.isoformat() }}{% if report.tag %}&amp;tag={{ report.tag }}{% endif %}#trade-detail">{{ day }}</a>
               <span class="muted">{{ summary.count }}건</span>
               <span class="amount {{ 'gain' if summary.net > 0 else 'loss' if summary.net < 0 else '' }}">{{ summary.net }} {{ report.currency }}</span>
             </li>
@@ -164,15 +165,31 @@
 {% if report.daily %}
 <section class="panel" id="trade-detail">
     <h2>거래 상세</h2>
-    <form class="inline-form" method="get">
+    <form class="inline-form" method="get" action="/#trade-detail">
         {% if report.symbol %}<input type="hidden" name="symbol" value="{{ report.symbol }}">{% endif %}
         {% if report.side %}<input type="hidden" name="side" value="{{ report.side }}">{% endif %}
+        {% if report.tag %}<input type="hidden" name="tag" value="{{ report.tag }}">{% endif %}
         <label>청산일 <input type="date" name="day" value="{{ report.selected or '' }}" required></label>
         <button class="primary" type="submit">조회</button>
     </form>
-    {% if report.symbol or report.side %}
+    <form class="inline-form" method="get" action="/#trade-detail">
+        <input type="hidden" name="month" value="{{ report.month.isoformat() }}">
+        {% if filters.day %}<input type="hidden" name="day" value="{{ filters.day.isoformat() }}">{% endif %}
+        {% if report.symbol %}<input type="hidden" name="symbol" value="{{ report.symbol }}">{% endif %}
+        {% if report.side %}<input type="hidden" name="side" value="{{ report.side }}">{% endif %}
+        <label for="review-tag-filter">복기 태그</label>
+        <select id="review-tag-filter" name="tag">
+          <option value="">전체 태그</option>
+          {% for tag, label in review_tags.items() %}
+          <option value="{{ tag }}"{% if tag == report.tag %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="secondary" type="submit">태그 조회</button>
+    </form>
+    {% if report.symbol or report.side or report.tag %}
     <p class="muted">필터 · {{ report.symbol or '' }}{% if report.side %} {{ '매수' if report.side == 'BUY' else '매도' }}{% endif %}
-      · <a href="?month={{ report.month.isoformat() }}{% if report.selected %}&amp;day={{ report.selected.isoformat() }}{% endif %}#trade-detail">필터 해제</a></p>
+      {% if report.tag %} {{ review_tags[report.tag] }}{% endif %}
+      · <a href="?month={{ report.month.isoformat() }}{% if filters.day %}&amp;day={{ filters.day.isoformat() }}{% endif %}#trade-detail">필터 해제</a></p>
     {% endif %}
     {% if report.selected_summary %}
         <p>{{ report.selected_summary.count }}건 · 순손익 {{ report.selected_summary.net }} {{ report.currency }}</p>
@@ -183,12 +200,20 @@
                 <thead><tr>
                     <th scope="col">청산 시각</th><th scope="col">종목</th><th scope="col">방향</th>
                     <th scope="col">거래 손익</th><th scope="col">수수료</th><th scope="col">스왑</th><th scope="col">순손익</th>
+                    <th scope="col">복기</th>
                 </tr></thead>
                 <tbody>
                 {% for trade in report.details %}
                     <tr><td>{{ trade.closed_kst.strftime('%H:%M:%S' if report.selected else '%m-%d %H:%M:%S') }}</td><td>{{ trade.symbol }}</td>
                         <td>{{ "매수" if trade.side == "BUY" else "매도" }}</td>
-                        <td>{{ trade.profit }}</td><td>{{ trade.commission }}</td><td>{{ trade.swap }}</td><td>{{ trade.net }}</td></tr>
+                        <td>{{ trade.profit }}</td><td>{{ trade.commission }}</td><td>{{ trade.swap }}</td><td>{{ trade.net }}</td>
+                        <td>
+                          <a href="/trades/{{ trade.ticket }}/review{% if filters %}?{{ filters|urlencode }}{% endif %}"
+                             aria-label="티켓 {{ trade.ticket }} {% if trade.review %}복기 편집{% else %}복기 작성{% endif %}">{% if trade.review %}복기 편집{% else %}복기 작성{% endif %}</a>
+                          {% if trade.review and trade.review.tags %}
+                          <span class="trade-tags muted">{% for tag in trade.review.tags %}{{ review_tags[tag] }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+                          {% endif %}
+                        </td></tr>
                 {% endfor %}
                 </tbody>
             </table>

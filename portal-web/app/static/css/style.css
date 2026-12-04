@@ -1740,6 +1740,12 @@ textarea:focus {
 .file-move-dialog .command-actions button { flex-basis: auto; }
 .file-tools article { margin-top: 24px; border-top: 1px solid var(--card-border); padding-top: 12px; }
 .file-tools :is(li, p) { overflow-wrap: anywhere; }
+.file-preview .section-header { flex-wrap: wrap; gap: 12px; }
+.file-preview h1 { overflow-wrap: anywhere; }
+.file-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.file-preview-actions .up-link { margin: 0; min-height: 44px; align-items: center; }
+.file-preview-image { display: block; max-width: 100%; height: auto; margin: 16px auto 0; }
+.file-preview-text { max-height: 70vh; overflow: auto; padding: 16px; background: var(--bg-primary); border: 1px solid var(--card-border); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .file-tools-form label, .file-tools-form button { flex-basis: 100%; } }
 
 /* Evidence timestamps remain readable on narrow administrator screens. */

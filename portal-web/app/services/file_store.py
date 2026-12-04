@@ -424,6 +424,26 @@ def get_download_path(relative_path: str) -> Path:
     return path
 
 
+class PreviewSizeExceeded(ValueError):
+    pass
+
+
+def read_preview_bytes(relative_path: str, maximum: int) -> bytes:
+    if ha_files.enabled():
+        return ha_files.read_preview_bytes(relative_path, maximum)
+    with _open_storage_item(relative_path) as descriptor:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise FileNotFoundError("파일을 찾을 수 없습니다.")
+        if info.st_size > maximum:
+            raise PreviewSizeExceeded
+        with os.fdopen(descriptor, "rb", closefd=False) as source:
+            payload = source.read(maximum + 1)
+        if len(payload) > maximum:
+            raise PreviewSizeExceeded
+        return payload
+
+
 def get_download_item_path(relative_path: str) -> Path:
     if ha_files.enabled():
         return ha_files.get_download_item_path(relative_path)

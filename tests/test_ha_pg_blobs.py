@@ -269,6 +269,9 @@ class PortalPgBlobTests(unittest.TestCase):
             self.assertEqual(self.file_store.save_upload('', self.upload()), 10)
             path = self.file_store.get_download_path('memo.txt')
             self.addCleanup(path.close); self.assertEqual(path.read_bytes(), b'pg-content')
+            self.assertEqual(self.file_store.read_preview_bytes('memo.txt', 10), b'pg-content')
+            with self.assertRaises(self.file_store.PreviewSizeExceeded):
+                self.file_store.read_preview_bytes('memo.txt', 9)
             output = io.BytesIO()
             with zipfile.ZipFile(output, 'w') as archive:
                 self.file_store.write_download_archive(archive, ['memo.txt'])

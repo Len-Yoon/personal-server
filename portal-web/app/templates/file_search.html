@@ -25,6 +25,7 @@
                             <a href="/files?{{ {'path': item.path}|urlencode }}">{{ item.path }}</a> · 폴더
                         {% else %}
                             <a href="/files/download?{{ {'path': item.path}|urlencode }}">{{ item.path }}</a>
+                            · <a href="/files/preview?{{ {'path': item.path}|urlencode }}">미리보기</a>
                             · <a href="/files?{{ {'path': item.path.rpartition('/')[0]}|urlencode }}">포함 폴더</a>
                         {% endif %}
                     </li>
