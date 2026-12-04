@@ -15,9 +15,9 @@
 | [Portal](current/portal.png) | 공개 운영 페이지 | 운영 홈과 서비스 진입 카드, 전체 검색 |
 | [뉴스 허브](current/news.png) · [보관 뉴스](current/news-list.png) | 공개 운영 페이지 | 수집 최신성, 뉴스 주제, 보관 기사 날짜 검색과 목록 |
 | [책 메모장](current/books.png) | 공개 운영 페이지 | 책 검색과 내보내기 진입 |
-| [책장](current/books-library.png) · [책 목차 미리보기](current/books-toc.png) | 운영 화면 | 책장 카드, 공개 도서 검색 결과와 목차 선택. 책장의 개인 내용 가림 |
+| [책장](current/books-library.png) · [책 목차 미리보기](current/books-toc.png) | 운영 화면 | 책장 카드 두 권의 표지·제목·저자·독서 진척도, 공개 도서 검색 결과와 목차 선택 |
 | [유튜브 메모장](current/youtube.png) | 공개 운영 페이지 | 영상 URL 입력과 내보내기 진입 |
-| [저장한 영상](current/youtube-library.png) | 운영 화면 | 영상 등록과 저장 목록. 개인 제목·링크·태그 가림 |
+| [저장한 영상](current/youtube-library.png) | 운영 화면 | 저장한 영상 두 편의 썸네일·제목·YouTube 링크 |
 | [거래 결과지 로그인](current/trades-login.png) | 공개 운영 페이지 | 비밀번호 입력 |
 | [월간 거래 분석](current/trades-monthly-analysis.png) · [거래 상세](current/trades-detail.png) | 인증된 운영 화면 | 좁은 화면에서 각 영역을 촬영함. 표 제목은 캡처에서 줄바꿈을 적용하고 거래 값과 청산일을 가림 |
 | [거래 결과지 전체 화면 원본](current/trades-dashboard.png) · [거래 복기](current/trades-review.png) | 인증된 운영 화면 | 월별 분석·수집 상태·거래 상세와 복기 편집. 거래 값·식별 정보·메모 가림 |
