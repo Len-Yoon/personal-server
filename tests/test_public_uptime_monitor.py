@@ -25,6 +25,7 @@ PUBLIC_HEALTH_TARGETS = {
     "youtube_memo": "https://memo.len.pe.kr/health",
     "book_memo": "https://books.len.pe.kr/health",
 }
+SCHEDULED_HEALTH_TARGETS = {**PUBLIC_HEALTH_TARGETS, "trades": "https://trades.len.pe.kr/health"}
 
 
 class ExternalUptimeMonitorTests(unittest.TestCase):
@@ -179,7 +180,7 @@ class PublicUptimeMonitorTests(unittest.TestCase):
     def test_workflow_aggregates_all_fixed_public_service_health_checks(self):
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
 
-        for identifier, url in PUBLIC_HEALTH_TARGETS.items():
+        for identifier, url in SCHEDULED_HEALTH_TARGETS.items():
             self.assertIn(f'check_health "{identifier}" "{url}"', workflow)
         self.assertIn('failed_services+=("$service")', workflow)
         self.assertIn('(IFS=,; printf \'failed_services=%s\\n\' "${failed_services[*]}")', workflow)
@@ -201,8 +202,11 @@ class PublicUptimeMonitorTests(unittest.TestCase):
         self.assertIn('news) printf "%s" "News Hub (news.len.pe.kr)" ;;', workflow)
         self.assertIn('youtube_memo) printf "%s" "YouTube Memo (memo.len.pe.kr)" ;;', workflow)
         self.assertIn('book_memo) printf "%s" "Book Memo (books.len.pe.kr)" ;;', workflow)
+        self.assertIn('trades) printf "%s" "자동매매 결과지 (trades.len.pe.kr)" ;;', workflow)
         self.assertIn("[외부 장애]", workflow)
         self.assertIn("[외부 복구]", workflow)
+        self.assertIn("[전체 공개 접속 장애]", workflow)
+        self.assertIn("[전체 공개 접속 복구]", workflow)
         self.assertIn("대상: ${affected_services}", workflow)
 
     def test_workflow_recovers_only_after_all_public_service_health_checks_succeed(self):
@@ -226,8 +230,95 @@ class PublicUptimeMonitorTests(unittest.TestCase):
         self.assertIn("github.rest.issues.update", workflow)
         self.assertIn("Confirm Telegram delivery before committing transition", workflow)
         self.assertIn('const affectedMatch = (incident.body || "").match(/<!-- uptime-affected-services: ([a-z_,]+) -->/);', workflow)
-        self.assertIn("core.setOutput('affected_services', affectedMatch ? affectedMatch[1] : 'all_public_services');", workflow)
+        self.assertIn("core.setOutput('affected_services', affectedMatch ? affectedMatch[1] : 'unknown');", workflow)
         self.assertIn("core.setOutput('notification', 'recovered');", workflow)
+
+    def test_health_marks_all_unreachable_only_when_every_target_fails_in_one_round(self):
+        workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+        step = workflow.split("- id: health", 1)[1].split("- id: incident", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        curl = textwrap.dedent('''\
+            curl() {
+              [[ "${!#}" != "$FAILED_URL" ]] || { printf 302; return; }
+              printf '%s' "$DEFAULT_CODE"
+            }
+        ''')
+        for failed_url, code, expected in (
+            ("", "200", {}),
+            (SCHEDULED_HEALTH_TARGETS["trades"], "200", {"failed_services": "trades"}),
+            ("", "530", {
+                "all_unreachable": "true",
+                "failed_services": ",".join(SCHEDULED_HEALTH_TARGETS),
+            }),
+        ):
+            with self.subTest(failed_url=failed_url, code=code), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "github-output"
+                output.touch()
+                result = subprocess.run(
+                    ["bash", "-c", curl + script],
+                    env={**os.environ, "GITHUB_OUTPUT": str(output), "FAILED_URL": failed_url, "DEFAULT_CODE": code},
+                    text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, int(bool(expected)), result.stderr)
+                self.assertEqual(dict(row.split("=", 1) for row in output.read_text().splitlines()), expected)
+
+    def test_incident_escalates_once_and_confirms_recovery_only_when_all_checks_pass(self):
+        workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+        incident = textwrap.dedent(workflow.split("          script: |\n")[1].split("      - id: telegram")[0])
+        confirm = textwrap.dedent(workflow.split("          script: |\n")[2])
+        harness = """
+            const assert = require('node:assert/strict');
+            const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+            const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+            const context = {repo: {owner: 'owner', repo: 'repo'}};
+            let issue;
+            let outputs = {};
+            const store = async ({title, body, state = 'open'}) => {
+              issue = {...issue, ...(title ? {title} : {}), body, state, number: 1,
+                       user: {login: 'github-actions[bot]'}};
+              return {data: issue};
+            };
+            const github = {
+              paginate: async () => issue?.state === 'open' ? [issue] : [],
+              rest: {issues: {listForRepo() {}, update: store, create: store, get: async () => ({data: issue})}},
+            };
+            const run = (script, variables) => {
+              const render = script.replace(/\\$\\{\\{ steps\\.([a-z_.]+) \\}\\}/g, (_, key) => variables[key] || '');
+              return new AsyncFunction('github', 'context', 'core', render)(
+                github, context, {setOutput: (key, value) => { outputs[key] = value; }},
+              );
+            };
+            const round = async (failed, all = false) => {
+              outputs = {};
+              await run(input.incident, {'health.outcome': failed ? 'failure' : 'success',
+                'health.outputs.failed_services': failed, 'health.outputs.all_unreachable': all ? 'true' : ''});
+              return outputs.notification;
+            };
+            const deliver = (state) => run(input.confirm, {'incident.outputs.notification': outputs.notification,
+              'incident.outputs.issue_number': outputs.issue_number, 'telegram.outputs.delivery': state});
+            (async () => {
+              assert.equal(await round('news'), 'down');
+              await deliver('accepted');
+              assert.equal(await round('portal,youtube_memo,book_memo,trades'), undefined); // accumulated 5 != all down
+              const all = 'portal,news,youtube_memo,book_memo,trades';
+              assert.equal(await round(all, true), 'all_down');
+              await deliver('failed');
+              assert.equal(await round(all, true), 'all_down');
+              await deliver('accepted');
+              assert.equal(await round(all, true), undefined);
+              assert.equal(await round('news'), undefined);
+              assert.equal(await round(''), 'recovered');
+              assert.equal(outputs.affected_services, 'all_public_services');
+              await deliver('accepted');
+              assert.equal(issue.state, 'closed');
+              assert.equal(await round(''), undefined);
+            })().catch((error) => { console.error(error); process.exitCode = 1; });
+        """
+        result = subprocess.run(
+            ["node", "-e", harness], input=json.dumps({"incident": incident, "confirm": confirm}),
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_workflow_keeps_telegram_values_in_github_secrets(self):
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
