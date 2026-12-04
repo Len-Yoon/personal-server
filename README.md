@@ -21,7 +21,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖼️ 주요 기능과 화면
 
-공개 화면은 2026-12-04에 운영 페이지에서 다시 촬영했습니다. 거래 복기, 파일함 미리보기, 책 목차와 관리자 화면은 같은 날 Mac에서 예시 데이터로 실행한 화면입니다. [이미지 안내](docs/images/README.md)
+2026-12-04 운영 중인 서비스에 Chrome으로 접속해 직접 촬영했습니다. 거래 값, 개인 목록과 파일명 등은 공개 이미지에서 가렸습니다. PDF 미리보기는 실제 운영 파일함에서 촬영용 문서를 열어 찍었습니다. [이미지 안내](docs/images/README.md)
 
 <details>
 <summary>Portal · 서비스 허브</summary>
@@ -30,7 +30,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 서비스를 한곳에서 열고 뉴스·책·영상의 전체 검색을 사용할 수 있습니다. 검색 결과가 없는 경우와 대상 서비스가 현재 응답 없음 상태인 경우를 구분합니다.
 
-![Portal의 서비스 카드와 빠른 연결](docs/images/current/portal.png)
+![Portal의 서비스 카드와 전체 검색](docs/images/current/portal.png)
 
 </details>
 
@@ -43,6 +43,8 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![뉴스 허브의 정상 수집 시각과 기사 영역](docs/images/current/news.png)
 
+![보관 뉴스의 날짜 검색과 기사 목록](docs/images/current/news-list.png)
+
 </details>
 
 <details>
@@ -54,7 +56,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![공개 책 메모 화면의 검색과 가져오기·내보내기](docs/images/current/books.png)
 
-![도서 검색 결과의 목차 미리보기와 선택 항목. 예시 데이터](docs/images/current/books-toc.png)
+![운영 책 메모장의 검색·내보내기와 책장 카드. 개인 항목 가림](docs/images/current/books-library.png)
+
+![운영 책 메모장에서 도서 목차를 미리 보고 항목을 선택한 화면](docs/images/current/books-toc.png)
 
 </details>
 
@@ -66,6 +70,8 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 영상 링크를 등록해 메모를 작성하고 가져오기·내보내기를 사용합니다.
 
 ![공개 유튜브 메모의 영상 등록 화면](docs/images/current/youtube.png)
+
+![운영 유튜브 메모의 영상 등록과 저장 목록. 개인 항목 가림](docs/images/current/youtube-library.png)
 
 </details>
 
@@ -80,9 +86,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![실제 공개 거래 결과지의 비밀번호 로그인](docs/images/current/trades-login.png)
 
-![거래 결과지의 월간 순손익과 MT4 수집 시각. 합성 거래 데이터](docs/images/current/trades-demo.png)
+![운영 거래 결과지의 수집 시각, 월별 분석과 상세 목록. 거래 값 가림](docs/images/current/trades-dashboard.png)
 
-![청산 거래에 복기 메모와 태그를 입력하는 화면. 합성 거래 데이터](docs/images/current/trades-review.png)
+![운영 거래 결과지의 청산 거래 복기 편집 화면. 거래 식별 정보와 메모 가림](docs/images/current/trades-review.png)
 
 </details>
 
@@ -95,9 +101,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![현재 공개 파일함 인증 화면](docs/images/current/files-login.png)
 
-![파일을 선택하고 미리보기를 열 수 있는 파일함. 예시 파일](docs/images/current/files-list.png)
+![운영 파일함의 파일 선택과 미리보기 도구. 파일명 가림](docs/images/current/files-list.png)
 
-![PDF의 첫 페이지와 다음 페이지·원본 다운로드 버튼. 예시 문서](docs/images/current/files-preview.png)
+![운영 파일함에서 촬영용 PDF를 열어 본 화면](docs/images/current/files-preview.png)
 
 </details>
 
@@ -110,9 +116,9 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 ![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
 
-![서버 자원, 서비스 응답과 컨테이너 상태. 예시 데이터](docs/images/current/admin-demo.png)
+![운영 관리자 화면의 서버 자원, 서비스 응답과 Portal 백업 요약. 내부 식별 정보 가림](docs/images/current/admin-dashboard.png)
 
-![관리자 화면의 백업·격리 복원 검증 시각. 예시 데이터](docs/images/current/admin-backups.png)
+[운영 화면의 서비스별 백업·격리 복원 시각](docs/images/current/admin-backups.png)
 
 </details>
 
