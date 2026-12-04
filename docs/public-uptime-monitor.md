@@ -104,6 +104,8 @@ N100 직접 알림 자격 증명은 **일반 자격 증명**으로 등록함. �
 
 GitHub 저장소의 `Actions` → `Public Portal Uptime Monitor` → `Run workflow`를 선택해 즉시 실행 가능함. 공개 health 5곳이 모두 정상이고 열린 장애 이슈가 없으면 Telegram 메시지를 보내지 않음.
 
+2026-12-04 13:41 KST, PR #722 병합 후 수동으로 실행한 첫 점검을 확인함. 공개 health 5곳이 모두 HTTP 200이어서 장애 전환 및 Telegram 전송 단계는 건너뜀. 새 감시 방식의 예약 실행은 확인 필요. N100에서는 배포된 relay의 상태 검사와 뉴스 수집 지연·경고 해제 메시지 형식을 발송 없이 검증함. [첫 공개 점검](https://github.com/Len-Yoon/personal-server/actions/runs/47268386127)
+
 N100 직접 알림은 다음 순서로 수동 검증함.
 
 1. 외부 health가 정상인지 먼저 확인함.
