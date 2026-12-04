@@ -2,27 +2,28 @@
 
 ## 이미지 사용 기준
 
-현재 운영 구조는 [N100 운영 구조도](n100-current-architecture.svg)에 표시함. README의 공개 서비스 화면은 2026-12-04에 인증 상태가 없는 브라우저에서 읽기 전용으로 다시 촬영함. 인증이 필요한 기능 화면은 같은 날 Mac에서 현재 앱을 실행하고 합성 데이터를 넣어 촬영함. 신규 거래 복기와 파일 미리보기의 실제 운영 확인은 [검증 기록](../20260921_프로젝트보완_개발계획.md#거래-복기와-파일함-미리보기--2026-12-04)에 기록함.
+현재 운영 구조는 [N100 운영 구조도](n100-current-architecture.svg)에 표시함. 2026-12-04 운영 주소를 실제 Chrome 브라우저에서 열어 촬영함. 개인 자료와 운영 내부 식별 정보는 이미지 저장 전에 가림. 거래 복기와 파일 미리보기의 운영 배포 결과는 [검증 기록](../20260921_프로젝트보완_개발계획.md#거래-복기와-파일함-미리보기--2026-12-04)에 기록함.
 
 ## 표시 기준
 
-현재 N100 구조도는 확대 가능한 1400 × 900 SVG임. README의 서비스 화면은 각 서비스 이름을 눌러 펼쳐 볼 수 있음. 기능과 공개 범위에 맞춰 화면의 높이를 조정함.
+현재 N100 구조도는 확대 가능한 1400 × 900 SVG임. README의 서비스 화면은 각 서비스 이름을 눌러 펼쳐 볼 수 있음. 검색·목록·거래 분석이 이어지는 화면은 주요 기능이 함께 보이도록 세로 범위를 넓힘. 인증 진입 화면은 입력 영역을 기준으로 촬영함.
 
 ## 2026-12-04 서비스 화면
 
 | 화면 | 출처 | 표시 범위 |
 |---|---|---|
-| [Portal](current/portal.png) | 공개 운영 페이지 | 운영 홈과 서비스 진입 카드 |
-| [뉴스 허브](current/news.png) | 공개 운영 페이지 | 수집 최신성과 경제·IT·AI 뉴스 진입 |
+| [Portal](current/portal.png) | 공개 운영 페이지 | 운영 홈과 서비스 진입 카드, 전체 검색 |
+| [뉴스 허브](current/news.png) · [보관 뉴스](current/news-list.png) | 공개 운영 페이지 | 수집 최신성, 뉴스 주제, 보관 기사 날짜 검색과 목록 |
 | [책 메모장](current/books.png) | 공개 운영 페이지 | 책 검색과 내보내기 진입 |
-| [책 목차 미리보기](current/books-toc.png) | 로컬 예시 도서 | 검색 결과, 목차 후보 및 선택 항목 |
+| [책장](current/books-library.png) · [책 목차 미리보기](current/books-toc.png) | 운영 화면 | 책장 카드, 공개 도서 검색 결과와 목차 선택. 책장의 개인 내용 가림 |
 | [유튜브 메모장](current/youtube.png) | 공개 운영 페이지 | 영상 URL 입력과 내보내기 진입 |
+| [저장한 영상](current/youtube-library.png) | 운영 화면 | 영상 등록과 저장 목록. 개인 제목·링크·태그 가림 |
 | [거래 결과지 로그인](current/trades-login.png) | 공개 운영 페이지 | 비밀번호 입력 |
-| [거래 요약](current/trades-demo.png) · [거래 복기](current/trades-review.png) | 로컬 합성 거래 | 월간 순손익·수집 시각·차트와 청산 거래별 메모·태그 |
+| [거래 요약](current/trades-dashboard.png) · [거래 복기](current/trades-review.png) | 인증된 운영 화면 | 월별 분석·수집 상태·거래 상세와 복기 편집. 거래 값·식별 정보·메모 가림 |
 | [파일함 로그인](current/files-login.png) | 공개 운영 페이지 | 파일함 인증 |
-| [파일함 목록](current/files-list.png) · [PDF 미리보기](current/files-preview.png) | 로컬 예시 파일 | 파일 선택, 미리보기 진입, PDF 페이지 이동과 원본 다운로드 |
+| [파일함 목록](current/files-list.png) · [PDF 미리보기](current/files-preview.png) | 인증된 운영 화면 | 목록의 파일명 가림. PDF 페이지 이동과 원본 다운로드는 같은 운영 파일함에서 촬영용 임시 문서로 표시함 |
 | [관리자 로그인](current/admin-login.png) | 공개 운영 페이지 | 관리자 인증 |
-| [서버 상태](current/admin-demo.png) · [백업 상태](current/admin-backups.png) | 로컬 예시 지표·백업 상태 | 서버 사용률·서비스 응답과 백업·복원 시각 |
+| [서버 상태](current/admin-dashboard.png) · [백업 상태](current/admin-backups.png) | 인증된 운영 화면 | 서버 사용률·서비스 응답과 백업·복원 시각. 내부 식별 정보 가림 |
 | [포트폴리오](current/portfolio.png) | 공개 운영 페이지 | 포트폴리오 준비 화면 |
 
 차량관리는 Telegram에서 조회하며, 기존 알림 이미지는 아래 촬영 기록에 보관함.
