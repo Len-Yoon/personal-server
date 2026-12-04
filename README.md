@@ -86,7 +86,15 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![실제 공개 거래 결과지의 비밀번호 로그인](docs/images/current/trades-login.png)
 
-![운영 거래 결과지의 수집 시각, 월별 분석과 상세 목록. 거래 값 가림](docs/images/current/trades-dashboard.png)
+**월간 거래 분석**
+
+![최대 낙폭, 평균 이익·손실, 종목별·방향별 성과. 거래 값 가림](docs/images/current/trades-monthly-analysis.png)
+
+**거래 상세**
+
+![청산일·복기 태그 조회와 청산 거래 상세 표. 거래 값 가림](docs/images/current/trades-detail.png)
+
+[거래 결과지 전체 화면 원본](docs/images/current/trades-dashboard.png)
 
 ![운영 거래 결과지의 청산 거래 복기 편집 화면. 거래 식별 정보와 메모 가림](docs/images/current/trades-review.png)
 
