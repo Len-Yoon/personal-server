@@ -88,17 +88,18 @@ class HaFileTests(unittest.TestCase):
         self.assertTrue((self.root / hashlib.sha256(b"preserved").hexdigest()).is_file())
 
     def test_preview_read_is_bounded_and_verifies_the_exact_shared_bytes(self):
+        preview = importlib.import_module("app.services.file_preview")
         self.store.save_upload("", self.upload())
-        with self.assertRaises(self.store.PreviewSizeExceeded), patch.object(self.ha, "_open_blob") as open_blob:
-            self.store.read_preview_bytes("memo.txt", 8)
+        with self.assertRaises(self.ha.PreviewSizeExceeded), patch.object(self.ha, "_open_blob") as open_blob:
+            preview.read_bytes("memo.txt", 8)
         open_blob.assert_not_called()
-        self.assertEqual(self.store.read_preview_bytes("memo.txt", 9), b"preserved")
+        self.assertEqual(preview.read_bytes("memo.txt", 9), b"preserved")
         blob = self.root / hashlib.sha256(b"preserved").hexdigest()
         blob.chmod(0o600)
         blob.write_bytes(b"corrupted")
         blob.chmod(0o400)
         with self.assertRaises(ProtectedUnavailable):
-            self.store.read_preview_bytes("memo.txt", 9)
+            preview.read_bytes("memo.txt", 9)
 
     def test_search_includes_only_selected_folder_descendants(self):
         self.store.create_directory("", "report")

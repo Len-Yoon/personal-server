@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from fastapi.templating import Jinja2Templates
 
-from app.services import continue_view, file_preview, file_store
+from app.services import continue_view, file_preview, file_store, ha_files
 from app.services.host_urls import portal_home_url, request_host_from_headers, service_base_urls
 from app.services.security import (
     password_matches,
@@ -259,7 +259,7 @@ def preview_file(
     message, status = "", 200
     try:
         preview = file_preview.load(path, page)
-    except file_store.PreviewSizeExceeded:
+    except ha_files.PreviewSizeExceeded:
         message, status = "미리보기 용량 한도를 초과했습니다.", 413
     except file_preview.PreviewUnavailable as exc:
         message, status = str(exc), exc.status

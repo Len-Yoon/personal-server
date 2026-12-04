@@ -480,13 +480,17 @@ def get_download_path(path):
             return result
 
 
+class PreviewSizeExceeded(ValueError):
+    pass
+
+
 def read_preview_bytes(path, maximum):
     with _state() as state:
         entry = _entry(state, path)
         if entry["type"] != "file":
             raise FileNotFoundError("파일을 찾을 수 없습니다.")
         if entry["size"] > maximum:
-            raise _store().PreviewSizeExceeded
+            raise PreviewSizeExceeded
         with _blob_root() as (root_fd, _):
             if getattr(_STORAGE, "pg", False):
                 from ha_runtime import blobs

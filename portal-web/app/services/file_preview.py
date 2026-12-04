@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import BoundedSemaphore
 
-from app.services import file_preview_pdf, file_store
+from app.services import file_preview_pdf, file_store, ha_files
 
 
 MAX_TEXT_BYTES = 128 * 1024
@@ -40,12 +41,28 @@ class Preview:
     page_count: int = 0
 
 
+def read_bytes(path: str, maximum: int) -> bytes:
+    if ha_files.enabled():
+        return ha_files.read_preview_bytes(path, maximum)
+    with file_store._open_storage_item(path) as descriptor:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise FileNotFoundError("파일을 찾을 수 없습니다.")
+        if info.st_size > maximum:
+            raise ha_files.PreviewSizeExceeded
+        with os.fdopen(descriptor, "rb", closefd=False) as source:
+            payload = source.read(maximum + 1)
+        if len(payload) > maximum:
+            raise ha_files.PreviewSizeExceeded
+        return payload
+
+
 def load(path: str, page: int) -> Preview:
     if "\x00" in path:
         raise FileNotFoundError
     extension = Path(path).suffix.lower()
     if extension in _TEXT_SUFFIXES:
-        data = file_store.read_preview_bytes(path, MAX_TEXT_BYTES)
+        data = read_bytes(path, MAX_TEXT_BYTES)
         try:
             contents = data.decode("utf-8-sig")
         except UnicodeDecodeError:
@@ -54,12 +71,12 @@ def load(path: str, page: int) -> Preview:
             raise PreviewUnavailable("텍스트 파일 형식을 확인할 수 없습니다.")
         return Preview(text=contents)
     if extension == ".pdf":
-        data = file_store.read_preview_bytes(path, file_preview_pdf.MAX_INPUT_BYTES)
+        data = read_bytes(path, file_preview_pdf.MAX_INPUT_BYTES)
         if not _PDF_HEADER.match(data):
             raise PreviewUnavailable("PDF 파일 형식을 확인할 수 없습니다.")
         return _render_pdf(data, page)
     if extension in _IMAGES:
-        data = file_store.read_preview_bytes(path, MAX_IMAGE_BYTES)
+        data = read_bytes(path, MAX_IMAGE_BYTES)
         media_type, signatures = _IMAGES[extension]
         if not data.startswith(signatures) or (extension == ".webp" and data[8:12] != b"WEBP"):
             raise PreviewUnavailable("이미지 파일 형식을 확인할 수 없습니다.")
