@@ -135,6 +135,23 @@ class TradeResultsRecoveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("collection=0", result.stdout)
 
+    def test_snapshot_round_trips_optional_private_review_and_rejects_invalid_tags(self):
+        review = {"note": "계획대로 진행\n다음 거래에서 확인", "tags": ["as-planned"]}
+        self.ledger.write_text(json.dumps({"11": {**ROW, "review": review}}, ensure_ascii=False), encoding="utf-8")
+        original = self.ledger.read_bytes()
+        captured = self.run_tool("snapshot", self.source, self.snapshot)
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        self.assertEqual(self.run_tool("verify", self.snapshot).returncode, 0)
+        self.assertNotIn(review["note"], captured.stdout)
+        self.assertEqual(self.ledger.read_bytes(), original)
+        saved = json.loads(self.snapshot.read_text(encoding="utf-8"))["files"]["closed-trades.json"]
+        self.assertEqual(json.loads(saved["text"])["11"]["review"], review)
+        self.ledger.write_text(json.dumps({"11": {**ROW, "review": {"note": "", "tags": ["unknown"]}}}),
+                               encoding="utf-8")
+        result = self.run_tool("snapshot", self.source, self.root / "invalid.json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "invalid.json").exists())
+
     def test_snapshot_rejects_busy_writer_and_source_destination(self):
         with self.lock.open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

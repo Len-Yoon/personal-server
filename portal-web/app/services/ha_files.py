@@ -239,7 +239,7 @@ def _selected(state, paths):
     return result
 
 
-def _verify_blob(root_fd, entry):
+def _open_blob(root_fd, entry):
     digest = entry.get("sha256", "")
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         raise _unavailable()
@@ -249,10 +249,19 @@ def _verify_blob(root_fd, entry):
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o222
                 or info.st_uid != os.geteuid() or info.st_size != entry.get("size")):
             raise _unavailable()
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _verify_blob(root_fd, entry):
+    descriptor = _open_blob(root_fd, entry)
+    try:
         hashed = hashlib.sha256()
         while chunk := os.read(descriptor, _store().CHUNK_SIZE):
             hashed.update(chunk)
-        if hashed.hexdigest() != digest:
+        if hashed.hexdigest() != entry["sha256"]:
             raise _unavailable()
         os.lseek(descriptor, 0, os.SEEK_SET)
         return descriptor
@@ -469,6 +478,29 @@ def get_download_path(path):
             result._descriptor = descriptor
             result.download_name = path.rsplit("/", 1)[-1]
             return result
+
+
+class PreviewSizeExceeded(ValueError):
+    pass
+
+
+def read_preview_bytes(path, maximum):
+    with _state() as state:
+        entry = _entry(state, path)
+        if entry["type"] != "file":
+            raise FileNotFoundError("파일을 찾을 수 없습니다.")
+        if entry["size"] > maximum:
+            raise PreviewSizeExceeded
+        with _blob_root() as (root_fd, _):
+            if getattr(_STORAGE, "pg", False):
+                from ha_runtime import blobs
+                return blobs.get(SERVICE, entry["sha256"], entry["size"])
+            descriptor = _open_blob(root_fd, entry)
+            with os.fdopen(descriptor, "rb") as source:
+                payload = source.read(maximum + 1)
+            if len(payload) != entry["size"] or hashlib.sha256(payload).hexdigest() != entry["sha256"]:
+                raise _unavailable()
+            return payload
 
 
 class NamespacePath(type(Path())):

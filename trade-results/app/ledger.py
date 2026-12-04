@@ -9,6 +9,7 @@ import re
 import tempfile
 from calendar import monthrange
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -17,6 +18,17 @@ from pathlib import Path
 MAX_BYTES = 1024 * 1024
 MAX_BATCH = 10000
 MAX_TRADES = 50000
+MAX_REVIEW_NOTE = 500
+# Keep annotations within the existing 32 MiB backup file limit even at MAX_TRADES.
+# Canonical MT4 rows consume less than 16 MiB before the optional review fields.
+MAX_REVIEW_BYTES = 16 * 1024 * 1024
+REVIEW_TAGS = {
+    "as-planned": "계획대로",
+    "chased-entry": "추격 진입",
+    "early-exit": "조기 청산",
+    "late-exit": "지연 청산",
+}
+MAX_REVIEW_TAGS = 2
 FIELDS = ("ticket", "symbol", "side", "opened_at", "closed_at", "profit", "commission", "swap", "currency")
 MONEY = ("profit", "commission", "swap")
 IDENTITY = ("symbol", "side", "opened_at", "closed_at", "currency")
@@ -93,7 +105,7 @@ def _write(path, value):
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".mt4-", delete=False,
                                          mode="w", encoding="utf-8") as output:
             temp = Path(output.name)
-            json.dump(value, output, separators=(",", ":"))
+            json.dump(value, output, separators=(",", ":"), ensure_ascii=False)
             output.flush()
             os.fsync(output.fileno())
         os.replace(temp, path)
@@ -141,6 +153,58 @@ def _collection_status(path, now):
             "delayed": now - last > timedelta(minutes=6)}
 
 
+@contextmanager
+def _writer_lock(path):
+    lock_path = path.with_suffix(".lock")
+    with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def validate_review(note, tags):
+    if (not isinstance(note, str) or len(note) > MAX_REVIEW_NOTE
+            or re.search(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]", note)):
+        raise ValueError("복기 메모는 500자 이내로 입력해주세요.")
+    if (not isinstance(tags, list) or len(tags) > MAX_REVIEW_TAGS
+            or any(not isinstance(tag, str) or tag not in REVIEW_TAGS for tag in tags)
+            or len(set(tags)) != len(tags)):
+        raise ValueError("복기 태그는 목록에서 최대 2개까지 선택해주세요.")
+
+
+def _review_size(review):
+    return len(json.dumps(review, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) + len(',"review":')
+
+
+def get_trade(ticket):
+    return _read(_path()).get(ticket)
+
+
+def save_review(ticket, note, tags):
+    note = note.replace("\r\n", "\n").replace("\r", "\n").strip()
+    validate_review(note, tags)
+    path = _path()
+    if not path.exists():
+        raise KeyError(ticket)
+    with _writer_lock(path):
+        trades = _read(path)
+        trade = trades[ticket]
+        if note or tags:
+            review = {"note": note, "tags": tags}
+            if trade.get("review") == review:
+                return
+            review_bytes = _review_size(review) + sum(
+                _review_size(row["review"])
+                for other, row in trades.items() if other != ticket and "review" in row
+            )
+            if review_bytes > MAX_REVIEW_BYTES:
+                raise ValueError("복기 메모 저장 한도에 도달했습니다.")
+            trade["review"] = review
+        else:
+            if trade.pop("review", None) is None:
+                return
+        _write(path, trades)
+
+
 def import_trades(data, offset, *, from_day=None, source_updated_at=None):
     rows = parse(data, offset)
     parsed_count = len(rows)
@@ -151,15 +215,16 @@ def import_trades(data, offset, *, from_day=None, source_updated_at=None):
         }
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_suffix(".lock")
-    with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)) as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _writer_lock(path):
         trades = _read(path)
         if rows and trades and next(iter(rows.values()))["currency"] != next(iter(trades.values()))["currency"]:
             raise ValueError("기존 거래와 통화가 다릅니다.")
         for ticket, trade in rows.items():
             if ticket in trades and any(trade[key] != trades[ticket][key] for key in IDENTITY):
                 raise ValueError("기존 거래 번호의 시각이나 거래 정보가 다릅니다.")
+            previous = trades.get(ticket, {})
+            if "review" in previous:
+                trade["review"] = previous["review"]
         new_count = len(rows.keys() - trades.keys())
         trades.update(rows)
         if len(trades) > MAX_TRADES:
@@ -261,7 +326,7 @@ def monthly_csv(month: date):
     return csv_file.getvalue().encode("utf-8-sig")
 
 
-def report(selected: date | None, month: date | None = None, *, symbol=None, side=None):
+def report(selected: date | None, month: date | None = None, *, symbol=None, side=None, tag=None):
     now = datetime.now(KST)
     path = _path()
     collection = _collection_status(path, now)
@@ -271,7 +336,7 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
     daily = defaultdict(lambda: {"count": 0, "net": Decimal(0), "wins": 0})
     details = []
     trades_by_month = defaultdict(list)
-    filtered = bool(symbol or side)
+    filtered = bool(symbol or side or tag)
     for trade in trades.values():
         closed = datetime.fromisoformat(trade["closed_at"]).astimezone(KST)
         day = closed.date()
@@ -285,7 +350,8 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
         matches_period = day == selected or (selected is None and trade_month == month)
         matches_symbol = symbol is None or trade["symbol"] == symbol
         matches_side = side is None or trade["side"] == side
-        if matches_period and matches_symbol and matches_side:
+        matches_tag = tag is None or tag in trade.get("review", {}).get("tags", ())
+        if matches_period and matches_symbol and matches_side and matches_tag:
             details.append(item)
     days = sorted(daily, reverse=True)
     months = sorted({current_month, month, *(day.replace(day=1) for day in days)}, reverse=True)
@@ -319,5 +385,5 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
         "selected_summary": _summary(details) if details else None, "currency": next(iter(trades.values()), {}).get("currency", ""),
         "month": month, "months": months, "calendar": calendar, "monthly_count": count, "monthly_net": cumulative,
         "win_rate": _win_rate(wins, count), "analytics": analytics, "comparison": comparison,
-        "collection": collection, "symbol": symbol, "side": side,
+        "collection": collection, "symbol": symbol, "side": side, "tag": tag,
     }

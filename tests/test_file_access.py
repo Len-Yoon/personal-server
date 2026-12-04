@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import importlib
 import os
 import tempfile
@@ -136,6 +137,7 @@ class FileAccessTests(unittest.TestCase):
             self.assertIn('role="group" aria-label="선택 항목 작업"', files_page.text)
             self.assertIn('id="file-search"', files_page.text)
             self.assertIn('id="file-sort"', files_page.text)
+            self.assertIn('id="preview-selection"', files_page.text)
             self.assertIn('data-view-mode="icons"', files_page.text)
             self.assertIn('data-view-mode="list"', files_page.text)
             parser = _FileAreaStructureParser()
@@ -144,6 +146,84 @@ class FileAccessTests(unittest.TestCase):
             self.assertIn('class="drop-overlay" aria-hidden="true"', files_page.text)
             self.assertIn('role="option"', files_page.text)
             self.assertIn('data-modified="', files_page.text)
+
+    def test_preview_renders_supported_files_and_protects_private_content(self):
+        prepare_service_import("portal-web")
+        from app.main import app
+        from app.services import file_preview, file_store
+        from fastapi.testclient import TestClient
+        from pypdfium2 import PdfDocument
+
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC+0AAAAASUVORK5CYII=")
+        text_content = "첫 줄\n<script>alert(1)</script>"
+        text_name = "메모 & 테스트.txt"
+        with tempfile.TemporaryDirectory() as tempdir, patch.dict(os.environ, {
+            "FILE_MANAGER_AUTH_REQUIRED": "true",
+            "FILE_MANAGER_ACCESS_PASSWORD": "test-file-password",
+            "AUTH_RATE_LIMIT_STATE_PATH": str(Path(tempdir) / "auth.json"),
+            "SECURITY_LOG_PATH": str(Path(tempdir) / "security.log"),
+        }), patch.object(file_store, "STORAGE_PATH", Path(tempdir) / "files"):
+            storage = file_store.STORAGE_PATH
+            storage.mkdir()
+            (storage / text_name).write_text(text_content, encoding="utf-8")
+            (storage / "image.PNG").write_bytes(png)
+            (storage / "fake.jpg").write_text("<html>fake</html>", encoding="utf-8")
+            (storage / "active.svg").write_text("<svg/>", encoding="utf-8")
+            (storage / "active.html").write_text("<script></script>", encoding="utf-8")
+            (storage / "binary.txt").write_bytes(b"\xff\x00")
+            (storage / "large.txt").write_bytes(b"a" * (file_preview.MAX_TEXT_BYTES + 1))
+            (storage / "broken.pdf").write_bytes(b"%PDF-1.7\nbroken")
+            (storage / "link.txt").symlink_to(storage / text_name)
+            document = PdfDocument.new()
+            document.new_page(200, 100)
+            document.new_page(100, 200)
+            document.save(storage / "pages.pdf")
+            document.close()
+
+            with TestClient(app) as client:
+                for filename in (text_name, "image.PNG", "pages.pdf", "active.svg", "unknown.txt"):
+                    denied = client.get("/files/preview", params={"path": filename})
+                    self.assertEqual(denied.status_code, 401)
+                    self.assertNotIn("data:image/", denied.text)
+                login = client.post("/files/login", data={"password": "test-file-password"},
+                                    headers={"Origin": "http://testserver"}, follow_redirects=False)
+                self.assertEqual(login.status_code, 303)
+                rendered = client.get("/files/preview", params={"path": text_name})
+                self.assertEqual(rendered.status_code, 200)
+                self.assertEqual(rendered.headers["cache-control"], "no-store")
+                self.assertEqual(rendered.headers["referrer-policy"], "no-referrer")
+                self.assertIn("default-src 'none'; img-src data:", rendered.headers["content-security-policy"])
+                self.assertIn("첫 줄\n&lt;script&gt;alert(1)&lt;/script&gt;", rendered.text)
+                self.assertNotIn("<script>alert(1)</script>", rendered.text)
+                original = client.get("/files/download", params={"path": text_name})
+                self.assertEqual(original.content, text_content.encode())
+                self.assertTrue(original.headers["content-disposition"].startswith("attachment"))
+                results = client.get("/files/search", params={"q": "테스트"})
+                self.assertIn('/files/preview?path=', results.text)
+                self.assertIn('/files/download?path=', results.text)
+
+                image = client.get("/files/preview", params={"path": "image.PNG"})
+                self.assertIn("data:image/png;base64," + base64.b64encode(png).decode(), image.text)
+                for page in (1, 2):
+                    pdf = client.get("/files/preview", params={"path": "pages.pdf", "page": page})
+                    self.assertEqual(pdf.status_code, 200)
+                    self.assertIn(f"{page} / 2 페이지", pdf.text)
+                    self.assertIn("data:image/png;base64,iVBORw0KGgo", pdf.text)
+                    self.assertNotIn("application/pdf", pdf.text)
+                beyond = client.get("/files/preview", params={"path": "pages.pdf", "page": 3})
+                self.assertEqual(beyond.status_code, 404)
+
+                for filename, status in {
+                    "active.svg": 415, "active.html": 415, "fake.jpg": 415,
+                    "binary.txt": 415, "broken.pdf": 415, "large.txt": 413,
+                    "unknown.txt": 404, "../private.txt": 404, "link.txt": 404,
+                }.items():
+                    with self.subTest(filename=filename):
+                        rejected = client.get("/files/preview", params={"path": filename})
+                        self.assertEqual(rejected.status_code, status)
+                        self.assertNotIn("data:image/", rejected.text)
+                        if status != 404:
+                            self.assertIn("원본 다운로드", rejected.text)
 
     def test_file_area_requires_separate_password_and_sets_session_cookie(self):
         with tempfile.TemporaryDirectory() as tempdir:

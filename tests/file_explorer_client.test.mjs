@@ -90,7 +90,7 @@ function bootFileExplorer(savedView = "list") {
     });
     const report = new TestElement({
         classes: ["file-tile"],
-        dataset: { name: "B보고서.txt", modified: "2" },
+        dataset: { name: "B보고서.txt", modified: "2", itemPath: "자료/B & 보고서.txt" },
     });
     const fileGrid = new TestElement({ classes: ["file-grid"] });
     fileGrid.children = [folder, report];
@@ -101,6 +101,7 @@ function bootFileExplorer(savedView = "list") {
         "#file-upload-input": new TestElement(),
         "#selected-count": new TestElement(),
         "#clear-selection": new TestElement(),
+        "#preview-selection": new TestElement(),
         "#download-selection": new TestElement(),
         "#move-selection": new TestElement(),
         "#move-selection-dialog": new TestElement(),
@@ -215,4 +216,20 @@ test("파일 탐색기 목록 보기는 기존 파일 타일을 행 형태로 �
     assert.match(listTileRule, /width:\s*100%/);
     assert.match(listTileRule, /flex-direction:\s*row/);
     assert.match(listTypeRule, /display:\s*inline/);
+});
+
+test("선택한 파일 한 개만 미리보기로 열 수 있다", () => {
+    const { elements, folder, report } = bootFileExplorer();
+    const preview = elements["#preview-selection"];
+    assert.equal(preview.disabled, true);
+    folder.dispatch("click");
+    assert.equal(preview.disabled, true);
+    report.dispatch("click");
+    assert.equal(preview.disabled, true);
+    folder.dispatch("click");
+    assert.equal(preview.disabled, false);
+    preview.dispatch("click");
+    const url = new URL(globalThis.window.location.href, "https://test.invalid");
+    assert.equal(url.pathname, "/files/preview");
+    assert.equal(url.searchParams.get("path"), report.dataset.itemPath);
 });

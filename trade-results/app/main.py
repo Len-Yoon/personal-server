@@ -2,13 +2,13 @@ import csv
 import hmac
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Path as RoutePath, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -21,6 +21,8 @@ AUTO_IMPORT_FROM = date(2026, 12, 1)
 ACCOUNT = r"[1-9][0-9]{0,18}"
 SymbolFilter = Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_.+/#-]{1,40}$")]
 SideFilter = Literal["BUY", "SELL"] | None
+TagFilter = Annotated[str | None, Query(pattern=r"^(?:" + "|".join(ledger.REVIEW_TAGS) + r")?$")]
+Ticket = Annotated[str, RoutePath(pattern=r"^[1-9][0-9]{0,9}$")]
 directory = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=directory / "templates")
 app.mount("/static", StaticFiles(directory=directory / "static"), name="static")
@@ -58,30 +60,36 @@ def _login_client(request: Request) -> str:
         return request.client.host if request.client else ""
 
 
-def _report_location(path: str, day: date | None, month: date | None, symbol=None, side=None) -> str:
-    query = urlencode({key: value for key, value in {
-        "day": day, "month": month, "symbol": symbol, "side": side,
-    }.items() if value})
+def _journal_filters(day: date | None = None, month: date | None = None, symbol: SymbolFilter = None,
+                     side: SideFilter = None, tag: TagFilter = None):
+    return {key: value for key, value in {
+        "day": day, "month": month, "symbol": symbol, "side": side, "tag": tag,
+    }.items() if value}
+
+
+JournalFilters = Annotated[dict, Depends(_journal_filters)]
+
+
+def _report_location(path: str, filters: dict) -> str:
+    query = urlencode(filters)
     return f"{path}?{query}" if query else path
 
 
-def _login_page(request: Request, day: date | None, month: date | None, symbol, side, error: str = "", status: int = 200):
+def _login_page(request: Request, filters: dict, error: str = "", status: int = 200):
     return templates.TemplateResponse(request=request, name="login.html", context={
-        "action": _report_location("/auth/login", day, month, symbol, side), "error": error,
+        "action": _report_location("/auth/login", filters), "error": error,
     }, status_code=status)
 
 
 @app.get("/auth/login")
-def login_page(request: Request, day: date | None = None, month: date | None = None,
-               symbol: SymbolFilter = None, side: SideFilter = None):
+def login_page(request: Request, filters: JournalFilters):
     if _has_session(request):
-        return RedirectResponse(_report_location("/", day, month, symbol, side), status_code=303)
-    return _login_page(request, day, month, symbol, side)
+        return RedirectResponse(_report_location("/", filters), status_code=303)
+    return _login_page(request, filters)
 
 
 @app.post("/auth/login")
-async def login(request: Request, day: date | None = None, month: date | None = None,
-               symbol: SymbolFilter = None, side: SideFilter = None):
+async def login(request: Request, filters: JournalFilters):
     _require_same_origin(request)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415)
@@ -93,9 +101,9 @@ async def login(request: Request, day: date | None = None, month: date | None = 
     token, status = auth.login(_login_client(request), form.get("password", [""])[0], _configured_password())
     if not token:
         error = ("잠시 후 다시 시도해주세요." if status == 429 else "비밀번호가 올바르지 않습니다.")
-        return _login_page(request, day, month, symbol, side, error, status)
+        return _login_page(request, filters, error, status)
     auth.logout(request.cookies.get(auth.COOKIE, ""))
-    response = RedirectResponse(_report_location("/", day, month, symbol, side), status_code=303)
+    response = RedirectResponse(_report_location("/", filters), status_code=303)
     response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_AGE, httponly=True,
                         secure=True, samesite="lax")
     return response
@@ -127,11 +135,59 @@ def health():
 
 
 @app.get("/")
-def home(request: Request, day: date | None = None, month: date | None = None,
-               symbol: SymbolFilter = None, side: SideFilter = None):
+def home(request: Request, filters: JournalFilters):
     if not _has_session(request):
-        return RedirectResponse(_report_location("/auth/login", day, month, symbol, side), status_code=303)
-    return templates.TemplateResponse(request=request, name="home.html", context={"report": ledger.report(day, month, symbol=symbol, side=side)})
+        return RedirectResponse(_report_location("/auth/login", filters), status_code=303)
+    report = ledger.report(filters.get("day"), filters.get("month"), symbol=filters.get("symbol"),
+                           side=filters.get("side"), tag=filters.get("tag"))
+    return templates.TemplateResponse(request=request, name="home.html", context={
+        "report": report, "filters": filters, "review_tags": ledger.REVIEW_TAGS,
+    })
+
+
+def _review_page(request, trade, filters, review, *, saved=False, error=""):
+    closed = datetime.fromisoformat(trade["closed_at"]).astimezone(ledger.KST)
+    path = f'/trades/{trade["ticket"]}/review'
+    return templates.TemplateResponse(request=request, name="review.html", context={
+        "trade": trade, "closed": closed, "review": review, "saved": saved, "error": error,
+        "action": _report_location(path, filters),
+        "back": _report_location("/", filters or {"day": closed.date()}) + "#trade-detail",
+        "review_tags": ledger.REVIEW_TAGS, "max_note": ledger.MAX_REVIEW_NOTE, "max_tags": ledger.MAX_REVIEW_TAGS,
+    }, status_code=400 if error else 200)
+
+
+@app.get("/trades/{ticket}/review", dependencies=[Depends(require_access)])
+def review_trade(request: Request, ticket: Ticket, filters: JournalFilters, saved: bool = False):
+    trade = ledger.get_trade(ticket)
+    if trade is None:
+        raise HTTPException(404, "청산 거래를 찾을 수 없습니다.")
+    return _review_page(request, trade, filters, trade.get("review", {}), saved=saved)
+
+
+@app.post("/trades/{ticket}/review", dependencies=[Depends(require_access)])
+async def save_trade_review(request: Request, ticket: Ticket, filters: JournalFilters):
+    _require_same_origin(request)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+    content = await _read_upload(request, max_bytes=8192)
+    try:
+        form = parse_qs(content.decode("ascii"), keep_blank_values=True, strict_parsing=True,
+                        max_num_fields=1 + len(ledger.REVIEW_TAGS), errors="strict")
+        if set(form) - {"note", "tag"} or len(form.get("note", [])) != 1:
+            raise ValueError
+    except (UnicodeError, ValueError):
+        raise HTTPException(400, "복기 메모와 태그 입력 형식을 확인해주세요.") from None
+    note, tags = form["note"][0], form.get("tag", [])
+    try:
+        await run_in_threadpool(ledger.save_review, ticket, note, tags)
+    except KeyError:
+        raise HTTPException(404, "청산 거래를 찾을 수 없습니다.") from None
+    except ValueError as error:
+        trade = await run_in_threadpool(ledger.get_trade, ticket)
+        if trade is None:
+            raise HTTPException(404, "청산 거래를 찾을 수 없습니다.") from None
+        return _review_page(request, trade, filters, {"note": note, "tags": tags}, error=str(error))
+    return RedirectResponse(_report_location(f"/trades/{ticket}/review", {**filters, "saved": "true"}), status_code=303)
 
 
 @app.get("/reports/monthly.csv", dependencies=[Depends(require_access)])

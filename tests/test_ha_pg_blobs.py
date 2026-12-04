@@ -265,10 +265,14 @@ class PortalPgBlobTests(unittest.TestCase):
 
     def test_real_portal_upload_download_trash_and_archive_without_object_root(self):
         import zipfile
+        preview = importlib.import_module('app.services.file_preview')
         with patch.object(self.files, '_root', side_effect=AssertionError('filesystem backend must not run')):
             self.assertEqual(self.file_store.save_upload('', self.upload()), 10)
             path = self.file_store.get_download_path('memo.txt')
             self.addCleanup(path.close); self.assertEqual(path.read_bytes(), b'pg-content')
+            self.assertEqual(preview.read_bytes('memo.txt', 10), b'pg-content')
+            with self.assertRaises(self.files.PreviewSizeExceeded):
+                preview.read_bytes('memo.txt', 9)
             output = io.BytesIO()
             with zipfile.ZipFile(output, 'w') as archive:
                 self.file_store.write_download_archive(archive, ['memo.txt'])

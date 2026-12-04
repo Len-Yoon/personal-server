@@ -40,6 +40,7 @@
 
     <div class="desktop-toolbar file-command-bar" role="toolbar" aria-label="파일 명령">
         <div class="command-actions" role="group" aria-label="선택 항목 작업">
+            <button id="preview-selection" type="button" disabled>미리보기</button>
             <button id="download-selection" type="button" disabled>다운로드</button>
             <button id="move-selection" type="button" aria-haspopup="dialog" disabled>이동·이름 변경</button>
             <button id="new-folder" type="button">새 폴더</button>
@@ -160,6 +161,7 @@
 const dropZone = document.querySelector(".drop-zone");
 const fileGrid = document.querySelector(".file-grid");
 const fileInput = document.querySelector("#file-upload-input");
+const previewSelection = document.querySelector("#preview-selection");
 
 if (dropZone) {
     const currentPath = dropZone.dataset.currentPath || "";
@@ -250,8 +252,10 @@ function setTileSelected(tile, selected) {
 }
 
 function updateSelectionToolbar() {
-    const count = selectedTiles().length;
+    const selected = selectedTiles();
+    const count = selected.length;
     selectedCount.textContent = count;
+    previewSelection.disabled = count !== 1 || selected[0].classList.contains("folder-tile");
     downloadSelection.disabled = count === 0;
     moveSelection.disabled = count !== 1;
     deleteSelection.disabled = count === 0;
@@ -445,6 +449,11 @@ moveSelection.addEventListener("click", () => {
 });
 
 document.querySelector("#cancel-move-selection").addEventListener("click", () => moveDialog.close());
+
+previewSelection.addEventListener("click", () => {
+    const [tile] = selectedTiles();
+    window.location.href = `/files/preview?${new URLSearchParams({path: tile.dataset.itemPath})}`;
+});
 
 downloadSelection?.addEventListener("click", async () => {
     const selectedItems = selectedTiles();

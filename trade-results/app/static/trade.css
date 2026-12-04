@@ -117,9 +117,9 @@ h3 { font-size: .95rem; color: var(--muted); font-weight: 650; }
 .header-actions { justify-self: end; }
 .header-actions form { margin: 0; }
 
-button, input, select { font: inherit; }
-button, input, select { min-height: 2.75rem; border-radius: 1rem; }
-input, select { min-width: 0; border: 1px solid #40526b; padding: .48rem .65rem; color: var(--text); background: var(--surface); max-width: 100%; }
+button, input, select, textarea { font: inherit; }
+button, input, select, textarea { min-height: 2.75rem; border-radius: 1rem; }
+input, select, textarea { min-width: 0; border: 1px solid #40526b; padding: .48rem .65rem; color: var(--text); background: var(--surface); max-width: 100%; }
 button { border: 1px solid transparent; padding: .45rem .95rem; cursor: pointer; white-space: nowrap; font-weight: 700; }
 button:disabled { cursor: wait; opacity: .68; }
 .primary { border-color: rgba(56, 189, 248, .36); background: rgba(14, 165, 233, .2); color: #e0f2fe; }
@@ -193,6 +193,13 @@ input[type=file] { width: 100%; }
 .login-form input { width: 100%; }
 .login-form button { margin-top: .5rem; }
 .form-error { padding: .6rem .75rem; border: 1px solid #78505a; border-radius: .45rem; background: #432630; color: var(--loss); }
+.trade-tags { display: block; font-size: .85rem; }
+.review-form { display: grid; gap: .65rem; }
+.review-form textarea { resize: vertical; }
+.review-form fieldset { display: flex; flex-wrap: wrap; gap: .25rem .9rem; margin: 0; border: 1px solid var(--border); border-radius: .65rem; }
+.review-form fieldset label { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.25rem; cursor: pointer; }
+.review-form input[type="checkbox"] { min-height: 0; }
+.review-form button { justify-self: start; }
 
 @media (max-width: 760px) {
     .topbar-inner, .dashboard, .login-layout { width: calc(100% - 32px); }

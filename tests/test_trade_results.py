@@ -111,6 +111,91 @@ class Mt4ReportParserTests(unittest.TestCase):
 
 
 class Mt4StandaloneAppTests(unittest.TestCase):
+    def test_private_review_persists_across_imports_and_combines_with_journal_filters(self):
+        import os
+        import tempfile
+        from datetime import date
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from app import ledger
+        from app.main import app
+
+        content = (
+            "ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+            "11,EURUSD,BUY,2026-11-30 08:00:00,2026-11-30 09:00:00,1,0,0,USD\n"
+            "12,EURUSD,BUY,2026-11-30 16:00:00,2026-11-30 17:00:00,2,0,0,USD\n"
+            "13,EURUSD,SELL,2026-12-02 08:00:00,2026-12-02 09:00:00,-3,0,0,USD\n"
+        )
+        origin = "https://trades.example.invalid"
+        headers = {"Origin": origin}
+        filters = "month=2026-12-01&symbol=EURUSD&side=BUY&tag=chased-entry"
+        editor = "/trades/12/review?" + filters
+        note = "  추격 진입 복기\r\n<스크립트>  "
+        edit = {"note": note, "tag": ["as-planned", "chased-entry"]}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            "TRADE_RESULTS_PASSWORD": "review-fixture", "TRADE_RESULTS_ACCOUNT": "123456",
+            "TRADE_RESULTS_ORIGIN": origin,
+        }), TestClient(app, base_url=origin) as client:
+            month = date(2026, 12, 1)
+            self.assertEqual(client.get(editor).status_code, 401)
+            self.assertEqual(client.post(editor, headers=headers, data=edit).status_code, 401)
+            login = client.get("/?" + filters)
+            self.assertEqual(login.url.query.decode(), filters)
+            client.post(str(login.url), headers=headers, data={"password": "review-fixture"})
+            self.assertEqual(client.post(editor, headers=headers, data=edit).status_code, 404)
+            ledger.import_trades(content.encode(), "+02:00", from_day=date(2026, 11, 1))
+            self.assertEqual(client.get(editor).status_code, 200)
+            for denied in ({}, {"Origin": "null"}, {"Origin": "https://outside.example.invalid"}):
+                self.assertEqual(client.post(editor, headers=denied, data=edit).status_code, 403)
+            self.assertEqual(client.post(editor, headers=headers, json=edit).status_code, 415)
+            self.assertEqual(client.post(editor, headers=headers, data={"note": "a" * 9000}).status_code, 413)
+            for invalid in (
+                {"note": "x" * 501}, {"note": "bad\x00"},
+                {"note": "", "tag": ["invented"]}, {"note": "", "tag": ["as-planned", "as-planned"]},
+                {"note": "", "tag": ["as-planned", "chased-entry", "early-exit"]},
+            ):
+                self.assertEqual(client.post(editor, headers=headers, data=invalid).status_code, 400)
+            self.assertNotIn("review", ledger.get_trade("12"))
+            path = ledger._path()
+            collection = path.with_suffix(".collection.json").read_bytes()
+            with patch.object(ledger, "MAX_REVIEW_BYTES", 1):
+                self.assertEqual(client.post(editor, headers=headers, data=edit).status_code, 400)
+            self.assertNotIn("review", ledger.get_trade("12"))
+
+            updated = client.post(editor, headers=headers, data=edit)
+            self.assertEqual(updated.url.query.decode(), filters + "&saved=true")
+            self.assertIn("복기를 저장했습니다.", updated.text)
+            self.assertIn("추격 진입 복기\n&lt;스크립트&gt;", updated.text)
+            self.assertNotIn("<스크립트>", updated.text)
+            self.assertEqual(updated.headers["cache-control"], "no-store")
+            self.assertEqual(path.with_suffix(".collection.json").read_bytes(), collection)
+            ledger.save_review("11", "", ["chased-entry"])
+            ledger.save_review("13", "", ["chased-entry"])
+            ledger.import_trades(content.replace(",2,0,0,USD", ",4,0,0,USD").encode(), "+02:00",
+                                 from_day=date(2026, 11, 1))
+            stored = ledger.get_trade("12")
+            self.assertEqual(stored["review"], {"note": "추격 진입 복기\n<스크립트>",
+                                                "tags": ["as-planned", "chased-entry"]})
+            self.assertEqual(stored["profit"], "4")
+            self.assertEqual(ledger.report(None, month, tag="chased-entry")["detail_count"], 2)
+            filtered = ledger.report(None, month, symbol="EURUSD", side="BUY", tag="chased-entry")
+            self.assertEqual([row["ticket"] for row in filtered["details"]], ["12"])
+            self.assertEqual(filtered["monthly_count"], 2)
+            self.assertEqual(filtered["monthly_net"], 1)
+            self.assertEqual(ledger.report(date(2026, 12, 2), month, side="BUY", tag="chased-entry")["detail_count"], 0)
+            journal = client.get("/?" + filters)
+            self.assertIn("티켓 12 복기 편집", journal.text)
+            self.assertNotIn("티켓 13 복기 편집", journal.text)
+            self.assertNotIn("추격 진입 복기", journal.text)
+            csv_response = client.get("/reports/monthly.csv?month=2026-12-01")
+            self.assertNotIn("복기", csv_response.content.decode("utf-8-sig"))
+            self.assertEqual(client.post(editor, headers=headers, data={"note": ""}).status_code, 200)
+            self.assertNotIn("review", ledger.get_trade("12"))
+            self.assertIn("조회 조건에 맞는 청산 거래가 없습니다.", client.get("/?" + filters).text)
+
     def test_private_html_import_and_korea_close_date(self):
         import os
         import tempfile
