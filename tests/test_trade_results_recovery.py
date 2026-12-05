@@ -135,6 +135,24 @@ class TradeResultsRecoveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("collection=0", result.stdout)
 
+    def test_snapshot_preserves_the_display_cutoff_and_underlying_records(self):
+        history = self.ledger.with_suffix(".history.json")
+        value = '{"revision":"' + "a" * 32 + '","cutoff":"2026-11-01T00:00:00+00:00"}'
+        history.write_text(value, encoding="utf-8")
+        created = self.run_tool("snapshot", self.source, self.snapshot)
+        self.assertEqual(created.returncode, 0, created.stderr)
+        self.assertIn("trades=1 months=1 collection=1", created.stdout)
+        document = json.loads(self.snapshot.read_text(encoding="utf-8"))
+        stored = document["files"]["closed-trades.history.json"]
+        self.assertEqual(stored["text"], value)
+        self.assertEqual(self.run_tool("verify", self.snapshot).returncode, 0)
+        self.assertEqual(history.read_text(encoding="utf-8"), value)
+
+        invalid = value.replace("+00:00", "+09:00")
+        stored.update(text=invalid, sha256=hashlib.sha256(invalid.encode()).hexdigest())
+        self.snapshot.write_text(json.dumps(document), encoding="utf-8")
+        self.assertNotEqual(self.run_tool("verify", self.snapshot).returncode, 0)
+
     def test_snapshot_round_trips_optional_private_review_and_rejects_invalid_tags(self):
         review = {"note": "계획대로 진행\n다음 거래에서 확인", "tags": ["as-planned"]}
         self.ledger.write_text(json.dumps({"11": {**ROW, "review": review}}, ensure_ascii=False), encoding="utf-8")
