@@ -111,6 +111,114 @@ class Mt4ReportParserTests(unittest.TestCase):
 
 
 class Mt4StandaloneAppTests(unittest.TestCase):
+    def test_first_history_read_locks_out_a_writer_even_without_a_lock_file(self):
+        import fcntl
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from app import ledger
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fresh" / "closed-trades.json"
+            lock_path = path.with_suffix(".lock")
+            self.assertFalse(lock_path.exists())
+            with ledger._reader_lock(path), lock_path.open("rb") as competing:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with lock_path.open("rb") as competing:
+                fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_history_reset_and_restore_preserve_reviews_and_future_imports(self):
+        import os
+        import re
+        from datetime import date, datetime, timezone
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from app import ledger
+        from app.main import app
+
+        month = date(2026, 12, 1)
+        origin = "https://trades.example.invalid"
+        headers = {"Origin": origin}
+        old = "21,NAS100,BUY,2026-12-05 01:00:00,2026-12-05 02:00:00,1,0,0,USD\n"
+        late = "22,NAS100,BUY,2026-12-05 01:00:00,2026-12-05 01:30:00,2,0,0,USD\n"
+        new = "23,NAS100,BUY,2026-12-05 01:00:00,2026-12-05 02:00:01,3,0,0,USD\n"
+
+        def upload(*rows):
+            return ledger.import_trades((",".join(ledger.FIELDS) + "\n" + "".join(rows)).encode(),
+                                        "+00:00", from_day=month)
+
+        def revision(page):
+            return re.search(r'name="revision" value="([^"]+)"', page.text)[1]
+
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            "TRADE_RESULTS_PASSWORD": "history-fixture", "TRADE_RESULTS_ACCOUNT": "123456",
+            "TRADE_RESULTS_ORIGIN": origin,
+        }), TestClient(app, base_url=origin) as client:
+            reset = {"confirm": "reset", "revision": "initial"}
+            self.assertEqual(client.get("/history").status_code, 401)
+            self.assertEqual(client.post("/history/reset", headers=headers, data=reset).status_code, 401)
+            client.post("/auth/login", headers=headers, data={"password": "history-fixture"})
+            self.assertEqual(revision(client.get("/history")), "initial")
+            self.assertEqual(client.post("/history/reset", data=reset).status_code, 403)
+            self.assertEqual(client.post("/history/reset", headers=headers, data={"revision": "initial"}).status_code, 400)
+            self.assertEqual(client.post("/history/reset", headers=headers, json=reset).status_code, 415)
+            self.assertEqual(client.post("/history/reset", headers=headers, data={"confirm": "x" * 300}).status_code, 413)
+            upload(old)
+            ledger.save_review("21", "보존할 복기", ["as-planned"])
+            ledger_before = ledger._path().read_bytes()
+            collection_path = ledger._path().with_suffix(".collection.json")
+            collection_before = collection_path.read_bytes()
+            with patch.object(ledger, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = datetime(2026, 12, 5, 2, tzinfo=timezone.utc)
+                page = client.post("/history/reset", headers=headers, data=reset)
+            self.assertIn("거래 기록을 초기화했습니다.", page.text)
+            self.assertEqual(ledger._path().read_bytes(), ledger_before)
+            self.assertEqual(collection_path.read_bytes(), collection_before)
+            self.assertEqual(ledger.report(None, month)["monthly_count"], 0)
+            self.assertEqual(client.get("/trades/21/review").status_code, 404)
+            self.assertEqual(client.post("/trades/21/review", headers=headers, data={"note": "stale"}).status_code, 404)
+            self.assertEqual(client.post("/history/reset", headers=headers, data=reset).status_code, 409)
+
+            upload(old, late, new)
+            ledger.save_review("23", "새 거래 복기", [])
+            report = ledger.report(None, month)
+            self.assertEqual((report["monthly_count"], report["monthly_net"]), (1, 3))
+            self.assertEqual([row["ticket"] for row in report["details"]], ["23"])
+            exported = client.get("/reports/monthly.csv?month=2026-12-01").content.decode("utf-8-sig")
+            self.assertNotIn("\n21,", exported)
+            self.assertNotIn("\n22,", exported)
+            self.assertIn("\n23,", exported)
+            restore = {"confirm": "restore", "revision": revision(client.get("/history"))}
+            self.assertIn("전체 거래 기록을 복구했습니다.",
+                          client.post("/history/restore", headers=headers, data=restore).text)
+            self.assertEqual(client.post("/history/restore", headers=headers, data=restore).status_code, 409)
+            self.assertEqual(ledger.report(None, month)["monthly_count"], 3)
+            self.assertIn("보존할 복기", client.get("/trades/21/review").text)
+            self.assertIn("새 거래 복기", client.get("/trades/23/review").text)
+
+    def test_corrupt_history_state_is_not_treated_as_all_records_visible(self):
+        import os
+        from datetime import date
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from app import ledger
+
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+        }):
+            ledger._path().with_suffix(".history.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ledger.report(None)
+            with self.assertRaises(ValueError):
+                ledger.monthly_csv(date(2026, 12, 1))
+
     def test_private_review_persists_across_imports_and_combines_with_journal_filters(self):
         import os
         import tempfile

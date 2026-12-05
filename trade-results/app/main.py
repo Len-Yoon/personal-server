@@ -196,6 +196,39 @@ def export_month(month: date):
                     headers={"Content-Disposition": f'attachment; filename="trade-results-{month:%Y-%m}.csv"'})
 
 
+def _history_page(request, *, message="", error="", status=200):
+    return templates.TemplateResponse(request=request, name="history.html", context={
+        "history": ledger.history_status(), "message": message, "error": error,
+    }, status_code=status)
+
+
+@app.get("/history", dependencies=[Depends(require_access)])
+def trade_history(request: Request, changed: Literal["reset", "restore"] | None = None):
+    return _history_page(request, message={
+        "reset": "거래 기록을 초기화했습니다.",
+        "restore": "전체 거래 기록을 복구했습니다.",
+    }.get(changed, ""))
+
+
+@app.post("/history/{operation}", dependencies=[Depends(require_access)])
+async def change_trade_history(request: Request, operation: Literal["reset", "restore"]):
+    _require_same_origin(request)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+    content = await _read_upload(request, max_bytes=256)
+    try:
+        form = parse_qs(content.decode("ascii"), strict_parsing=True, max_num_fields=2, errors="strict")
+        revision = form.get("revision", [""])[0]
+        if (set(form) != {"confirm", "revision"} or form["confirm"] != [operation]
+                or not re.fullmatch(r"initial|[0-9a-f]{32}", revision)):
+            raise ValueError
+    except (UnicodeError, ValueError):
+        return await run_in_threadpool(_history_page, request, error="확인 항목을 선택한 뒤 다시 시도해주세요.", status=400)
+    if not await run_in_threadpool(ledger.update_history, revision, reset=operation == "reset"):
+        return await run_in_threadpool(_history_page, request, error="기록 상태가 변경됐습니다. 현재 상태를 확인해주세요.", status=409)
+    return RedirectResponse(f"/history?changed={operation}", status_code=303)
+
+
 @app.post("/reports", dependencies=[Depends(require_access)])
 async def import_report(request: Request, currency: str, offset: str):
     if request.headers.get("origin") != os.getenv("TRADE_RESULTS_ORIGIN"):
