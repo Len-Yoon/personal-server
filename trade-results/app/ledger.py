@@ -164,12 +164,8 @@ def _writer_lock(path):
 
 @contextmanager
 def _reader_lock(path):
-    try:
-        descriptor = os.open(path.with_suffix(".lock"), os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        # A new or legacy ledger may not have a writer lock yet.
-        yield
-        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor) as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
         yield

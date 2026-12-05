@@ -111,6 +111,23 @@ class Mt4ReportParserTests(unittest.TestCase):
 
 
 class Mt4StandaloneAppTests(unittest.TestCase):
+    def test_first_history_read_locks_out_a_writer_even_without_a_lock_file(self):
+        import fcntl
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from app import ledger
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fresh" / "closed-trades.json"
+            lock_path = path.with_suffix(".lock")
+            self.assertFalse(lock_path.exists())
+            with ledger._reader_lock(path), lock_path.open("rb") as competing:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with lock_path.open("rb") as competing:
+                fcntl.flock(competing, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_history_reset_and_restore_preserve_reviews_and_future_imports(self):
         import os
         import re
