@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 NAME = "trade-results-pvc-backup"
 NAMESPACE = "personal-server"
 STATE = "pvc-backup-sequence-state"
-IMAGE = "docker.io/library/personal-server-trade-results-pvc-backup@sha256:34e2a1525915fb3966583e29c9cfb50c67cee84956fb62145e743a94a5779de1"
+IMAGE = "docker.io/library/personal-server-trade-results-pvc-backup@sha256:5226f73edf530364fa54faee171bcf265dbe27478ad4e3dfb9301127dee8329f"
 MANIFEST = Path(__file__).resolve().parents[1] / "backup-automation" / f"{NAME}-cronjob.yaml"
 
 
