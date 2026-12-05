@@ -2,11 +2,11 @@
 
 ## 현재 운영 경로
 
-2026-12-03 기준 공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo**임. 거래 결과지도 공용 Caddy의 전용 루프백 리스너를 거치며, Hyundai OAuth callback은 별도의 비공개 경로를 사용함. [N100 재구축 런북](20261203_N100_재구축_런북.md)
+2026-12-05 확인한 공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo·Trade Results**임. 파일함과 관리자 화면은 Portal이 제공함. 거래 결과지는 공용 Caddy의 전용 루프백 리스너를 거치며, Hyundai OAuth callback은 별도의 비공개 경로를 사용함. [N100 재구축 런북](20261203_N100_재구축_런북.md)
 
 ## 현재 ingress 기준
 
-2026-09-17 N100에서 `cloudflared-personal-server.service` active, 뉴스·Portal 외부 health 3회 HTTP 200, Caddy 내부 뉴스 health를 대조함. Tunnel ID, 인증 파일, private IP는 문서에 기록하지 않음.
+2026-12-05 `cloudflared-personal-server.service`가 실행 중이었으며, Caddy 호스트 설정과 Tunnel 연결 유형을 대조함. 공개 health 5곳과 파일함·관리자 인증 진입이 HTTP 200으로 응답함. Tunnel ID, 인증 파일, private IP는 문서에 기록하지 않음.
 
 | 호스트 | Tunnel 대상 유형 | 최종 대상 |
 |---|---|---|
@@ -27,7 +27,7 @@ Crawler Worker는 Docker 중지, PVC 데이터 검증, K3s readiness, Caddy 내�
 
 이 Tunnel 설정은 저장소 밖의 `~/.cloudflared/config.yml`에 있으므로 실제 운영 값은 변경 전 읽기 전용 대조가 필요함. 차량 callback ingress가 없거나 Caddy로 잘못 전달되면 `HYUNDAI_REDIRECT_URI`의 callback이 404가 될 수 있음.
 
-Tunnel은 Windows 로그인 뒤 WSL 사용자 서비스로 실행됨. `PersonalServer-WSL-KeepAlive`가 WSL을 유지하고, `personal-server-autostart`의 Supervisor가 Daemon을 단일 관리함. Supervisor는 초기 120초 대기 뒤 Daemon을 시작하며, Daemon은 3분 간격으로 WSL·K3s·Portal·NodePort·Tunnel을 점검함. Daemon이 비정상 종료되면 Supervisor가 15초 뒤 재기동하고, 짧은 시간에 3회 연속 종료되면 60초 backoff를 적용함. 같은 구성요소가 2회 연속 비정상이면 승인된 제한 복구를 시도하며, 구성요소별 시도는 최대 3회임. 복구 상태를 기록하지 못하면 중복·무한 복구를 막기 위해 추가 복구를 중단함. SSH 종료만으로 Tunnel이 내려가면 안 됨. Tunnel 단독 장애에는 호스트 긴급 재부팅을 사용하지 않음.
+Tunnel은 WSL 사용자 서비스임. Windows 부팅 시 `PersonalServer-WSL-KeepAlive`가 WSL을 유지하고 `personal-server-autostart`의 Supervisor가 준비 상태를 확인함. Docker·서비스 스택·Caddy의 Portal 경로가 준비되면 Tunnel을 시작하며, Docker와 Caddy 준비 상태는 각각 5초 간격으로 최대 120초 동안 확인함. 이후 Supervisor가 3분 간격으로 WSL·K3s·Portal·NodePort·Tunnel을 점검하는 Daemon을 단일 관리함. Daemon이 비정상 종료되면 Supervisor가 15초 뒤 재기동하고, 짧은 시간에 3회 연속 종료되면 60초 backoff를 적용함. 같은 구성요소가 2회 연속 비정상이면 승인된 제한 복구를 시도하며, 구성요소별 시도는 최대 3회임. 복구 상태를 기록하지 못하면 중복·무한 복구를 막기 위해 추가 복구를 중단함. SSH 종료만으로 Tunnel이 내려가면 안 됨. Tunnel 단독 장애에는 호스트 긴급 재부팅을 사용하지 않음. [Windows·WSL 기동 절차](n100-mt4-setup.md)
 
 ## 전송 프로토콜 기준
 
@@ -71,4 +71,4 @@ systemctl --user start cloudflared-personal-server.service
 systemctl --user restart cloudflared-personal-server.service
 ```
 
-N100 감시기는 Tunnel이 2회 연속 비정상일 때 Telegram 장애 알림을 1회 시도하고 같은 시점부터 제한 복구를 시작함. 전송에 성공한 상태에서만 이후 정상 복구 전환을 Telegram으로 1회 알리며, 단발 실패 뒤 정상 전환은 알리지 않음. 전송에 실패하면 다음 임계치 충족 점검에서 장애 알림을 재시도함. Telegram 자격 증명은 운영자가 Windows 자격 증명 관리자에 사전 등록하며, 값은 문서·로그·상태 파일에 기록하지 않음. 외부 상태는 GitHub Actions가 약 5분 간격으로 독립 점검하므로 같은 장애에 대한 알림이 중복될 수 있음. N100 전원·네트워크·WSL 자체가 동작하지 않는 경우에는 N100 직접 알림과 복구를 보장할 수 없음. 상세는 [공개 상태 Telegram 알림](public-uptime-monitor.md)을 참고함.
+N100 감시기는 Tunnel이 2회 연속 비정상일 때 Telegram 장애 알림을 1회 시도하고 같은 시점부터 제한 복구를 시작함. 전송에 성공한 상태에서만 이후 정상 복구 전환을 Telegram으로 1회 알리며, 단발 실패 뒤 정상 전환은 알리지 않음. 전송에 실패하면 다음 임계치 충족 점검에서 장애 알림을 재시도함. Telegram 자격 증명은 운영자가 Windows 자격 증명 관리자에 사전 등록하며, 값은 문서·로그·상태 파일에 기록하지 않음. GitHub Actions의 외부 상태 점검은 5분 간격으로 예약함. 실제 실행은 지연될 수 있으며, 같은 장애에 대한 알림이 중복될 수 있음. N100 전원·네트워크·WSL 자체가 동작하지 않는 경우에는 N100 직접 알림과 복구를 보장할 수 없음. 상세는 [공개 상태 Telegram 알림](public-uptime-monitor.md)을 참고함.

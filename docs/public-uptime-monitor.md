@@ -46,11 +46,11 @@ GitHub Actions의 예약 실행 자체가 시작되지 않는 경우는 이 work
 
 N100 감시기는 `cloudflared-personal-server.service`의 상태와 Tunnel 프로세스를 주기적으로 확인함. Tunnel 장애가 2회 연속 확인되면 `[개인서버 장애]` 메시지를 1회 전송하고 로컬 복구를 시도함. 한 번의 실패 뒤 정상으로 돌아오면 메시지를 보내지 않음. 장애 메시지를 성공적으로 보낸 뒤 Tunnel 서비스와 프로세스가 정상으로 돌아오면 `[개인서버 복구]` 메시지를 1회 전송함.
 
-Windows 예약 작업은 `PersonalServer-WSL-KeepAlive`와 Supervisor를 각각 `BootTrigger`와 `Password` LogonType으로 등록해 로그인 없이 부팅 시 실행함. `-InstallTask` 등록 때 Task Scheduler 암호는 운영자가 N100 콘솔에서 직접 입력하며, 암호는 Git·문서·로그·명령 출력·환경 변수에 평문으로 저장하거나 출력하지 않음. Supervisor는 초기 120초 대기 뒤 3분 주기 Daemon을 자식으로 관리함. Daemon이 비정상 종료되면 15초 뒤 재기동하고, Supervisor·Daemon 잠금으로 중복 실행을 막음. N100 Tunnel은 로컬 NodePort·서비스·프로세스·공개 health가 모두 정상일 때만 정상으로 판정하며, NodePort 장애는 Tunnel 알림·재기동 대상에서 제외함. 이 구조는 Tunnel 감시가 Daemon 종료나 active-but-disconnected 상태에서 멈추지 않게 하는 보완 경로이며, N100 전원·네트워크·WSL 또는 Windows 작업 스케줄러 자체가 동작하지 않는 경우는 복구·직접 알림 범위 밖임.
+Windows 예약 작업은 `PersonalServer-WSL-KeepAlive`와 Supervisor를 각각 `BootTrigger`와 `Password` LogonType으로 등록해 로그인 없이 부팅 시 실행함. `-InstallTask` 등록 때 Task Scheduler 암호는 운영자가 N100 콘솔에서 직접 입력하며, 암호는 Git·문서·로그·명령 출력·환경 변수에 평문으로 저장하거나 출력하지 않음. Supervisor는 Docker와 Caddy의 준비 상태를 확인해 스택을 기동한 뒤 3분 주기 Daemon을 자식으로 관리함. Docker와 Caddy 준비 상태는 각각 5초 간격으로 최대 120초 동안 확인함. Daemon이 비정상 종료되면 15초 뒤 재기동하고, Supervisor·Daemon 잠금으로 중복 실행을 막음. N100 Tunnel은 로컬 NodePort·서비스·프로세스·공개 health가 모두 정상일 때만 정상으로 판정하며, NodePort 장애는 Tunnel 알림·재기동 대상에서 제외함. 이 구조는 Tunnel 감시가 Daemon 종료나 active-but-disconnected 상태에서 멈추지 않게 하는 보완 경로이며, N100 전원·네트워크·WSL 또는 Windows 작업 스케줄러 자체가 동작하지 않는 경우는 복구·직접 알림 범위 밖임.
 
 ### 재시작 뒤 초기 점검
 
-Supervisor가 잠금을 획득하고 시작되면 `supervisor_started` 이벤트를 기록함. `BootTrigger`에 의한 시작, 예약 작업 재시작, 수동 `-Supervisor` 실행은 모두 같은 이벤트를 기록하므로 Windows 부팅의 증명으로 사용하지 않음. WSL·K3s·Portal의 정상 여부는 별도 `post_boot_check` 결과로 확인함. Supervisor는 초기 대기 후 `post_boot_check`를 정확히 1회 수행함. 초기 점검은 WSL, K3s, Portal 상태를 확인하고, Tunnel이 정상인 경우 `https://len.pe.kr/health`를 10초 간격으로 3회 호출해 모두 HTTP 200인지 확인함. 시작·완료·실패 결과는 `recovery-events.jsonl`에 이벤트로만 기록하며, 초기 점검 자체에 대한 신규 Telegram 메시지는 발송하지 않음. Telegram은 기존 정책대로 Cloudflare Tunnel 장애·복구 전환에만 사용함.
+Supervisor가 잠금을 획득하고 시작되면 `supervisor_started` 이벤트를 기록함. `BootTrigger`에 의한 시작, 예약 작업 재시작, 수동 `-Supervisor` 실행은 모두 같은 이벤트를 기록하므로 Windows 부팅의 증명으로 사용하지 않음. WSL·K3s·Portal의 정상 여부는 별도 `post_boot_check` 결과로 확인함. Supervisor는 스택 준비를 확인하는 초기 대기 후 `post_boot_check`를 정확히 1회 수행함. 스택 기동이 실패한 경우에도 이 초기 점검을 수행함. 초기 점검은 WSL, K3s, Portal 상태를 확인하고, Tunnel이 정상인 경우 `https://len.pe.kr/health`를 10초 간격으로 3회 호출해 모두 HTTP 200인지 확인함. 시작·완료·실패 결과는 `recovery-events.jsonl`에 이벤트로만 기록하며, 초기 점검 자체에 대한 신규 Telegram 메시지는 발송하지 않음. Telegram은 기존 정책대로 Cloudflare Tunnel 장애·복구 전환에만 사용함.
 
 `post_boot_check`와 종전 `boot_observed` 구현의 N100 적용과 검증을 완료함. 2026-09-18 15:49 재부팅 뒤 종전 `boot_observed` 이벤트와 외부 health 10초 간격 3회 HTTP 200을 확인했음. 2026-09-23 승인된 Windows 재부팅 뒤에는 두 BootTrigger 작업과 WSL이 `Running`으로 시작됐고, `supervisor_started` 뒤 `post_boot_check=passed`, Tunnel 정상, 외부 health는 10초 간격 3회 모두 HTTP 200으로 확인함. 초기 점검 결과는 `recovery-events.jsonl`의 `post_boot_check` 이벤트로 확인하며, 이후 자동복구 변경이 있을 때도 같은 기준으로 재검증함.
 
@@ -69,7 +69,7 @@ N100 알림 자격증명은 `window` 사용자 계정의 Windows Credential Mana
 
 ### N100 자동복구 이력 확인
 
-현재 N100 배포 감시기는 장애 감지·복구 요청·조치 실행 결과·Tunnel 알림 전환, 종전 `boot_observed` 및 `post_boot_check` 결과를 `C:\personal-server\data\recovery-events.jsonl`에 기록함. 현재 소스를 N100에 별도 승인으로 적용한 뒤에는 `supervisor_started`가 종전 `boot_observed`를 대체함. 정상 주기 점검은 기록하지 않으며 최근 200건만 유지함. 두 이벤트 모두 기존 UTC `timestamp`를 사용하며, 이벤트 기록은 Telegram 알림을 발생시키지 않음. 조치 실행 결과가 `accepted`여도 실제 정상 복구는 다음 점검의 `health_restored` 이벤트로만 확인함. 각 행에는 UTC 저장 시각, 구성요소, 이벤트, 결과, 수행 동작만 포함하고 자격증명·명령 인수·Telegram 응답은 기록하지 않음.
+감시기는 장애 감지·복구 요청·조치 실행 결과·Tunnel 알림 전환과 `supervisor_started`·`post_boot_check`를 `C:\personal-server\data\recovery-events.jsonl`에 기록함. 예전 이력에서는 Supervisor 시작 항목이 `boot_observed`로 남아 있을 수 있음. 정상 주기 점검은 기록하지 않으며 최근 200건만 유지함. 두 이벤트 모두 기존 UTC `timestamp`를 사용하며, 이벤트 기록은 Telegram 알림을 발생시키지 않음. 조치 실행 결과가 `accepted`여도 실제 정상 복구는 다음 점검의 `health_restored` 이벤트로만 확인함. 각 행에는 UTC 저장 시각, 구성요소, 이벤트, 결과, 수행 동작만 포함하고 자격증명·명령 인수·Telegram 응답은 기록하지 않음.
 
 Windows PowerShell에서 최근 이력을 화면 확인용 시각으로 보려면 다음 읽기 전용 명령을 사용함.
 
@@ -104,7 +104,9 @@ N100 직접 알림 자격 증명은 **일반 자격 증명**으로 등록함. �
 
 GitHub 저장소의 `Actions` → `Public Portal Uptime Monitor` → `Run workflow`를 선택해 즉시 실행 가능함. 공개 health 5곳이 모두 정상이고 열린 장애 이슈가 없으면 Telegram 메시지를 보내지 않음.
 
-2026-12-04 13:41 KST, PR #722 병합 후 수동으로 실행한 첫 점검을 확인함. 공개 health 5곳이 모두 HTTP 200이어서 장애 전환 및 Telegram 전송 단계는 건너뜀. 새 감시 방식의 예약 실행은 확인 필요. N100에서는 배포된 relay의 상태 검사와 뉴스 수집 지연·경고 해제 메시지 형식을 발송 없이 검증함. [첫 공개 점검](https://github.com/Len-Yoon/personal-server/actions/runs/47268386127)
+2026-12-04 13:41 KST, PR #722 병합 후 수동으로 실행한 첫 점검을 확인함. 공개 health 5곳이 모두 HTTP 200이어서 장애 전환 및 Telegram 전송 단계는 건너뜀. N100에서는 배포된 relay의 상태 검사와 뉴스 수집 지연·경고 해제 메시지 형식을 발송 없이 검증함. [첫 공개 점검](https://github.com/Len-Yoon/personal-server/actions/runs/47268386127)
+
+2026-12-05 21:57 KST 예약 실행에서 공개 health 5곳이 모두 HTTP 200으로 성공함. 장애 전환이 없어 Telegram 전송 단계는 건너뜀. [예약 점검 결과](https://github.com/Len-Yoon/personal-server/actions/runs/47522341837)
 
 N100 직접 알림은 다음 순서로 수동 검증함.
 
@@ -120,7 +122,7 @@ Credential Manager 등록 여부는 자격증명 원문을 출력하지 않고 �
 
 ## 동작 범위와 한계
 
-- GitHub Actions의 예약 실행은 약 5분 간격이며, GitHub 부하에 따라 지연되거나 실행 간격이 길어질 수 있음. 즉시 확인이 필요하면 수동 점검을 실행함.
+- GitHub Actions는 5분 간격으로 실행하도록 예약함. 2026-12-05에는 12:53 KST와 21:57 KST 사이에 약 9시간의 실행 공백이 관측됐음. 실행 공백의 원인은 확인 필요하며, 장애 판정이나 복구 시간 측정에서 실제 점검 간격을 확인해야 함. 즉시 확인이 필요하면 수동 점검을 실행함. [12:53 예약 실행](https://github.com/Len-Yoon/personal-server/actions/runs/47475725589) · [21:57 예약 실행](https://github.com/Len-Yoon/personal-server/actions/runs/47522341837)
 - 재부팅이 점검 사이에 끝나면 장애 전환이 확인되지 않으므로 알림을 보내지 않음.
 - 이는 재부팅 알림 기능이 아니라, 외부에서 실제 접속 실패를 확인했을 때만 알리는 기능임.
 - 완료된 GitHub Actions 실행의 실패와 Telegram 전달 실패는 감시 경로 Issue·Telegram 전환으로 구분함. 다만 GitHub Actions 예약 실행 자체가 시작되지 않는 경우는 외부 제공자 없이 감지하지 못함.
