@@ -54,9 +54,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 외부 서점에서 책을 검색하고 필요한 목차와 메모를 저장합니다.
 
-![공개 책 메모 화면의 검색과 가져오기·내보내기](docs/images/current/books.png)
-
-![운영 책 메모장 책장의 도서 표지, 제목과 독서 진척도](docs/images/current/books-library.png)
+![운영 책 메모장의 책 검색, 내보내기와 내 책장 첫 줄의 도서 표지·제목·읽기 진척도](docs/images/current/books-library.png)
 
 ![운영 책 메모장에서 도서 목차를 미리 보고 항목을 선택한 화면](docs/images/current/books-toc.png)
 
@@ -69,9 +67,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 영상 링크를 등록해 메모를 작성하고 가져오기·내보내기를 사용합니다.
 
-![공개 유튜브 메모의 영상 등록 화면](docs/images/current/youtube.png)
-
-![운영 유튜브 메모의 저장한 영상 썸네일, 제목과 링크](docs/images/current/youtube-library.png)
+![운영 유튜브 메모의 영상 등록, 내보내기와 저장 목록 첫 줄의 썸네일과 제목](docs/images/current/youtube-library.png)
 
 </details>
 
