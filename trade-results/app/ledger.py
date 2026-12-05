@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 
 MAX_BYTES = 1024 * 1024
@@ -161,6 +162,73 @@ def _writer_lock(path):
         yield
 
 
+@contextmanager
+def _reader_lock(path):
+    try:
+        descriptor = os.open(path.with_suffix(".lock"), os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        # A new or legacy ledger may not have a writer lock yet.
+        yield
+        return
+    with os.fdopen(descriptor) as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        yield
+
+
+def _history(path):
+    try:
+        with path.with_suffix(".history.json").open(encoding="utf-8") as stream:
+            state = json.load(stream)
+    except FileNotFoundError:
+        return "initial", None
+    if (not isinstance(state, dict) or set(state) != {"revision", "cutoff"}
+            or not isinstance(state["revision"], str) or not re.fullmatch(r"[0-9a-f]{32}", state["revision"])):
+        raise ValueError("invalid trade history state")
+    cutoff = state["cutoff"]
+    if cutoff is None:
+        return state["revision"], None
+    if not isinstance(cutoff, str):
+        raise ValueError("invalid trade history cutoff")
+    stamp = datetime.fromisoformat(cutoff)
+    if stamp.utcoffset() != timedelta(0):
+        raise ValueError("invalid trade history cutoff")
+    return state["revision"], stamp
+
+
+def _visible(trade, cutoff):
+    return cutoff is None or datetime.fromisoformat(trade["closed_at"]) > cutoff
+
+
+def _visible_ledger(path):
+    with _reader_lock(path):
+        _, cutoff = _history(path)
+        trades = _read(path)
+    visible = {ticket: trade for ticket, trade in trades.items() if _visible(trade, cutoff)}
+    return visible, cutoff
+
+
+def history_status():
+    path = _path()
+    with _reader_lock(path):
+        revision, cutoff = _history(path)
+        trades = _read(path)
+    hidden = sum(not _visible(trade, cutoff) for trade in trades.values())
+    return {"revision": revision, "cutoff": cutoff.astimezone(KST) if cutoff else None,
+            "visible": len(trades) - hidden, "hidden": hidden}
+
+
+def update_history(revision, *, reset):
+    path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _writer_lock(path):
+        current_revision, cutoff = _history(path)
+        if revision != current_revision or (not reset and cutoff is None):
+            return False
+        stamp = datetime.now(timezone.utc).isoformat() if reset else None
+        _write(path.with_suffix(".history.json"), {"revision": uuid4().hex, "cutoff": stamp})
+    return True
+
+
 def validate_review(note, tags):
     if (not isinstance(note, str) or len(note) > MAX_REVIEW_NOTE
             or re.search(r"[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]", note)):
@@ -176,7 +244,11 @@ def _review_size(review):
 
 
 def get_trade(ticket):
-    return _read(_path()).get(ticket)
+    path = _path()
+    with _reader_lock(path):
+        _, cutoff = _history(path)
+        trade = _read(path).get(ticket)
+    return trade if trade is not None and _visible(trade, cutoff) else None
 
 
 def save_review(ticket, note, tags):
@@ -188,6 +260,9 @@ def save_review(ticket, note, tags):
     with _writer_lock(path):
         trades = _read(path)
         trade = trades[ticket]
+        _, cutoff = _history(path)
+        if not _visible(trade, cutoff):
+            raise KeyError(ticket)
         if note or tags:
             review = {"note": note, "tags": tags}
             if trade.get("review") == review:
@@ -314,7 +389,8 @@ def monthly_csv(month: date):
                      "거래 손익", "수수료", "스왑", "순손익", "통화"])
     month = month.replace(day=1)
     items = []
-    for trade in _read(_path()).values():
+    trades, _ = _visible_ledger(_path())
+    for trade in trades.values():
         closed = datetime.fromisoformat(trade["closed_at"]).astimezone(KST)
         if closed.date().replace(day=1) == month:
             items.append({**trade, "closed_kst": closed})
@@ -330,7 +406,7 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
     now = datetime.now(KST)
     path = _path()
     collection = _collection_status(path, now)
-    trades = _read(path)
+    trades, cutoff = _visible_ledger(path)
     current_month = now.date().replace(day=1)
     month = (month or selected or current_month).replace(day=1)
     daily = defaultdict(lambda: {"count": 0, "net": Decimal(0), "wins": 0})
@@ -386,4 +462,5 @@ def report(selected: date | None, month: date | None = None, *, symbol=None, sid
         "month": month, "months": months, "calendar": calendar, "monthly_count": count, "monthly_net": cumulative,
         "win_rate": _win_rate(wins, count), "analytics": analytics, "comparison": comparison,
         "collection": collection, "symbol": symbol, "side": side, "tag": tag,
+        "history_cutoff": cutoff.astimezone(KST) if cutoff else None,
     }

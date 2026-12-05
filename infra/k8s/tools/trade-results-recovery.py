@@ -22,10 +22,13 @@ sys.path.insert(0, str(SERVICE))
 from app import ledger
 
 
-FILES = ("closed-trades.json", "closed-trades.collection.json")
+LEDGER, COLLECTION, HISTORY = FILES = (
+    "closed-trades.json", "closed-trades.collection.json", "closed-trades.history.json",
+)
 # Account for the largest canonical ledger and the additional JSON escaping.
 MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_SNAPSHOT_BYTES = 2 * MAX_FILE_BYTES + 8192
+MAX_HISTORY_BYTES = 8192
+MAX_SNAPSHOT_BYTES = 2 * MAX_FILE_BYTES + 3 * MAX_HISTORY_BYTES
 
 
 def open_regular(path):
@@ -84,29 +87,41 @@ def expected_report(rows):
 
 
 def rehearse(files):
-    rows = json.loads(files[FILES[0]])
+    rows = json.loads(files[LEDGER])
     expected = expected_report(rows)
     with tempfile.TemporaryDirectory(prefix="trade-results-restore-") as temp:
         root = Path(temp)
         for name, data in files.items():
             with (root / name).open("xb") as stream:
                 stream.write(data)
-        path = root / FILES[0]
+        path = root / LEDGER
         previous = os.environ.get("TRADE_RESULTS_LEDGER_PATH")
         os.environ["TRADE_RESULTS_LEDGER_PATH"] = str(path)
         try:
+            revision, cutoff = ledger._history(path)
+            visible = expected if cutoff is None else expected_report({
+                ticket: row for ticket, row in rows.items() if datetime.fromisoformat(row["closed_at"]) > cutoff
+            })
             report = ledger.report(None)
             actual = {month: (summary["count"], summary["net"])
                       for month, summary in report["comparison"] if summary["count"]}
-            if actual != expected or (FILES[1] in files and report["collection"] is None):
+            if actual != visible or (COLLECTION in files and report["collection"] is None):
                 raise ValueError("restored report or collection does not match")
+            if cutoff is not None:
+                if not ledger.update_history(revision, reset=False):
+                    raise ValueError("restored history could not be shown")
+                full_report = ledger.report(None)
+                full = {month: (summary["count"], summary["net"])
+                        for month, summary in full_report["comparison"] if summary["count"]}
+                if full != expected:
+                    raise ValueError("restored full-history report does not match")
             verify_write(rows)
         finally:
             if previous is None:
                 del os.environ["TRADE_RESULTS_LEDGER_PATH"]
             else:
                 os.environ["TRADE_RESULTS_LEDGER_PATH"] = previous
-    return len(rows), len(expected), FILES[1] in files
+    return len(rows), len(expected), COLLECTION in files
 
 
 def verify_write(rows):
@@ -140,15 +155,16 @@ def verify_write(rows):
 def capture(directory, output):
     if output.parent.resolve().is_relative_to(directory.resolve()):
         raise ValueError("keep the snapshot outside the source directory")
-    path = directory / FILES[0]
-    # The same writer lock covers the ledger and collection sidecar.
+    path = directory / LEDGER
+    # The same writer lock covers the ledger and its collection and history state.
     with open_regular(path.with_suffix(".lock")) as lock:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        files = {FILES[0]: read_limited(path, MAX_FILE_BYTES)}
-        try:
-            files[FILES[1]] = read_limited(directory / FILES[1], MAX_FILE_BYTES)
-        except FileNotFoundError:
-            pass
+        files = {LEDGER: read_limited(path, MAX_FILE_BYTES)}
+        for name, limit in ((COLLECTION, MAX_FILE_BYTES), (HISTORY, MAX_HISTORY_BYTES)):
+            try:
+                files[name] = read_limited(directory / name, limit)
+            except FileNotFoundError:
+                pass
     snapshot = {"version": 1, "files": {
         name: {"sha256": checksum(data), "text": data.decode("utf-8")}
         for name, data in files.items()
@@ -176,14 +192,15 @@ def verify(snapshot):
     if set(document) != {"version", "files"} or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("unsupported snapshot")
     entries = document["files"]
-    if not isinstance(entries, dict) or FILES[0] not in entries or set(entries) - set(FILES):
+    if not isinstance(entries, dict) or LEDGER not in entries or set(entries) - set(FILES):
         raise ValueError("unexpected snapshot entries")
     files = {}
     for name, entry in entries.items():
         if set(entry) != {"sha256", "text"}:
             raise ValueError("invalid snapshot entry")
         data = entry["text"].encode("utf-8")
-        if len(data) > MAX_FILE_BYTES or checksum(data) != entry["sha256"]:
+        limit = MAX_HISTORY_BYTES if name == HISTORY else MAX_FILE_BYTES
+        if len(data) > limit or checksum(data) != entry["sha256"]:
             raise ValueError("snapshot checksum mismatch")
         files[name] = data
     return rehearse(files)

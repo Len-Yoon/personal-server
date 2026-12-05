@@ -29,10 +29,19 @@
         {% if report.collection %}
         <time datetime="{{ report.collection.last_success.isoformat() }}">{{ report.collection.last_success.strftime('%Y-%m-%d %H:%M:%S') }}</time>
         {% if report.collection.delayed %}<strong>자동 수집 지연</strong>{% endif %}
-        <span>{% if report.collection.new_count %}새 청산 {{ report.collection.new_count }}건{% else %}새 청산 없음{% endif %}</span>
+        {% if not report.history_cutoff %}
+          <span>{% if report.collection.new_count %}새 청산 {{ report.collection.new_count }}건{% else %}새 청산 없음{% endif %}</span>
+        {% endif %}
         {% else %}<span>성공 기록 대기 중</span>{% endif %}
       </p>
     </div>
+    <p class="intro">
+        <a href="/history">거래 기록 관리</a>
+        {% if report.history_cutoff %}
+          · <time datetime="{{ report.history_cutoff.isoformat() }}">{{ report.history_cutoff.strftime('%Y-%m-%d %H:%M:%S') }}</time>
+          KST 이후 청산만 표시 중
+        {% endif %}
+    </p>
 </section>
 
 <section class="panel monthly-panel" aria-labelledby="monthly-heading">

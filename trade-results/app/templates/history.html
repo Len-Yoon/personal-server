@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}거래 기록 관리 · 자동매매 결과지{% endblock %}
+
+{% block content %}
+<main class="dashboard login-layout">
+  <section class="panel" aria-labelledby="history-title">
+    <h1 id="history-title">거래 기록 관리</h1>
+    {% if message %}<p class="gain" role="status">{{ message }}</p>{% endif %}
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <p>표시 중 {{ history.visible }}건 · 숨겨진 기록 {{ history.hidden }}건</p>
+    {% if history.cutoff %}
+      <p class="muted">초기화 시각 <time datetime="{{ history.cutoff.isoformat() }}">{{ history.cutoff.strftime('%Y-%m-%d %H:%M:%S') }}</time> KST</p>
+    {% endif %}
+    <p><a href="/">거래 결과지로 돌아가기</a></p>
+  </section>
+
+  <section class="panel" aria-labelledby="reset-title">
+    <h2 id="reset-title">거래 기록 초기화</h2>
+    <p class="muted">지금까지 청산된 거래를 목록, 통계, CSV에서 숨깁니다. 이후 청산 거래는 계속 표시되고 기존 기록과 복기 메모는 보관됩니다.</p>
+    <form class="review-form" action="/history/reset" method="post">
+      <input type="hidden" name="revision" value="{{ history.revision }}">
+      <label><input type="checkbox" name="confirm" value="reset" required> 지금까지의 청산 기록을 숨기겠습니다.</label>
+      <button class="secondary" type="submit">기록 초기화</button>
+    </form>
+  </section>
+
+  {% if history.cutoff %}
+    <section class="panel" aria-labelledby="restore-title">
+      <h2 id="restore-title">전체 거래 기록 복구</h2>
+      <p class="muted">숨겨 둔 청산 거래와 복기를 다시 표시합니다. 초기화 이후 수집된 거래도 함께 표시됩니다.</p>
+      <form class="review-form" action="/history/restore" method="post">
+        <input type="hidden" name="revision" value="{{ history.revision }}">
+        <label><input type="checkbox" name="confirm" value="restore" required> 숨겨 둔 기록을 다시 표시하겠습니다.</label>
+        <button class="primary" type="submit">기록 복구</button>
+      </form>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}
