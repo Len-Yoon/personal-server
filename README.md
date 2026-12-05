@@ -6,13 +6,14 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖥️ 운영 구조
 
-[![N100 개인서버 운영 구조. Cloudflare Tunnel, Caddy, K3s와 Docker, MT4 수집 및 암호화 백업 경로](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
+[![N100 개인서버 운영 구조. Cloudflare Tunnel에서 WSL의 Caddy를 거쳐 K3s 웹 앱에 접속하며, Portal이 파일함과 관리자 화면을 제공함. MT4 수집과 암호화 백업 경로 포함](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
 
 | 위치 | 담당 |
 |---|---|
-| Windows | MT4와 읽기 전용 청산 내역 수집기, WSL 기동 지원 |
-| WSL · Docker | 공용 Caddy, 차량관리, System Agent, HomeOps 실행기 |
-| WSL · Kubernetes | Portal, 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, 예약 업로더, 수집 감시와 관측 |
+| Windows | 로그인 시 MT4 자동 시작, 읽기 전용 수집기가 청산 내역을 CSV로 내보냄, WSL 기동 지원 |
+| WSL · 사용자 서비스 | Cloudflare Tunnel 커넥터, 새벽 백업 순서 제어 |
+| WSL · Docker | 공용 Caddy, 차량관리, System Agent, HomeOps 실행기와 Docker API 프록시 |
+| WSL · Kubernetes | Portal(서비스 허브·파일함·관리자), 뉴스 허브와 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, 예약 업로더, 수집 감시와 관측 |
 | 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. 재구축 설정과 인증 자료는 Mac에 암호화 보관 |
 
 공개 웹 요청은 **Cloudflare Tunnel → Caddy → 각 앱**으로 전달됩니다. 거래 결과지도 같은 Caddy를 사용합니다. MT4 청산 내역은 2분 간격의 예약 업로더가 K3s 내부에서 거래 서비스로 보냅니다. 차량 OAuth 콜백은 별도의 비공개 경로를 사용합니다. [공개 경로 상세](docs/cloudflare-tunnel.md)
@@ -39,7 +40,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 <br>
 
-마지막 정상 수집 시각을 확인하고 주제별 기사를 조회하거나 보관합니다.
+마지막 정상 수집 시각과 주제별 뉴스를 확인합니다. 자동 보관된 기사는 최대 7일 동안 날짜나 검색어로 조회할 수 있고, 원하는 기사는 파일함의 개인 보관에 저장할 수 있습니다.
 
 ![뉴스 허브의 정상 수집 시각과 기사 영역](docs/images/current/news.png)
 
@@ -101,7 +102,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 <br>
 
-인증을 통과하면 파일 업로드, 검색, 이동과 휴지통 복원을 사용할 수 있습니다. 파일함과 검색 결과에서 이미지, PDF, UTF-8 텍스트를 다운로드 전에 미리 볼 수 있습니다.
+파일함은 Portal의 인증 기능을 거쳐 사용합니다. 파일 업로드, 검색, 이동과 휴지통 복원을 지원하며, 목록과 검색 결과에서 이미지, PDF, UTF-8 텍스트를 다운로드 전에 미리 볼 수 있습니다.
 
 ![현재 공개 파일함 인증 화면](docs/images/current/files-login.png)
 
@@ -116,7 +117,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 <br>
 
-System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 실행합니다. 두 구성요소는 관리자 기능의 내부 서비스입니다.
+Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복원 증적을 확인합니다. 서버 상태는 내부 System Agent에서 읽고, 승인된 운영 작업은 내부 HomeOps 실행기가 처리합니다.
 
 ![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
 
@@ -139,9 +140,9 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 ## ✅ 검증
 
-2026-12-03 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서 기동한 상태를 확인했습니다. Caddy·차량관리·System Agent·HomeOps 실행기는 Docker에서 실행 중입니다.
+2026-12-05 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서, Caddy·차량관리·System Agent·HomeOps가 Docker에서 실행 중임을 확인했습니다. 공개 상태 점검 5곳과 파일함·관리자 인증 페이지가 모두 HTTP 200으로 응답했습니다.
 
-- 기존 02:30 연속 백업과 차량 후속 백업이 성공하면 거래 원장과 HomeOps 실행기 원장이 차례로 이어집니다. 2026-12-04 연속 백업 완료와 당일 거래 원장 정기 Job 성공을 확인했습니다. 같은 날 복기 호환 이미지로 별도 Drive 백업과 격리 복원을 검증했습니다. [거래 원장 복구](docs/trade-results-recovery.md)
+- 매일 02:30 KST에 Portal → 책 메모 → 유튜브 메모 → 뉴스 → 차량 DB 순서로 백업합니다. 성공하면 거래 원장 → HomeOps 실행기 원장이 이어집니다. 2026-12-05 차량 백업의 업로드·복원 증적과 거래 원장·HomeOps의 후속 실행 성공을 확인했습니다. 2026-12-04에는 복기 호환 이미지로 거래 원장의 별도 Drive 백업과 격리 복원을 검증했습니다. [거래 원장 복구](docs/trade-results-recovery.md)
 - 2026-12-04 N100에서 거래 복기와 파일함 미리보기를 검증했습니다. MT4 정기 재수집 후 복기가 보존됐고, Portal에서는 인증·이미지·텍스트·PDF 두 페이지 미리보기와 원본 다운로드를 확인했습니다. GitHub 공개 점검은 대상 5곳의 HTTP 200 응답을 확인했고, 뉴스 수집 경고는 별도 제목으로 표시됩니다. [공개 상태 알림](docs/public-uptime-monitor.md)
 - Mac에서 실제 Drive 백업의 Portal·책·유튜브·뉴스·차량·거래 원장·HomeOps 실행기 데이터를 격리 복원했습니다. HomeOps 첫 사본은 운영 요청 기록 0건이었습니다.
 - Mac에서 암호화 설정 사본을 복구하고 Caddy·Tunnel 규칙과 Windows 예약 작업 정의를 확인했습니다. 네트워크가 차단된 K3s에 운영 Secret 19개를 복원해 대조했습니다. 새 Windows·WSL 장비에서 전체 서비스를 기동하는 복구 훈련은 별도입니다.
