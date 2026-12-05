@@ -21,7 +21,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖼️ 주요 기능과 화면
 
-2026-12-04 운영 중인 서비스에 Chrome으로 접속해 직접 촬영했습니다. 거래 값, 개인 목록과 파일명 등은 공개 이미지에서 가렸습니다. PDF 미리보기는 실제 운영 파일함에서 촬영용 문서를 열어 찍었습니다. [이미지 안내](docs/images/README.md)
+2026-12-04부터 운영 중인 서비스에 Chrome으로 접속해 직접 촬영했습니다. 거래 값, 개인 목록과 파일명 등은 공개 이미지에서 가렸습니다. PDF 미리보기는 실제 운영 파일함에서 촬영용 문서를 열어 찍었습니다. [이미지 안내](docs/images/README.md)
 
 <details>
 <summary>Portal · 서비스 허브</summary>
@@ -120,7 +120,7 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 
 ![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
 
-![운영 관리자 화면의 서버 자원, 서비스 응답과 Portal 백업 요약. 내부 식별 정보 가림](docs/images/current/admin-dashboard.png)
+![운영 관리자 화면의 서버 자원과 서비스 상태. 내부 식별 정보 가림](docs/images/current/admin-dashboard.png)
 
 [운영 화면의 서비스별 백업·격리 복원 시각](docs/images/current/admin-backups.png)
 
@@ -132,17 +132,6 @@ System Agent는 서버 상태를 읽고, HomeOps는 승인된 운영 작업을 �
 <br>
 
 차량 운행·주행거리·소모품 상태는 Telegram에서 확인합니다. [기존 차량관리 알림 예시](docs/images/car-care-telegram-status.png)
-
-</details>
-
-<details>
-<summary>포트폴리오 · 공개 진입 화면</summary>
-
-<br>
-
-공개 주소에서는 현재 준비 안내가 표시됩니다. 프로젝트 운영 사례는 [포트폴리오 문서](docs/portfolio-devops.md)에 정리했습니다.
-
-![포트폴리오 공개 페이지의 준비 안내](docs/images/current/portfolio.png)
 
 </details>
 
