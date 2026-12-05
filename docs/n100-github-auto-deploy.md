@@ -1,12 +1,14 @@
 # N100 GitHub 자동배포 안내
 
-## VM 전환 이후
+## 현재 운영과 자동배포 상태
 
-이 문서는 VM 전환 전 WSL·Compose·K3s 배포 절차를 기록함. 현재 VM 운영과 검증은 [N100 VM 운영 기준](n100-vm-operations.md)을 따름.
+현재 N100은 Windows·WSL에서 Docker Compose와 K3s를 운영함. Hyper-V VM A/B는 [이전 운영 검증 기록](n100-vm-operations.md)이며, 현행 구성과 재구축은 [N100 재구축 런북](20261203_N100_재구축_런북.md)을 따름.
+
+2026-12-05 GitHub에서 `Deploy N100` workflow가 수동 비활성 상태(`disabled_manually`)임을 확인함. 현재 PR 병합과 `main` CI 성공으로 N100 배포가 시작되지 않음. 운영 변경은 대상·절차를 별도로 승인받아 적용하며 아래 자동배포 흐름은 workflow를 활성화했을 때의 동작임. [Deploy N100 실행 기록](https://github.com/Len-Yoon/personal-server/actions/workflows/deploy-n100.yml)
 
 > 서비스·도메인·환경변수의 최신 기준은 [운영 참조](operations-reference.md)를 우선함. 이 문서는 N100 self-hosted runner 배포 절차와 장애 대응만 다룸.
 
-## 현재 방식
+## 자동배포가 활성화된 경우
 
 N100 자체에 GitHub Actions self-hosted runner를 설치합니다. 기능 브랜치 PR을 병합해 `main`이 변경되면 CI가 실행됩니다. `main` push로 시작한 자동 배포 workflow는 해당 push의 정확한 `github.sha` CI가 성공할 때까지 GitHub API로 대기합니다. 성공한 경우에만 push의 정확한 `before`→`github.sha` 전체 변경을 분류하고, 안전 범위에 해당하는 변경만 N100에서 `scripts/deploy-n100-safe.sh`로 배포합니다.
 
@@ -60,7 +62,7 @@ Runner Windows 서비스도 WSL2를 설치한 Windows 사용자 계정으로 실
 사용자로 설정합니다. 계정에 Windows 로그인 비밀번호가 없으면 서비스가 로그온 오류
 1069로 시작하지 않을 수 있습니다.
 
-`.env`와 `data`는 운영 데이터이므로 GitHub에 올리지 않고 N100에만 보관합니다.
+운영 `.env`와 `data`는 GitHub에 올리지 않습니다. `.env`의 외부 보관은 승인된 암호화 설정 사본으로 관리하고, 서비스 데이터는 각 백업·복원 절차를 따릅니다.
 
 ## 자동배포 흐름
 

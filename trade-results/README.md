@@ -20,7 +20,7 @@ MT4 상세 계좌 보고서에서 청산된 매수·매도를 가져와 한국�
 
 ## 읽기 전용 자동 수집
 
-MT4에 설치한 `tools/mt4/ClosedTradesExport.mq4` 익스퍼트를 별도 차트에 연결하면 주기적으로 청산 거래 CSV를 내보냅니다. 동봉한 업로더를 Windows에서 주기 실행합니다. 서비스와 업로더는 같은 임의의 `MT4_IMPORT_TOKEN`을 사용하며, 수집 계좌와 거래 당시 브로커 오프셋을 서비스의 `TRADE_RESULTS_ACCOUNT`, `MT4_SERVER_OFFSET`에 각각 설정합니다. 이 경로는 한국시간 2026-12-01 이후에 청산한 거래만 집계합니다. 고정 오프셋을 적용할 수 있는 기간만 사용합니다.
+MT4에 설치한 `tools/mt4/ClosedTradesExport.mq4` 익스퍼트는 별도 차트에서 청산 거래 CSV를 내보냅니다. N100 운영에서는 K3s의 `trade-results-uploader` CronJob이 Windows의 내보내기 파일을 읽기 전용으로 연결해 2분마다 내부 거래 서비스로 보냅니다. 서비스와 업로더는 같은 `MT4_IMPORT_TOKEN`과 `TRADE_RESULTS_ACCOUNT`를 사용합니다. 브로커 시간대 변환과 `MT4_SERVER_OFFSET` 설정은 [업로더 설명](tools/mt4/README.md)을 따릅니다. 한국시간 2026-12-01 이후에 청산한 거래만 집계합니다.
 
 ### N100 조회 비밀번호 변경
 
