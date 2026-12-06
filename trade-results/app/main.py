@@ -198,7 +198,7 @@ async def save_trade_review(request: Request, ticket: Ticket, filters: JournalFi
         raise HTTPException(400, "복기 메모와 태그 입력 형식을 확인해주세요.") from None
     note, tags = form["note"][0], form.get("tag", [])
     revision = form.get("revision", [""])[0]
-    if len(form.get("revision", [])) > 1 or (revision and not re.fullmatch(r"[0-9a-f]{64}", revision)):
+    if len(form.get("revision", [])) > 1 or (revision and not re.fullmatch(r"(?:[0-9a-f]{32}|[0-9a-f]{64})", revision)):
         raise HTTPException(400, "복기 편집 상태를 확인해주세요.")
     try:
         await run_in_threadpool(ledger.save_review, ticket, note, tags, revision=revision)

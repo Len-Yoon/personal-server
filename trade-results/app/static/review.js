@@ -32,15 +32,17 @@
                 const draft = raw ? JSON.parse(raw) : null;
                 const allowed = Array.from(form.querySelectorAll('input[name="tag"]'), node => node.value);
                 if (draft && typeof draft.note === "string" && draft.note.length <= 500
-                    && /^[0-9a-f]{64}$/.test(draft.revision) && Array.isArray(draft.tags)
-                    && draft.tags.length <= 2 && new Set(draft.tags).size === draft.tags.length
+                    && /^(?:[0-9a-f]{32}|[0-9a-f]{64})$/.test(draft.revision) && Array.isArray(draft.tags)
+                    && draft.tags.length <= allowed.length && new Set(draft.tags).size === draft.tags.length
                     && draft.tags.every(tag => allowed.includes(tag))) {
                     form.elements.note.value = draft.note;
                     form.elements.revision.value = draft.revision;
                     form.querySelectorAll('input[name="tag"]').forEach(node => {
                         node.checked = draft.tags.includes(node.value);
                     });
-                    feedback.textContent = "이 탭에서 작성하던 초안을 복원했습니다. 내용을 확인하고 저장해주세요.";
+                    feedback.textContent = draft.tags.length > 2
+                        ? "작성하던 초안을 복원했습니다. 복기 태그를 최대 2개로 줄인 뒤 저장해주세요."
+                        : "이 탭에서 작성하던 초안을 복원했습니다. 내용을 확인하고 저장해주세요.";
                 }
             } catch {
                 feedback.textContent = "보관된 초안을 읽을 수 없습니다. 현재 내용을 확인해주세요.";

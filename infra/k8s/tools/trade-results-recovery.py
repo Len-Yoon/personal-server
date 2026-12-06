@@ -57,7 +57,7 @@ def expected_report(rows):
     months = {}
     currencies = set()
     for ticket, row in rows.items():
-        if (not isinstance(row, dict) or set(row) - {"review"} != set(ledger.FIELDS)
+        if (not isinstance(row, dict) or set(row) - {"review", "review_revision"} != set(ledger.FIELDS)
                 or any(not isinstance(row[name], str) for name in ledger.FIELDS)
                 or ticket != row["ticket"]
                 or not re.fullmatch(r"[1-9][0-9]{0,9}", ticket)
@@ -70,6 +70,7 @@ def expected_report(rows):
             if not isinstance(review, dict) or set(review) != {"note", "tags"}:
                 raise ValueError("invalid trade review")
             ledger.validate_review(review["note"], review["tags"])
+        ledger.review_revision(row)
         currencies.add(row["currency"])
         close = datetime.fromisoformat(row["closed_at"])
         opened = datetime.fromisoformat(row["opened_at"])
@@ -146,10 +147,9 @@ def verify_write(rows):
     if (result != {"imported": 1, "total": min(len(rows) + 1, ledger.MAX_TRADES)}
             or not any(trade["ticket"] == ticket for trade in report["details"])):
         raise ValueError("restored ledger write did not round trip")
-    if any("review" in row for row in original.values()):
-        restored = ledger._read(path)
-        if any(restored.get(ticket) != row for ticket, row in original.items()):
-            raise ValueError("restored trade reviews did not round trip")
+    restored = ledger._read(path)
+    if any(restored.get(ticket) != row for ticket, row in original.items()):
+        raise ValueError("restored trade records did not round trip")
 
 
 def capture(directory, output):

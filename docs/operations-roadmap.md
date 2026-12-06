@@ -34,7 +34,7 @@ Hyper-V A/B의 기동·단일 쓰기·장애 전환 검증은 [이전 VM 운영 
 | 공개 상태 감시 | GitHub Actions가 외부에서 공개 health 5곳을 약 5분 간격으로 확인하고 장애·복구 전환을 알림 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
 | K3s 상태·알림 | Prometheus·Alertmanager·SRE Telegram relay 경계를 점검함 | [K3s 운영](../infra/k8s/README.md), `sre-telegram-verify.sh` | 완료 |
 | 백업 보관 정책 | 검증된 백업의 일·주·월 복구 지점과 최신 7개 안전 하한 보호 | [정책·실측·첫 정기 실행](reviews/20261009_백업보관정책_보완.md) | 운영 적용·최초 정리 58.1% 절감·첫 정기 실행 PASS |
-| 일일 SLO 증적 | 수집 CronJob이 매일 실행됨. 2026-11-07~12-06 중 기록 23일, 기록 없음 7일(11-20~11-26), 부분 수집 1일을 확인함 | [일일 SLO 증적 확인](../infra/k8s/README.md) | 자동 수집 활성 · 누락 원인 확인 필요 |
+| 일일 SLO 증적 | 수집 CronJob이 매일 실행됨. 2026-11-07~12-06 중 기록 23일, 기록 없음 7일(11-20~11-26), 부분 수집 1일을 확인함. 별도 원시 보존에는 누락 구간 중 11-26 자료만 남아 있음 | [일일 SLO 증적 확인](../infra/k8s/README.md) | 자동 수집 활성 · 누락 원인 확인 필요 |
 | Pod 자동복구 실습 | production과 분리된 임시 namespace에서 liveness 실패와 Ready 복구를 확인함 | `sre-pod-recovery-lab.sh` | 완료 |
 | 변경 검증 | 문서·설정 변경 전에 범위와 관련 검사를 확인함 | [Codex 작업 완료 루프](codex-work-loop.md) | 완료 |
 | P3 공급망 보안 | GitHub Actions 외부 action을 full SHA로 고정하고, Caddy를 제외한 관리 대상 Python Docker base image 8개를 digest로 고정함. Trivy filesystem/config scan은 HIGH·CRITICAL 결과를 exit-code 1로 차단하며 CI 계약 테스트로 검증함 | `.github/workflows/trivy-security.yml`, `tests/test_supply_chain_security_workflow.py` | 완료 |

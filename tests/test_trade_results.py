@@ -111,6 +111,41 @@ class Mt4ReportParserTests(unittest.TestCase):
 
 
 class Mt4StandaloneAppTests(unittest.TestCase):
+    def test_review_revision_rejects_aba_after_restore_to_same_content_or_empty(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from app import ledger
+
+        content = ("ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+                   "12,NAS100,BUY,2026-12-01 08:00:00,2026-12-01 09:00:00,1,0,0,USD\n").encode()
+        for note in ("", "기존 복기"):
+            with self.subTest(note=note), TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            }):
+                ledger.import_trades(content, "+00:00")
+                if note:
+                    ledger.save_review("12", note, [])
+                old_revision = ledger.review_revision(ledger.get_trade("12"))
+                ledger.save_review("12", "중간에 저장한 복기", [])
+                intermediate = ledger.review_revision(ledger.get_trade("12"))
+                ledger.save_review("12", note, [], revision=intermediate)
+                newest = ledger.review_revision(ledger.get_trade("12"))
+                self.assertRegex(newest, r"^[0-9a-f]{32}$")
+                self.assertNotEqual(newest, old_revision)
+                self.assertNotEqual(newest, intermediate)
+                baseline = ledger._path().read_bytes()
+                with self.assertRaises(ledger.ReviewConflict):
+                    ledger.save_review("12", "오래된 화면의 덮어쓰기", [], revision=old_revision)
+                self.assertEqual(ledger._path().read_bytes(), baseline)
+                with patch.object(ledger, "_write", side_effect=AssertionError("same content must not write")):
+                    ledger.save_review("12", note, [], revision=intermediate)
+                ledger.import_trades(content, "+00:00")
+                self.assertEqual(ledger.review_revision(ledger.get_trade("12")), newest)
+                if not note:
+                    self.assertNotIn("review", ledger.get_trade("12"))
+
     def test_review_compare_and_swap_preserves_stale_input_and_lost_response_retry(self):
         import os
         import re

@@ -23,6 +23,10 @@ def is_owned_request(url, base):
 
 
 def assert_layout(page, selectors=()):
+    # A viewport update can precede the responsive layout and ResizeObserver
+    # paint. Require the actual document to settle within the requested width.
+    page.wait_for_function('''() => Math.max(document.documentElement.scrollWidth,
+        document.body.scrollWidth) <= innerWidth + 1''', timeout=5000)
     size = page.evaluate('''() => ({viewport: innerWidth,
         document: document.documentElement.scrollWidth, body: document.body.scrollWidth})''')
     assert max(size['document'], size['body']) <= size['viewport'] + 1, size
@@ -97,6 +101,9 @@ def smoke(page, base, context, expect):
 
     # Expire only the disposable session while the editor retains unsaved input.
     page.get_by_label('복기 메모').fill('로그인 만료 뒤에도 보존할 복기')
+    tags = page.locator('#trade-review-form input[name="tag"]')
+    for index in range(3):
+        tags.nth(index).check()
     logout = page.request.post(base + '/auth/logout', headers={'Origin': base}, max_redirects=0)
     assert logout.status == 303
     page.get_by_role('button', name='저장', exact=True).click()
@@ -104,6 +111,13 @@ def smoke(page, base, context, expect):
     page.get_by_label('비밀번호').fill('trade-smoke-only')
     page.get_by_role('button', name='로그인', exact=True).click()
     expect(page.get_by_label('복기 메모')).to_have_value('로그인 만료 뒤에도 보존할 복기')
+    expect(page.locator('#trade-review-form input[name="tag"]:checked')).to_have_count(3)
+    with page.expect_response(lambda r: r.request.method == 'POST' and r.url.split('?')[0] == base + '/trades/21/review') as invalid:
+        page.get_by_role('button', name='저장', exact=True).click()
+    assert invalid.value.status == 400
+    expect(page.get_by_label('복기 메모')).to_have_value('로그인 만료 뒤에도 보존할 복기')
+    expect(page.locator('#trade-review-form input[name="tag"]:checked')).to_have_count(3)
+    page.locator('#trade-review-form input[name="tag"]').nth(2).uncheck()
     page.get_by_role('button', name='저장', exact=True).click()
     expect(page.locator('p.gain[role="status"]')).to_contain_text('복기를 저장했습니다')
 

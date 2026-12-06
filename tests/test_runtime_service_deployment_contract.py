@@ -56,6 +56,8 @@ class RuntimeServiceDeploymentContractTests(unittest.TestCase):
                          assets["PersistentVolumeClaim"]["metadata"]["name"])
         uploader, = upload_pod["containers"]
         self.assertEqual(uploader["command"], ["python3", "-B", "/collector/launch.py"])
+        broker_timezone = next(item for item in uploader["env"] if item["name"] == "MT4_BROKER_TIMEZONE")
+        self.assertIs(broker_timezone["valueFrom"]["secretKeyRef"]["optional"], True)
         self.assertTrue(all(mount["readOnly"] for mount in uploader["volumeMounts"]))
         self.assertEqual(upload_pod["volumes"][0]["configMap"]["name"], "trade-results-uploader-source")
         self.assertEqual(upload_pod["volumes"][1]["hostPath"], {

@@ -78,6 +78,13 @@ class CaddyPortalUpstreamContractTest(unittest.TestCase):
         self.assertIn("TRADE_RESULTS_UPSTREAM: ${TRADE_RESULTS_UPSTREAM:-127.0.0.1:1}", caddy)
         self.assertIn("./caddy/Caddyfile:/etc/caddy/Caddyfile:ro", caddy)
 
+    def test_trade_readiness_does_not_use_the_public_proxy(self):
+        caddyfile = (ROOT / "caddy/Caddyfile").read_text(encoding="utf-8")
+        trade = _site_block(caddyfile, "http://trades.len.pe.kr:8088")
+        self.assertIn("@trade_readiness path /ready /ready/", trade)
+        self.assertIn("respond @trade_readiness 404", trade)
+        self.assertEqual(caddyfile.count("respond @trade_readiness"), 1)
+
     def test_n100_caddy_does_not_wait_for_k3s_book_memo_rollback_container(self):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
         caddy = compose[compose.index("  caddy:"):]

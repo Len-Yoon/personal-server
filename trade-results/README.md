@@ -57,7 +57,7 @@ python3 infra/k8s/tools/trade-results-password-sync.py --go
 
 ### 수집 지연 경보
 
-`/health`는 앱 응답을 확인하고, `/ready`는 원장과 기록 표시 기준 및 수집 상태를 읽어서 준비 상태를 확인합니다. 두 경로는 상태만 반환합니다.
+`/health`는 공개 앱 응답을 확인합니다. K3s가 Pod에 직접 호출하는 `/ready`는 원장과 기록 표시 기준 및 수집 상태를 읽어서 상태만 반환합니다. 공용 Caddy는 거래 호스트의 `/ready`를 차단합니다.
 
 수집 감시기는 거래 저장소를 읽기 전용으로 마운트하고 최근 서버 반영 시각과 MT4 파일 수정 시각만 Prometheus에 제공합니다. 운영에 적용할 때는 [감시 구성](../infra/k8s/monitoring/trade-results-collection.yaml)의 이미지와 PVC 이름을 검증하고, Prometheus 수집, 다른 Pod의 접근 차단 및 Telegram 전송을 확인합니다.
 

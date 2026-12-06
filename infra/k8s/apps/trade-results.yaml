@@ -165,6 +165,12 @@ spec:
                     secretKeyRef:
                       name: trade-results-runtime
                       key: MT4_SERVER_OFFSET
+                - name: MT4_BROKER_TIMEZONE
+                  valueFrom:
+                    secretKeyRef:
+                      name: trade-results-runtime
+                      key: MT4_BROKER_TIMEZONE
+                      optional: true
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

@@ -250,6 +250,11 @@ def get_trade(ticket):
 
 
 def review_revision(trade):
+    if "review_revision" in trade:
+        revision = trade["review_revision"]
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{32}", revision):
+            raise ValueError("invalid trade review revision")
+        return revision
     review = trade.get("review", {"note": "", "tags": []})
     return hashlib.sha256(json.dumps(review, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":")).encode()).hexdigest()
@@ -276,19 +281,21 @@ def save_review(ticket, note, tags, *, revision=None):
         # A retry after a lost response is safe when the desired content is already stored.
         if revision is not None and revision != review_revision(trade) and review != current:
             raise ReviewConflict("다른 화면에서 복기가 변경됐습니다. 현재 내용과 비교한 뒤 다시 저장해주세요.")
+        if review == current:
+            return
+        marker_bytes = len(',"review_revision":"') + 32 + 1
+        review_bytes = (_review_size(review) if note or tags else 0) + marker_bytes + sum(
+            (_review_size(row["review"]) if "review" in row else 0)
+            + (marker_bytes if "review_revision" in row else 0)
+            for other, row in trades.items() if other != ticket
+        )
+        if review_bytes > MAX_REVIEW_BYTES:
+            raise ValueError("복기 메모 저장 한도에 도달했습니다.")
         if note or tags:
-            if trade.get("review") == review:
-                return
-            review_bytes = _review_size(review) + sum(
-                _review_size(row["review"])
-                for other, row in trades.items() if other != ticket and "review" in row
-            )
-            if review_bytes > MAX_REVIEW_BYTES:
-                raise ValueError("복기 메모 저장 한도에 도달했습니다.")
             trade["review"] = review
         else:
-            if trade.pop("review", None) is None:
-                return
+            trade.pop("review", None)
+        trade["review_revision"] = uuid4().hex
         _write(path, trades)
 
 
@@ -322,7 +329,7 @@ def ready():
             if not isinstance(trades, dict) or len(trades) > MAX_TRADES:
                 return False
             for ticket, trade in trades.items():
-                if (not isinstance(trade, dict) or set(trade) - {"review"} != set(FIELDS)
+                if (not isinstance(trade, dict) or set(trade) - {"review", "review_revision"} != set(FIELDS)
                         or ticket != trade["ticket"] or not re.fullmatch(r"[1-9][0-9]{0,9}", ticket)
                         or any(not isinstance(trade[name], str) for name in FIELDS)
                         or not re.fullmatch(r"[A-Za-z0-9_.+/#-]{1,40}", trade["symbol"])
@@ -338,6 +345,7 @@ def ready():
                     if not isinstance(review, dict) or set(review) != {"note", "tags"}:
                         return False
                     validate_review(review["note"], review["tags"])
+                review_revision(trade)
             collection = path.with_suffix(".collection.json")
             if collection.exists() and _collection_status(path, datetime.now(timezone.utc)) is None:
                 return False
@@ -368,6 +376,8 @@ def import_trades(data, offset, *, from_day=None, source_updated_at=None):
             previous = trades.get(ticket, {})
             if "review" in previous:
                 trade["review"] = previous["review"]
+            if "review_revision" in previous:
+                trade["review_revision"] = review_revision(previous)
         new_count = len(rows.keys() - trades.keys())
         trades.update(rows)
         if len(trades) > MAX_TRADES:
