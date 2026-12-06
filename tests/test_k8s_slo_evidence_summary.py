@@ -50,6 +50,28 @@ class SloEvidenceSummaryTests(unittest.TestCase):
         self.assertEqual(result['slo_budget']['status'], 'not_calculable')
         self.assertEqual(result['completeness'], 'incomplete')
 
+    def test_period_status_separates_no_record_from_failed_and_unobservable(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'evidence.json'
+            path.write_text(json.dumps([
+                record('2026-12-05', portal_ready='failed'),
+                record('2026-12-06', overall='unobservable', crawler_freshness='unobservable',
+                       missing=['crawler_freshness'], criteria_version='freshness-1800-v1'),
+            ]), encoding='utf-8')
+            before = path.read_bytes()
+            result = subprocess.run([
+                sys.executable, str(SCRIPT), '--input', str(path),
+                '--end-date', '2026-12-06', '--period-status',
+            ], capture_output=True, text=True, check=True)
+            self.assertEqual(path.read_bytes(), before)
+        self.assertIn('기록 있음 2일 / 30일', result.stdout)
+        self.assertIn('기록 없음 28일', result.stdout)
+        self.assertIn('기록 중 부분 수집 1일', result.stdout)
+        self.assertIn('- 기록 없음 2026-11-07', result.stdout)
+        self.assertIn('Portal 준비 상태 (직전 24시간) · 정상 1일 · 이상 관측 1일 · 관측 불가 0일', result.stdout)
+        self.assertIn('뉴스 수집 최신성 (직전 24시간) · 정상 1일 · 이상 관측 0일 · 관측 불가 1일', result.stdout)
+        self.assertIn('이 기간에는 뉴스 최신성 기준 변경이 포함됩니다.', result.stdout)
+
     def test_complete_evidence_is_not_a_time_based_slo_claim(self):
         result = self.module().summarize_records([record('2026-10-04')], date(2026, 10, 4), 1)
         self.assertEqual(result['completeness'], 'complete')

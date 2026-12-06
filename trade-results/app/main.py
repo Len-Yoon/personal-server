@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Path as RoutePath, Query, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
@@ -75,21 +75,29 @@ def _report_location(path: str, filters: dict) -> str:
     return f"{path}?{query}" if query else path
 
 
-def _login_page(request: Request, filters: dict, error: str = "", status: int = 200):
+def _login_page(request: Request, filters: dict, error: str = "", status: int = 200, review_ticket=None):
+    login_filters = {**filters, **({"review_ticket": review_ticket} if review_ticket else {})}
     return templates.TemplateResponse(request=request, name="login.html", context={
-        "action": _report_location("/auth/login", filters), "error": error,
+        "action": _report_location("/auth/login", login_filters), "error": error,
     }, status_code=status)
 
 
+def _after_login(filters, review_ticket):
+    path = f"/trades/{review_ticket}/review" if review_ticket else "/"
+    return _report_location(path, filters)
+
+
 @app.get("/auth/login")
-def login_page(request: Request, filters: JournalFilters):
+def login_page(request: Request, filters: JournalFilters,
+               review_ticket: Annotated[str | None, Query(pattern=r"^[1-9][0-9]{0,9}$")] = None):
     if _has_session(request):
-        return RedirectResponse(_report_location("/", filters), status_code=303)
-    return _login_page(request, filters)
+        return RedirectResponse(_after_login(filters, review_ticket), status_code=303)
+    return _login_page(request, filters, review_ticket=review_ticket)
 
 
 @app.post("/auth/login")
-async def login(request: Request, filters: JournalFilters):
+async def login(request: Request, filters: JournalFilters,
+                review_ticket: Annotated[str | None, Query(pattern=r"^[1-9][0-9]{0,9}$")] = None):
     _require_same_origin(request)
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
         raise HTTPException(415)
@@ -101,9 +109,9 @@ async def login(request: Request, filters: JournalFilters):
     token, status = auth.login(_login_client(request), form.get("password", [""])[0], _configured_password())
     if not token:
         error = ("잠시 후 다시 시도해주세요." if status == 429 else "비밀번호가 올바르지 않습니다.")
-        return _login_page(request, filters, error, status)
+        return _login_page(request, filters, error, status, review_ticket)
     auth.logout(request.cookies.get(auth.COOKIE, ""))
-    response = RedirectResponse(_report_location("/", filters), status_code=303)
+    response = RedirectResponse(_after_login(filters, review_ticket), status_code=303)
     response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_AGE, httponly=True,
                         secure=True, samesite="lax")
     return response
@@ -134,6 +142,13 @@ def health():
     return {"service": "trade-results", "status": "ok"}
 
 
+@app.get("/ready")
+def ready():
+    is_ready = ledger.ready()
+    return JSONResponse({"service": "trade-results", "status": "ready" if is_ready else "not_ready"},
+                        status_code=200 if is_ready else 503)
+
+
 @app.get("/")
 def home(request: Request, filters: JournalFilters):
     if not _has_session(request):
@@ -145,7 +160,7 @@ def home(request: Request, filters: JournalFilters):
     })
 
 
-def _review_page(request, trade, filters, review, *, saved=False, error=""):
+def _review_page(request, trade, filters, review, *, saved=False, error="", revision=None, conflict=False):
     closed = datetime.fromisoformat(trade["closed_at"]).astimezone(ledger.KST)
     path = f'/trades/{trade["ticket"]}/review'
     return templates.TemplateResponse(request=request, name="review.html", context={
@@ -153,7 +168,11 @@ def _review_page(request, trade, filters, review, *, saved=False, error=""):
         "action": _report_location(path, filters),
         "back": _report_location("/", filters or {"day": closed.date()}) + "#trade-detail",
         "review_tags": ledger.REVIEW_TAGS, "max_note": ledger.MAX_REVIEW_NOTE, "max_tags": ledger.MAX_REVIEW_TAGS,
-    }, status_code=400 if error else 200)
+        "revision": revision if revision is not None else ledger.review_revision(trade),
+        "current_revision": ledger.review_revision(trade), "conflict": conflict,
+        "current_review": trade.get("review", {}),
+        "login": _report_location("/auth/login", {**filters, "review_ticket": trade["ticket"]}),
+    }, status_code=409 if conflict else 400 if error else 200)
 
 
 @app.get("/trades/{ticket}/review", dependencies=[Depends(require_access)])
@@ -172,21 +191,25 @@ async def save_trade_review(request: Request, ticket: Ticket, filters: JournalFi
     content = await _read_upload(request, max_bytes=8192)
     try:
         form = parse_qs(content.decode("ascii"), keep_blank_values=True, strict_parsing=True,
-                        max_num_fields=1 + len(ledger.REVIEW_TAGS), errors="strict")
-        if set(form) - {"note", "tag"} or len(form.get("note", [])) != 1:
+                        max_num_fields=2 + len(ledger.REVIEW_TAGS), errors="strict")
+        if set(form) - {"note", "tag", "revision"} or len(form.get("note", [])) != 1:
             raise ValueError
     except (UnicodeError, ValueError):
         raise HTTPException(400, "복기 메모와 태그 입력 형식을 확인해주세요.") from None
     note, tags = form["note"][0], form.get("tag", [])
+    revision = form.get("revision", [""])[0]
+    if len(form.get("revision", [])) > 1 or (revision and not re.fullmatch(r"[0-9a-f]{64}", revision)):
+        raise HTTPException(400, "복기 편집 상태를 확인해주세요.")
     try:
-        await run_in_threadpool(ledger.save_review, ticket, note, tags)
+        await run_in_threadpool(ledger.save_review, ticket, note, tags, revision=revision)
     except KeyError:
         raise HTTPException(404, "청산 거래를 찾을 수 없습니다.") from None
     except ValueError as error:
         trade = await run_in_threadpool(ledger.get_trade, ticket)
         if trade is None:
             raise HTTPException(404, "청산 거래를 찾을 수 없습니다.") from None
-        return _review_page(request, trade, filters, {"note": note, "tags": tags}, error=str(error))
+        return _review_page(request, trade, filters, {"note": note, "tags": tags}, error=str(error),
+                            revision=revision, conflict=isinstance(error, ledger.ReviewConflict))
     return RedirectResponse(_report_location(f"/trades/{ticket}/review", {**filters, "saved": "true"}), status_code=303)
 
 

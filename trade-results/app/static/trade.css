@@ -193,6 +193,7 @@ input[type=file] { width: 100%; }
 .login-form input { width: 100%; }
 .login-form button { margin-top: .5rem; }
 .form-error { padding: .6rem .75rem; border: 1px solid #78505a; border-radius: .45rem; background: #432630; color: var(--loss); }
+.review-note-content { white-space: pre-wrap; overflow-wrap: anywhere; }
 .trade-tags { display: block; font-size: .85rem; }
 .review-form { display: grid; gap: .65rem; }
 .review-form textarea { resize: vertical; }

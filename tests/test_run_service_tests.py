@@ -57,7 +57,8 @@ class ServiceTestRunnerTests(unittest.TestCase):
     def test_auxiliary_checks_follow_service_scope_and_keep_uncertainty_full(self):
         matrix = runner.load_matrix()
         examples = [
-            (["portal-web/app/main.py"], True, ["portal"]),
+            (["portal-web/app/main.py"], True, ["portal", "trade-results"]),
+            (["trade-results/app/main.py"], True, ["portal", "trade-results"]),
             (["book-memo/app/main.py"], False, ["book-memo"]),
             (["youtube-memo/app/main.py"], False, ["youtube-memo"]),
             (["crawler-worker/app/main.py"], False, []),
@@ -81,7 +82,7 @@ class ServiceTestRunnerTests(unittest.TestCase):
                 self.assertEqual(mode, "full")
                 self.assertEqual(runner.select_auxiliary_checks(mode, selected, matrix), {
                     "quality_required": True,
-                    "browser_services": ["portal", "book-memo", "youtube-memo"],
+                    "browser_services": ["portal", "book-memo", "youtube-memo", "trade-results"],
                 })
 
     def test_auxiliary_checks_reject_missing_unknown_or_contradictory_selection(self):

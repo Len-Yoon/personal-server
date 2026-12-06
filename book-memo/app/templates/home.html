@@ -243,7 +243,8 @@
                 <p>로그인 후 작성할 수 있습니다. <a href="/auth/login?next_path={{ (request.url.path ~ ('?' ~ request.url.query if request.url.query else ''))|urlencode }}">쓰기 로그인</a></p>
                 <fieldset disabled style="display: contents;">
                 {% endif %}
-                                <select class="chapter-comment-target" name="chapter_id" required>
+                                <label for="chapter-comment-target-{{ book.id }}">코멘트 남길 목차</label>
+                                <select id="chapter-comment-target-{{ book.id }}" class="chapter-comment-target" name="chapter_id" required>
                                     <option value="">코멘트 남길 목차 선택</option>
                                     {% for chapter in chapters %}
                                         <option
@@ -256,7 +257,8 @@
                                     {% endfor %}
                                 </select>
                                 <input type="hidden" name="redirect_to" value="/books/{{ book.id }}">
-                                <textarea name="comment" rows="3" placeholder="선택한 목차에 남길 코멘트"></textarea>
+                                <label for="chapter-comment-{{ book.id }}">목차 코멘트</label>
+                                <textarea id="chapter-comment-{{ book.id }}" name="comment" rows="3" placeholder="선택한 목차에 남길 코멘트"></textarea>
                                 <button type="submit">코멘트 저장</button>
 
                 {% if not write_authenticated %}</fieldset>{% endif %}

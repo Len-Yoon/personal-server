@@ -6,6 +6,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
+
 from tests.test_homeops_auth_supply import resources
 
 
@@ -13,6 +16,52 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RuntimeServiceDeploymentContractTests(unittest.TestCase):
+    def test_trade_recovery_manifest_stays_inert_and_preserves_runtime_boundaries(self):
+        path = ROOT / "infra/k8s/apps/trade-results.yaml"
+        assets = {item["kind"]: item for item in yaml.safe_load_all(path.read_text(encoding="utf-8"))}
+        self.assertEqual(set(assets), {"PersistentVolumeClaim", "Deployment", "Service", "CronJob"})
+        self.assertEqual({item["metadata"]["namespace"] for item in assets.values()}, {"personal-server"})
+        deployment, cron = (assets[kind]["spec"] for kind in ("Deployment", "CronJob"))
+        self.assertEqual(deployment["replicas"], 0)
+        self.assertEqual(deployment["strategy"]["type"], "Recreate")
+        self.assertIs(cron["suspend"], True)
+        self.assertEqual((cron["schedule"], cron["concurrencyPolicy"]), ("*/2 * * * *", "Forbid"))
+        selector = deployment["selector"]["matchLabels"]
+        self.assertEqual(deployment["template"]["metadata"]["labels"], selector)
+        service = assets["Service"]["spec"]
+        self.assertEqual(service["selector"], selector)
+        self.assertEqual(service["type"], "ClusterIP")
+        self.assertEqual(service["ports"], [{"name": "http", "port": 8004, "targetPort": "http"}])
+
+        app_pod = deployment["template"]["spec"]
+        upload_pod = cron["jobTemplate"]["spec"]["template"]["spec"]
+        for pod in (app_pod, upload_pod):
+            with self.subTest(container=pod["containers"][0]["name"]):
+                self.assertIs(pod["automountServiceAccountToken"], False)
+                self.assertIs(pod["securityContext"]["runAsNonRoot"], True)
+                container, = pod["containers"]
+                self.assertTrue(container["image"].endswith(":unconfigured-do-not-run"))
+                self.assertEqual(container["imagePullPolicy"], "Never")
+                self.assertIs(container["securityContext"]["readOnlyRootFilesystem"], True)
+                self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
+                for setting in container["env"]:
+                    if setting["name"] not in {"TRADE_RESULTS_ORIGIN", "PYTHONDONTWRITEBYTECODE"}:
+                        self.assertEqual(setting["valueFrom"]["secretKeyRef"]["key"], setting["name"])
+                        self.assertNotIn("value", setting)
+
+        app, = app_pod["containers"]
+        self.assertEqual(app["readinessProbe"]["httpGet"]["path"], "/ready")
+        self.assertEqual(app["livenessProbe"]["httpGet"]["path"], "/health")
+        self.assertEqual(app_pod["volumes"][0]["persistentVolumeClaim"]["claimName"],
+                         assets["PersistentVolumeClaim"]["metadata"]["name"])
+        uploader, = upload_pod["containers"]
+        self.assertEqual(uploader["command"], ["python3", "-B", "/collector/launch.py"])
+        self.assertTrue(all(mount["readOnly"] for mount in uploader["volumeMounts"]))
+        self.assertEqual(upload_pod["volumes"][0]["configMap"]["name"], "trade-results-uploader-source")
+        self.assertEqual(upload_pod["volumes"][1]["hostPath"], {
+            "path": "/unconfigured/trade-results/mt4-closed-trades.csv", "type": "File",
+        })
+
     def _run_health_check(self, runtime_state, crawler_present=None, crawler_ready="1", crawler_endpoint_port="8001"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

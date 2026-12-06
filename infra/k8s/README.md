@@ -199,6 +199,15 @@ Portal 증거는 기본 24시간이며 다음 일일 실행과 완료 여유까�
 
 [사전검토](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)의 새 이미지는 앞으로 공개 health의 비-200 상태 코드만 Job 로그에 남기며, 기존 판정과 증적은 바꾸지 않음. 과거 실패 원인은 확인 필요임.
 
+운영 기록의 최근 30일을 읽을 때는 검증된 조회용 컨텍스트에서 증적 ConfigMap을 요약 도구로 전달함. 출력은 기록이 없는 날짜, 부분 수집일, 지표별 이상 관측일을 구분함. 이 명령으로 기존 수집 일정이나 기록은 바뀌지 않음.
+
+```sh
+kubectl --context <조회용-컨텍스트> -n monitoring get configmap slo-daily-evidence -o json |
+  python3 infra/k8s/tools/slo-evidence-summary.py --input /dev/stdin --end-date YYYY-MM-DD --period-status
+```
+
+2026-12-06 기준 최근 30일에 23일 기록이 있었고 11-20~11-26의 7일은 기록이 없었음. 기록이 있는 날 중 1일은 부분 수집이었음. 이 증적은 일일 점검 건수이며 전체 구간 가동률은 별도 시계열로 계산함.
+
 실행 권한은 고정 증적 ConfigMap의 `get`, `patch`로 제한함. CronJob은 동시 실행 금지, 재시도 없음, 최대 180초 실행, non-root, read-only root filesystem, capability 전체 제거 및 크기가 제한된 `/tmp`만 사용함. Secret·PVC·host volume을 mount하지 않으며 Portal·K3s 복구 또는 배포 차단을 수행하지 않음.
 
 다음은 운영자 승인 후 N100에서 수행할 적용 순서임. 저장소 병합만으로 운영 적용 또는 자동 실행이 완료되지 않음.

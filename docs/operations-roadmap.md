@@ -1,17 +1,5 @@
 # 현재 운영 로드맵
 
-## VM 전환 이후
-
-| 우선순위 | VM 운영에서 남은 작업 | 완료 기준 |
-|---|---|---|
-| 1 | N100 재기동 후 자동 복구 | VM 두 대 시작, 양쪽 쓰기 폐쇄, A 단일 쓰기, 앱 7개, Portal을 순서대로 검증 |
-| 2 | VM 백업의 격리 복원 | 최신 운영 백업을 격리 환경에 복원하여 앱과 데이터를 확인 |
-| 3 | VM 장애 전환 측정 | 동일 호스트 안에서 실제 전환 시간과 데이터 손실 범위를 확인 |
-
-[현재 운영 상태](n100-vm-operations.md)
-
-아래 완료 기준과 세부 로드맵은 VM 전환 전 WSL·K3s 단계의 기록임.
-
 ## 문서 정보
 
 | 항목 | 내용 |
@@ -21,9 +9,19 @@
 | 목적 | 완료 항목과 후속 운영 개선을 분리해 관리함 |
 | 비고 | 비밀값·운영 데이터·실행 자격 증명은 기록하지 않음 |
 
+## 현재 운영의 후속 작업
+
+| 항목 | 완료 기준 |
+|---|---|
+| Windows·WSL 재기동 | WSL·K3s·Caddy·Tunnel 기동, 공개 서비스 5곳, MT4 예약 업로더의 원본 갱신과 서버 반영을 순서대로 확인함 |
+| 다른 장비로 복구 | 격리 Windows·WSL에서 [N100 재구축 런북](20261203_N100_재구축_런북.md)을 따라 전체 스택을 기동하고 복원 데이터와 공개 전환 직전 상태를 확인함 |
+| 30일 증적 | 기록 없음·부분 수집·실제 이상 관측을 구분하고, 시간 기반 SLO는 별도 시계열로 산정함 |
+
+Hyper-V A/B의 기동·단일 쓰기·장애 전환 검증은 [이전 VM 운영 기록](n100-vm-operations.md)에 보관함.
+
 ## 핵심 요약
 
-차량 DB는02:30 기존 네 단계 성공 뒤 실행함. 자동 보관 정리·5분 누락 감지·관리자 상태 표시는 적용됐으며 첫 전체 정기 실행과 기간 경과 실제 삭제는 관찰 전임. [현재 운영 기준](operations-reference.md#차량-db-백업과-자동-보관)을 따름.
+02:30 KST에 Portal·책·유튜브·뉴스·차량 DB가 순차 백업됨. 성공 후 거래 원장과 HomeOps 실행기 원장 백업이 이어짐. 2026-12-06에는 새 거래 백업 이미지의 정기 실행과 Google Drive 사본의 Mac 격리 복원을 확인함. [현재 운영 기준](operations-reference.md#차량-db-백업과-자동-보관) · [거래 원장 복구](trade-results-recovery.md)
 
 현재 운영은 공개 경로 감시, K3s 상태·알림, Portal PVC 백업 검증, 격리된 Pod 복구 실습, 월간 SRE 통합 점검 자동화, P3 공급망 보안 검증을 제공함. 정기 실행은 공개 상태의 약 5분 간격 외부 감시, 매일 백업·복원 검증, 일일 SLO 증적 수집, 매월 1일의 단일 CronJob 통합 점검, GitHub의 주간 Trivy 검증으로 구분함. Trivy 주간 일정은 저장소 설정 기준이며 첫 예약 실행 결과는 확인 필요함. 코드 변경 검증은 이 정기 일정과 별도로 변경 시점에 수행함. 이 문서는 완료된 운영 기준과 향후 거버넌스 항목을 분리해 기록함.
 
@@ -33,10 +31,10 @@
 
 | 영역 | 현재 기준 | 확인 문서·도구 | 상태 |
 |---|---|---|---|
-| 공개 상태 감시 | GitHub Actions가 외부에서 네 공개 health를 약 5분 간격으로 확인하고 장애·복구 전환을 알림 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
+| 공개 상태 감시 | GitHub Actions가 외부에서 공개 health 5곳을 약 5분 간격으로 확인하고 장애·복구 전환을 알림 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
 | K3s 상태·알림 | Prometheus·Alertmanager·SRE Telegram relay 경계를 점검함 | [K3s 운영](../infra/k8s/README.md), `sre-telegram-verify.sh` | 완료 |
 | 백업 보관 정책 | 검증된 백업의 일·주·월 복구 지점과 최신 7개 안전 하한 보호 | [정책·실측·첫 정기 실행](reviews/20261009_백업보관정책_보완.md) | 운영 적용·최초 정리 58.1% 절감·첫 정기 실행 PASS |
-| 일일 SLO 증적 | freshness 다중 시계열 집계 보완을 운영 적용하고, 수동 검증 뒤 CronJob 자동 실행을 활성화함 | [뉴스·SLO 운영 적용 검증 결과](reviews/20260922_뉴스_SLO_운영적용_검증결과.md), `slo-daily-evidence.py` | 완료 |
+| 일일 SLO 증적 | 수집 CronJob이 매일 실행됨. 2026-11-07~12-06 중 기록 23일, 기록 없음 7일(11-20~11-26), 부분 수집 1일을 확인함 | [일일 SLO 증적 확인](../infra/k8s/README.md) | 자동 수집 활성 · 누락 원인 확인 필요 |
 | Pod 자동복구 실습 | production과 분리된 임시 namespace에서 liveness 실패와 Ready 복구를 확인함 | `sre-pod-recovery-lab.sh` | 완료 |
 | 변경 검증 | 문서·설정 변경 전에 범위와 관련 검사를 확인함 | [Codex 작업 완료 루프](codex-work-loop.md) | 완료 |
 | P3 공급망 보안 | GitHub Actions 외부 action을 full SHA로 고정하고, Caddy를 제외한 관리 대상 Python Docker base image 8개를 digest로 고정함. Trivy filesystem/config scan은 HIGH·CRITICAL 결과를 exit-code 1로 차단하며 CI 계약 테스트로 검증함 | `.github/workflows/trivy-security.yml`, `tests/test_supply_chain_security_workflow.py` | 완료 |
@@ -46,7 +44,7 @@
 | YouTube Memo K3s 이전 | Docker writer 중지, 데이터 무결성 대조 후 K3s writer 기동과 Caddy·Tunnel 경로 전환을 완료함. Docker와 K3s의 동시 production write를 허용하지 않음 | [운영 참조](operations-reference.md#youtube-memo-k3s-현재-운영-기준) | 완료 |
 | 월간 SRE 통합 점검 운영 검증 | 활성화 전 첫 수동 Job·기존 Telegram relay·외부 health 검증을 통과했으며, 매월 1일에 실행하는 유일한 내부 정기 점검으로 Portal·K3s·백업 증적·격리 복구 훈련을 확인함. 기존 분기·validation CronJob은 suspended 상태로 보존함 | [K3s 운영](../infra/k8s/README.md), `quarterly-sre-audit-automation.sh` | 완료 |
 | 백업 CronJob 실제 복구 검증 | 백업·복원 검증과 중단 시 Portal replica 복구 결과를 확인함 | [K3s 운영](../infra/k8s/README.md), `portal-pvc-backup-verify.sh` | 완료 |
-| 공개 감시 범위 검토 | `portal`, `news`, `youtube_memo`, `book_memo` 공개 health 대상과 장애·복구 전환 기준을 문서와 대조함 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
+| 공개 감시 범위 검토 | `portal`, `news`, `youtube_memo`, `book_memo`, `trades` 공개 health 대상과 장애·복구 전환 기준을 문서와 대조함 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
 | 작업 증적 정리 | 변경 경로·CI·운영 적용 결과와 토큰 측정 미수집 상태를 재현 가능한 기준으로 기록함 | [작업 루프 증거 운영](agent-loop-evidence.md) | 완료 |
 | 운영 문서 정기 검토 | 월간 SRE 설치 상태·서비스 경계·복구 절차를 실제 N100 결과와 대조하고 확인 필요 사항을 갱신함 | [K3s 운영](../infra/k8s/README.md), [복구 훈련](recovery-drill.md) | 완료 |
 | Telegram relay 시험 | 분기 SRE 점검 결과가 기존 SRE Telegram relay로 전달되는 경로를 확인함 | [K3s 운영](../infra/k8s/README.md), `sre-telegram-relay` | 완료 |

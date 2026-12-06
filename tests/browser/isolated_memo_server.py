@@ -38,7 +38,10 @@ def main():
     if args.service == 'book-memo':
         from app.services import book_service as service
         from app.services.export_service import export_records
-        parent = service.create_or_get_book({'isbn': 'smoke-seed', 'title': '격리 브라우저 책'})
+        parent = service.create_or_get_book({'isbn': 'smoke-seed', 'title': '긴도서제목' * 30})
+        service.create_chapter(parent['id'], '긴목차제목' * 30)
+        chapter = service.list_chapters(parent['id'])[0]
+        service.update_chapter_comment(chapter['id'], '긴기존목차코멘트' * 30, expected_version=1)
         service.create_memo(parent['id'], None, '현재 메모', '격리 현재 내용', 1)
         payload = copy.deepcopy(export_records())
         payload['records'][0]['isbn'] = 'smoke-import'

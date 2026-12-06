@@ -1,15 +1,17 @@
 """Single-account closed-trade ledger for MT4 reporting."""
 import csv
 import fcntl
+import hashlib
 import io
 import json
 import logging
 import os
 import re
+import stat
 import tempfile
 from calendar import monthrange
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -247,7 +249,17 @@ def get_trade(ticket):
     return trade if trade is not None and _visible(trade, cutoff) else None
 
 
-def save_review(ticket, note, tags):
+def review_revision(trade):
+    review = trade.get("review", {"note": "", "tags": []})
+    return hashlib.sha256(json.dumps(review, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+class ReviewConflict(ValueError):
+    pass
+
+
+def save_review(ticket, note, tags, *, revision=None):
     note = note.replace("\r\n", "\n").replace("\r", "\n").strip()
     validate_review(note, tags)
     path = _path()
@@ -259,8 +271,12 @@ def save_review(ticket, note, tags):
         _, cutoff = _history(path)
         if not _visible(trade, cutoff):
             raise KeyError(ticket)
+        review = {"note": note, "tags": tags}
+        current = trade.get("review", {"note": "", "tags": []})
+        # A retry after a lost response is safe when the desired content is already stored.
+        if revision is not None and revision != review_revision(trade) and review != current:
+            raise ReviewConflict("다른 화면에서 복기가 변경됐습니다. 현재 내용과 비교한 뒤 다시 저장해주세요.")
         if note or tags:
-            review = {"note": note, "tags": tags}
             if trade.get("review") == review:
                 return
             review_bytes = _review_size(review) + sum(
@@ -274,6 +290,62 @@ def save_review(ticket, note, tags):
             if trade.pop("review", None) is None:
                 return
         _write(path, trades)
+
+
+def ready():
+    """Check the existing source without creating locks, files, or directories."""
+    path = _path()
+    try:
+        if not path.parent.is_dir() or not os.access(path.parent, os.R_OK | os.W_OK | os.X_OK):
+            return False
+        lock = path.with_suffix(".lock")
+        try:
+            descriptor = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            descriptor = None
+        with os.fdopen(descriptor) if descriptor is not None else nullcontext() as stream:
+            if stream is not None:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    return False
+                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            for source, limit in ((path, 32 * 1024 * 1024),
+                                  (path.with_suffix(".history.json"), 8192),
+                                  (path.with_suffix(".collection.json"), 8192)):
+                try:
+                    metadata = source.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > limit:
+                    return False
+            _, cutoff = _history(path)
+            trades = _read(path)
+            if not isinstance(trades, dict) or len(trades) > MAX_TRADES:
+                return False
+            for ticket, trade in trades.items():
+                if (not isinstance(trade, dict) or set(trade) - {"review"} != set(FIELDS)
+                        or ticket != trade["ticket"] or not re.fullmatch(r"[1-9][0-9]{0,9}", ticket)
+                        or any(not isinstance(trade[name], str) for name in FIELDS)
+                        or not re.fullmatch(r"[A-Za-z0-9_.+/#-]{1,40}", trade["symbol"])
+                        or trade["side"] not in {"BUY", "SELL"}
+                        or not re.fullmatch(r"[A-Z0-9]{2,8}", trade["currency"])
+                        or any(not re.fullmatch(r"-?[0-9]{1,12}(?:\.[0-9]{1,8})?", trade[name]) for name in MONEY)):
+                    return False
+                opened, closed = (datetime.fromisoformat(trade[name]) for name in ("opened_at", "closed_at"))
+                if opened.tzinfo is None or closed.tzinfo is None or closed < opened or not _net(trade).is_finite():
+                    return False
+                if "review" in trade:
+                    review = trade["review"]
+                    if not isinstance(review, dict) or set(review) != {"note", "tags"}:
+                        return False
+                    validate_review(review["note"], review["tags"])
+            collection = path.with_suffix(".collection.json")
+            if collection.exists() and _collection_status(path, datetime.now(timezone.utc)) is None:
+                return False
+            # Restored snapshots can lack a lock. A writer always creates it before
+            # touching data, so reject an unlocked read if the lock appeared meanwhile.
+            return stream is not None or not lock.exists()
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+        return False
 
 
 def import_trades(data, offset, *, from_day=None, source_updated_at=None):

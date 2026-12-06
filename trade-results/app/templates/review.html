@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}거래 복기 · 자동매매 결과지{% endblock %}
+{% block scripts %}<script defer src="/static/review.js"></script>{% endblock %}
 
 {% block content %}
 <main class="login-layout">
@@ -10,7 +11,18 @@
     <p class="muted">청산 <time datetime="{{ closed.isoformat() }}">{{ closed.strftime('%Y-%m-%d %H:%M:%S') }} KST</time></p>
     {% if saved %}<p class="gain" role="status">복기를 저장했습니다.</p>{% endif %}
     {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
-    <form class="review-form" method="post" action="{{ action }}">
+    <p id="review-feedback" class="muted" role="status" aria-live="polite"></p>
+    {% if conflict %}
+    <section id="review-conflict" class="form-error" aria-labelledby="review-conflict-title">
+      <h2 id="review-conflict-title">현재 저장된 복기</h2>
+      <p class="review-note-content">{{ current_review.note or '저장된 메모 없음' }}</p>
+      <p>{% for tag in current_review.tags or [] %}{{ review_tags[tag] }} {% endfor %}</p>
+      <button type="button" id="review-use-current" data-revision="{{ current_revision }}">비교 후 현재 버전으로 다시 시도</button>
+    </section>
+    {% endif %}
+    <form id="trade-review-form" class="review-form" method="post" action="{{ action }}"
+          data-ticket="{{ trade.ticket }}" data-login="{{ login }}">
+      <input type="hidden" name="revision" value="{{ revision }}">
       <label for="review-note">복기 메모</label>
       <textarea id="review-note" name="note" rows="5" maxlength="{{ max_note }}">{{ review.note or '' }}</textarea>
       <fieldset>
