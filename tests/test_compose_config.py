@@ -761,13 +761,14 @@ class ComposeConfigTests(unittest.TestCase):
         matrix = runner.load_matrix()
         for path, quality, browsers in (
             ("README.md", False, []),
-            ("portal-web/app/main.py", True, ["portal"]),
+            ("portal-web/app/main.py", True, ["portal", "trade-results"]),
+            ("trade-results/app/main.py", True, ["portal", "trade-results"]),
             ("book-memo/app/main.py", False, ["book-memo"]),
             ("youtube-memo/app/main.py", False, ["youtube-memo"]),
             ("crawler-worker/app/main.py", False, []),
             ("system-agent/app/main.py", False, []),
-            ("crawler-worker/requirements.txt", True, ["portal", "book-memo", "youtube-memo"]),
-            ("unclassified-file", True, ["portal", "book-memo", "youtube-memo"]),
+            ("crawler-worker/requirements.txt", True, ["portal", "book-memo", "youtube-memo", "trade-results"]),
+            ("unclassified-file", True, ["portal", "book-memo", "youtube-memo", "trade-results"]),
         ):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
                 mode, selected = runner.select_ci_suites(classify_paths([path]), matrix)
