@@ -208,7 +208,7 @@ jobs:
           # The fixture server deliberately drops LD_LIBRARY_PATH.
           ldconfig "$pythonLocation/lib"
           env -i "$(command -v python3)" -c "import ssl"
-          python3 -m pip install -r portal-web/requirements.txt -r book-memo/requirements.txt -r youtube-memo/requirements.txt -r tests/browser/requirements.browser.txt
+          python3 -m pip install -r portal-web/requirements.txt -r book-memo/requirements.txt -r youtube-memo/requirements.txt -r trade-results/requirements.txt -r tests/browser/requirements.browser.txt
       - name: Run Portal browser regression
         if: contains(fromJSON(needs.scope.outputs.browser_services), 'portal')
         run: python3 tests/browser/run_smoke.py --artifacts browser-artifacts/portal
@@ -224,13 +224,16 @@ jobs:
           import sys
 
           services = json.loads(os.environ["BROWSER_SERVICES"])
-          if not isinstance(services, list) or not services or len(services) != len(set(services)) or not set(services) <= {"portal", "book-memo", "youtube-memo"}:
+          if not isinstance(services, list) or not services or len(services) != len(set(services)) or not set(services) <= {"portal", "book-memo", "youtube-memo", "trade-results"}:
               raise SystemExit("Invalid browser service selection")
-          arguments = [argument for service in services if service != "portal" for argument in ("--service", service)]
+          arguments = [argument for service in services if service in {"book-memo", "youtube-memo"} for argument in ("--service", service)]
           if not arguments:
               raise SystemExit("No memo browser service selected")
           subprocess.run([sys.executable, "tests/browser/run_memo_smoke.py", "--artifacts", "browser-artifacts", *arguments], check=True)
           PY
+      - name: Run Trade browser regression
+        if: contains(fromJSON(needs.scope.outputs.browser_services), 'trade-results')
+        run: python3 tests/browser/run_trade_smoke.py --artifacts browser-artifacts/trade-results
       - name: Upload browser failure evidence
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

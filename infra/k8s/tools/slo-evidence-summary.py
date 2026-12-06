@@ -16,6 +16,11 @@ _SPEC = importlib.util.spec_from_file_location(
 _CONTRACT = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_CONTRACT)
 _SOURCES = ('public_health', 'portal_ready', 'crawler_freshness')
+_SOURCE_LABELS = {
+    'public_health': '공개 Portal 접속',
+    'portal_ready': 'Portal 준비 상태 (직전 24시간)',
+    'crawler_freshness': '뉴스 수집 최신성 (직전 24시간)',
+}
 _INPUT_LIMIT = 1024 * 1024
 
 
@@ -112,11 +117,6 @@ def render_daily_status(summary):
     if not summary['present_days']:
         return '\n'.join([*lines, '수집 기록 — 없음', '점검 항목 — 확인 필요'])
 
-    labels = {
-        'public_health': '공개 Portal 접속',
-        'portal_ready': 'Portal 준비 상태 (직전 24시간)',
-        'crawler_freshness': '뉴스 수집 최신성 (직전 24시간)',
-    }
     source_status = {
         name: '이상' if source['failed_days'] else '확인 필요' if source['unobservable_days'] else '정상'
         for name, source in summary['sources'].items()
@@ -128,10 +128,34 @@ def render_daily_status(summary):
     lines.extend([
         '수집 기록 — ' + ('부분 수집' if partial else '수집 완료'),
         '점검 항목 — ' + outcome,
-        *(f"- {labels[name]} — {source_status[name]}" for name in _SOURCES),
+        *(f"- {_SOURCE_LABELS[name]} — {source_status[name]}" for name in _SOURCES),
     ])
     if summary['http']['unobservable_days']:
         lines.append('- Portal HTTP 지표 — 확인 필요')
+    return '\n'.join(lines)
+
+
+def render_period_status(summary):
+    """Show missing records, incomplete collection and observed failures separately."""
+    period = summary['period']
+    missing = summary['missing_dates']
+    lines = [
+        f"일일 증적 · {period['start_date']} ~ {period['end_date']} (한국시간)",
+        f"기록 있음 {summary['present_days']}일 / {period['days']}일",
+        f"기록 없음 {len(missing)}일",
+        f"기록 중 부분 수집 {summary['collection']['unobservable_days']}일",
+    ]
+    if missing:
+        lines.extend(f"- 기록 없음 {day}" for day in missing)
+    for name in _SOURCES:
+        source = summary['sources'][name]
+        lines.append(
+            f"- {_SOURCE_LABELS[name]} · 정상 {source['ok_days']}일 · "
+            f"이상 관측 {source['failed_days']}일 · 관측 불가 {source['unobservable_days']}일"
+        )
+    if summary['criteria']['mixed']:
+        lines.append('이 기간에는 뉴스 최신성 기준 변경이 포함됩니다.')
+    lines.append('시간 기반 SLO는 별도 시계열로 계산합니다.')
     return '\n'.join(lines)
 
 
@@ -142,6 +166,7 @@ def main(argv=None):
     presentation = parser.add_mutually_exclusive_group()
     presentation.add_argument('--days', type=int, default=30)
     presentation.add_argument('--daily-status', action='store_true', help='요청한 날짜의 수집과 점검 항목 상태 표시')
+    presentation.add_argument('--period-status', action='store_true', help='최근 30일의 누락, 부분 수집, 이상 관측 표시')
     args = parser.parse_args(argv)
     try:
         end_date = date.fromisoformat(args.end_date)
@@ -155,8 +180,12 @@ def main(argv=None):
         if isinstance(payload, dict):
             payload = json.loads(payload['data']['records.json'])
         output = summarize_records(payload, end_date, 1 if args.daily_status else args.days)
-        print(render_daily_status(output) if args.daily_status
-              else json.dumps(output, ensure_ascii=False, sort_keys=True, allow_nan=False))
+        if args.daily_status:
+            print(render_daily_status(output))
+        elif args.period_status:
+            print(render_period_status(output))
+        else:
+            print(json.dumps(output, ensure_ascii=False, sort_keys=True, allow_nan=False))
         return 0
     except (OSError, TypeError, ValueError, KeyError, AttributeError, OverflowError):
         print('slo_evidence_summary=FAIL reason=invalid_input', file=sys.stderr)

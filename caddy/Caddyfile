@@ -64,6 +64,8 @@ books.len.pe.kr {
 # Cloudflare terminates public HTTPS. This origin is published on loopback only.
 http://trades.len.pe.kr:8088 {
     encode zstd gzip
+    @trade_readiness path /ready /ready/
+    respond @trade_readiness 404
     reverse_proxy {env.TRADE_RESULTS_UPSTREAM} {
         header_up X-Forwarded-Proto https
     }

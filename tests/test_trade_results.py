@@ -111,6 +111,155 @@ class Mt4ReportParserTests(unittest.TestCase):
 
 
 class Mt4StandaloneAppTests(unittest.TestCase):
+    def test_review_revision_rejects_aba_after_restore_to_same_content_or_empty(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from app import ledger
+
+        content = ("ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+                   "12,NAS100,BUY,2026-12-01 08:00:00,2026-12-01 09:00:00,1,0,0,USD\n").encode()
+        for note in ("", "기존 복기"):
+            with self.subTest(note=note), TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            }):
+                ledger.import_trades(content, "+00:00")
+                if note:
+                    ledger.save_review("12", note, [])
+                old_revision = ledger.review_revision(ledger.get_trade("12"))
+                ledger.save_review("12", "중간에 저장한 복기", [])
+                intermediate = ledger.review_revision(ledger.get_trade("12"))
+                ledger.save_review("12", note, [], revision=intermediate)
+                newest = ledger.review_revision(ledger.get_trade("12"))
+                self.assertRegex(newest, r"^[0-9a-f]{32}$")
+                self.assertNotEqual(newest, old_revision)
+                self.assertNotEqual(newest, intermediate)
+                baseline = ledger._path().read_bytes()
+                with self.assertRaises(ledger.ReviewConflict):
+                    ledger.save_review("12", "오래된 화면의 덮어쓰기", [], revision=old_revision)
+                self.assertEqual(ledger._path().read_bytes(), baseline)
+                with patch.object(ledger, "_write", side_effect=AssertionError("same content must not write")):
+                    ledger.save_review("12", note, [], revision=intermediate)
+                ledger.import_trades(content, "+00:00")
+                self.assertEqual(ledger.review_revision(ledger.get_trade("12")), newest)
+                if not note:
+                    self.assertNotIn("review", ledger.get_trade("12"))
+
+    def test_review_compare_and_swap_preserves_stale_input_and_lost_response_retry(self):
+        import os
+        import re
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app import ledger
+        from app.main import app
+
+        origin = "https://trades.example.invalid"
+        headers = {"Origin": origin}
+        content = ("ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+                   "12,NAS100,BUY,2026-12-01 08:00:00,2026-12-01 09:00:00,1,0,0,USD\n")
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            "TRADE_RESULTS_PASSWORD": "review-fixture", "TRADE_RESULTS_ACCOUNT": "123456",
+            "TRADE_RESULTS_ORIGIN": origin,
+        }), TestClient(app, base_url=origin) as client:
+            ledger.import_trades(content.encode(), "+00:00")
+            client.post("/auth/login", headers=headers, data={"password": "review-fixture"})
+            editor = "/trades/12/review"
+            revision = re.search(r'name="revision" value="([0-9a-f]{64})"', client.get(editor).text)[1]
+            first = {"note": "먼저 저장한 복기", "revision": revision}
+            self.assertEqual(client.post(editor, headers=headers, data=first, follow_redirects=False).status_code, 303)
+            path = ledger._path()
+            baseline = path.read_bytes()
+            with patch.object(ledger, "_write", side_effect=AssertionError("retry must not write")):
+                self.assertEqual(client.post(editor, headers=headers, data=first, follow_redirects=False).status_code, 303)
+            stale = {"note": "내가 작성한 <초안>", "tag": "early-exit", "revision": revision}
+            conflict = client.post(editor, headers=headers, data=stale)
+            self.assertEqual(conflict.status_code, 409)
+            self.assertIn("먼저 저장한 복기", conflict.text)
+            self.assertIn("내가 작성한 &lt;초안&gt;", conflict.text)
+            self.assertIn(f'name="revision" value="{revision}"', conflict.text)
+            self.assertIn('id="review-use-current"', conflict.text)
+            self.assertEqual(path.read_bytes(), baseline)
+            missing = client.post(editor, headers=headers, data={"note": "오래된 화면"})
+            self.assertEqual(missing.status_code, 409)
+            self.assertEqual(path.read_bytes(), baseline)
+            stale["revision"] = ledger.review_revision(ledger.get_trade("12"))
+            self.assertEqual(client.post(editor, headers=headers, data=stale).status_code, 200)
+            self.assertEqual(ledger.get_trade("12")["review"], {"note": "내가 작성한 <초안>", "tags": ["early-exit"]})
+
+    def test_review_login_returns_to_exact_editor_and_validated_filters(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        origin = "https://trades.example.invalid"
+        target = "/auth/login?month=2026-12-01&review_ticket=12"
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+            "TRADE_RESULTS_PASSWORD": "review-fixture", "TRADE_RESULTS_ACCOUNT": "123456",
+            "TRADE_RESULTS_ORIGIN": origin,
+        }), TestClient(app, base_url=origin) as client:
+            login = client.get(target)
+            self.assertIn("review_ticket=12", login.text)
+            response = client.post(target, headers={"Origin": origin}, data={"password": "review-fixture"}, follow_redirects=False)
+            self.assertEqual(response.headers["location"], "/trades/12/review?month=2026-12-01")
+            self.assertEqual(client.get("/auth/login?review_ticket=https://outside.invalid").status_code, 422)
+
+    def test_ready_is_read_only_and_rejects_corrupt_or_locked_sources(self):
+        import fcntl
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from fastapi.testclient import TestClient
+        from app import ledger
+        from app.main import app
+
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "TRADE_RESULTS_LEDGER_PATH": str(Path(tmp) / "ledger.json"),
+        }), TestClient(app) as client:
+            root = Path(tmp)
+            self.assertEqual(client.get("/ready").json(), {"service": "trade-results", "status": "ready"})
+            self.assertEqual(list(root.iterdir()), [])
+            ledger.import_trades(("ticket,symbol,side,opened_at,closed_at,profit,commission,swap,currency\n"
+                                  "12,NAS100,BUY,2026-12-01 08:00:00,2026-12-01 09:00:00,1,0,0,USD\n").encode(), "+00:00")
+            baseline = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.iterdir()}
+            self.assertEqual(client.get("/ready").status_code, 200)
+            self.assertEqual({p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.iterdir()}, baseline)
+            with ledger._path().with_suffix(".lock").open("r") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertEqual(client.get("/ready").status_code, 503)
+            for suffix, value in ((".history.json", "{}"), (".collection.json", "{}"), (".json", "[]")):
+                path = ledger._path().with_suffix(suffix)
+                original = path.read_bytes() if path.exists() else None
+                path.write_text(value)
+                response = client.get("/ready")
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json(), {"service": "trade-results", "status": "not_ready"})
+                self.assertNotIn("NAS100", response.text)
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+            ledger._path().with_suffix(".lock").unlink()
+            restored = {p.name: p.read_bytes() for p in root.iterdir()}
+            self.assertEqual(client.get("/ready").status_code, 200)
+            self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, restored)
+            real_history = ledger._history
+
+            def writer_appears(path):
+                path.with_suffix(".lock").touch()
+                return real_history(path)
+
+            with patch.object(ledger, "_history", side_effect=writer_appears):
+                self.assertEqual(client.get("/ready").status_code, 503)
+
     def test_first_history_read_locks_out_a_writer_even_without_a_lock_file(self):
         import fcntl
         from pathlib import Path
@@ -256,6 +405,7 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertEqual(client.post(editor, headers=headers, data=edit).status_code, 404)
             ledger.import_trades(content.encode(), "+02:00", from_day=date(2026, 11, 1))
             self.assertEqual(client.get(editor).status_code, 200)
+            edit["revision"] = ledger.review_revision(ledger.get_trade("12"))
             for denied in ({}, {"Origin": "null"}, {"Origin": "https://outside.example.invalid"}):
                 self.assertEqual(client.post(editor, headers=denied, data=edit).status_code, 403)
             self.assertEqual(client.post(editor, headers=headers, json=edit).status_code, 415)
@@ -300,7 +450,9 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertNotIn("추격 진입 복기", journal.text)
             csv_response = client.get("/reports/monthly.csv?month=2026-12-01")
             self.assertNotIn("복기", csv_response.content.decode("utf-8-sig"))
-            self.assertEqual(client.post(editor, headers=headers, data={"note": ""}).status_code, 200)
+            self.assertEqual(client.post(editor, headers=headers, data={
+                "note": "", "revision": ledger.review_revision(ledger.get_trade("12")),
+            }).status_code, 200)
             self.assertNotIn("review", ledger.get_trade("12"))
             self.assertIn("조회 조건에 맞는 청산 거래가 없습니다.", client.get("/?" + filters).text)
 

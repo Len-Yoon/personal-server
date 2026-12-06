@@ -32,6 +32,21 @@ def assert_layout(page):
         assert box['x'] >= -1 and box['x'] + box['width'] <= dimensions['width'] + 1, (selector, box)
 
 
+def assert_book_library_layout(page, base, expect):
+    for width in (1280, 390, 320):
+        page.set_viewport_size({'width': width, 'height': 900})
+        page.goto(base + '/')
+        cards = page.locator('.library-card')
+        expect(cards).to_have_count(1)
+        for selector in ('.library-link', '.library-chapters', '.library-comment-form',
+                         '.chapter-comment-target', 'textarea[name="comment"]'):
+            box = cards.locator(selector).bounding_box()
+            assert box and box['width'] > 0 and box['height'] > 0, (width, selector)
+            assert box['x'] >= -1 and box['x'] + box['width'] <= width + 1, (width, selector, box)
+        expect(cards.get_by_label('코멘트 남길 목차', exact=True)).to_be_visible()
+        expect(cards.get_by_label('목차 코멘트', exact=True)).to_be_visible()
+
+
 def smoke(page, base, scratch, expect):
     page.goto(base + '/import')
     expect(page.locator('input[name="password"]')).to_be_visible()
@@ -39,6 +54,8 @@ def smoke(page, base, scratch, expect):
     page.locator('input[name="password"]').fill('memo-smoke-only')
     page.locator('button[type="submit"]').click()
     expect(page.get_by_role('button', name='쓰기 로그아웃', exact=True)).to_be_visible()
+    if (scratch / 'book.sqlite3').is_file():
+        assert_book_library_layout(page, base, expect)
     page.goto(base + '/import')
     expect(page.locator('#import-file')).to_be_visible()
     fixture = (scratch / 'import-fixture.json').read_bytes()

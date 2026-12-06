@@ -263,7 +263,7 @@ def select_auxiliary_checks(mode: str, selected: list[str], matrix: list[dict[st
     """Keep browser/quality scope aligned with the validated Python suite selection."""
     all_names = [str(entry["name"]) for entry in matrix]
     if mode == "full" and selected == all_names:
-        services = {"portal", "book-memo", "youtube-memo"}
+        services = {"portal", "book-memo", "youtube-memo", "trade-results"}
         quality = True
     elif mode == "documentation" and selected == ["documentation"]:
         services = set()
@@ -273,10 +273,13 @@ def select_auxiliary_checks(mode: str, selected: list[str], matrix: list[dict[st
           and len(set(selected) & set(SERVICE_PREFIXES.values())) == 1):
         services = set(selected) & {"portal", "book-memo", "youtube-memo"}
         quality = "portal" in services
+        # Trade app tests share Portal's Python suite and dependency environment.
+        if "portal" in services:
+            services.add("trade-results")
     else:
         raise ValueError("auxiliary checks require a valid CI selection")
     return {"quality_required": quality,
-            "browser_services": [name for name in ("portal", "book-memo", "youtube-memo") if name in services]}
+            "browser_services": [name for name in ("portal", "book-memo", "youtube-memo", "trade-results") if name in services]}
 
 
 def parse_args(matrix: list[dict[str, object]]) -> argparse.Namespace:

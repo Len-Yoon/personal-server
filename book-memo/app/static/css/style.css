@@ -468,6 +468,13 @@ button:disabled {
 
 .library-card {
     display: grid;
+    min-width: 0;
+}
+
+.library-body,
+.library-chapter-list span {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .export-select-label {
@@ -740,6 +747,13 @@ button:disabled {
 
 .library-comment-form textarea {
     min-height: 84px;
+}
+
+.library-comment-form select,
+.library-comment-form textarea {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .chapter-card,

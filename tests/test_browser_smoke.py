@@ -34,8 +34,11 @@ class MemoBrowserSmokeContracts(unittest.TestCase):
         for services, failure, expected in ((['book-memo'], False, 0),
                                             (['youtube-memo'], False, 0),
                                             (['portal', 'book-memo', 'youtube-memo'], False, 0),
+                                            (['portal', 'book-memo', 'youtube-memo', 'trade-results'], False, 0),
+                                            (['trade-results', 'youtube-memo'], False, 0),
                                             (['book-memo'], True, 1),
                                             (['portal'], False, 1),
+                                            (['trade-results'], False, 1),
                                             (['external-service'], False, 1),
                                             (['book-memo', 'book-memo'], False, 1)):
             with self.subTest(services=services, failure=failure), tempfile.TemporaryDirectory() as directory:
@@ -52,10 +55,12 @@ class MemoBrowserSmokeContracts(unittest.TestCase):
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, expected == 0, result.stderr)
                 arguments = base / 'arguments.json'
-                if set(services) <= {'portal', 'book-memo', 'youtube-memo'} and services != ['portal'] and len(set(services)) == len(services):
+                if (set(services) <= {'portal', 'book-memo', 'youtube-memo', 'trade-results'}
+                        and set(services) & {'book-memo', 'youtube-memo'}
+                        and len(set(services)) == len(services)):
                     self.assertEqual(json.loads(arguments.read_text()),
                                      ['--artifacts', 'browser-artifacts',
-                                      *[value for service in services if service != 'portal'
+                                      *[value for service in services if service in {'book-memo', 'youtube-memo'}
                                         for value in ('--service', service)]])
                 else:
                     self.assertFalse(arguments.exists())
@@ -132,3 +137,41 @@ class PortalBrowserSmokeContracts(unittest.TestCase):
         for response.ok, response.status in [(False, 500), (True, 207)]:
             with self.assertRaisesRegex(AssertionError, f'HTTP {response.status}'):
                 module.completed_write(Page(), response.url, lambda: events.append('action'))
+
+
+class TradeBrowserSmokeContracts(unittest.TestCase):
+    def module(self):
+        spec = importlib.util.spec_from_file_location('trade_browser_smoke', ROOT / 'tests/browser/run_trade_smoke.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_trade_runner_rejects_external_urls_and_non_https_origins(self):
+        module = self.module()
+        base = 'https://127.0.0.1:12345'
+        self.assertTrue(module.is_owned_request(base + '/ready', base))
+        for target in ('https://trades.len.pe.kr', 'http://127.0.0.1:12345',
+                       'https://localhost:12345', 'https://127.0.0.1:54321',
+                       'https://user@127.0.0.1:12345/', 'file:///tmp/trades'):
+            self.assertFalse(module.is_owned_request(target, base), target)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            module.argument_parser().parse_args(['--url', 'https://trades.len.pe.kr'])
+
+    def test_trade_ci_is_selected_and_preserves_runner_failure(self):
+        import yaml
+        browser = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['browser']
+        step = next(step for step in browser['steps'] if step['name'] == 'Run Trade browser regression')
+        self.assertEqual(step['if'], "contains(fromJSON(needs.scope.outputs.browser_services), 'trade-results')")
+        for code in (0, 1, 2):
+            with self.subTest(exit_code=code), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                runner = root / 'tests/browser/run_trade_smoke.py'
+                runner.parent.mkdir(parents=True)
+                runner.write_text('import pathlib, sys\n'
+                                  'pathlib.Path("arguments.json").write_text(__import__("json").dumps(sys.argv[1:]))\n'
+                                  f'raise SystemExit({code})\n')
+                result = subprocess.run(['bash', '-e'], input=step['run'], cwd=root,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(json.loads((root / 'arguments.json').read_text()),
+                                 ['--artifacts', 'browser-artifacts/trade-results'])

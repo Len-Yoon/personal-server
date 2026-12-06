@@ -9,7 +9,7 @@
 | [N100 자동배포 정책](n100-github-auto-deploy.md) | GitHub 자동배포의 비활성 상태, 수동 운영 적용 기준과 자동배포용 허용 범위 |
 | [거래 원장 복원](trade-results-recovery.md) · [HomeOps 원장 백업](20261203_HomeOps_독립백업_준비.md) | 02:30 연속 백업의 후속 작업, 원격 사본과 Mac 격리 복원 |
 | [운영 참조](operations-reference.md) | 현재 백업·서비스 운영 경계와 이전 절차 조회 |
-| [운영 로드맵](operations-roadmap.md) | 재기동·백업 복원·장애 전환의 완료 기준 |
+| [운영 로드맵](operations-roadmap.md) | 현재 Windows·WSL의 재기동·독립 복구·SLO 확인 기준 |
 | [변경·검증 절차](codex-work-loop.md) | 로컬 검증, 공식 CI, 운영 반영 증거 관리 |
 | [작업 증적 보관 기준](agent-loop-evidence.md) | CI와 운영 결과의 보존 기준 |
 
