@@ -57,6 +57,8 @@ bash infra/k8s/tools/sre-health-audit.sh
 
 Grafana, Prometheus, Telegram relay, Portal PVC 백업은 [K3s 운영 문서](../infra/k8s/README.md)를 따름.
 
+2026-12-07 운영 확인 기준 모니터링은 Helm 리비전 10(`kube-prometheus-stack 94.5.0`)이며 복귀용 리비전 9와 해당 이미지를 보존함. 적용 및 구형 기록 정리 뒤 수집 대상 18개, 기존 사용자 규칙 21개를 포함한 전체 규칙 224개, 기존 PVC와 과거 지표 조회, Grafana 상태를 확인함. 시험 규칙의 발화·해제는 기존 Alertmanager·Relay 경로를 통해 Telegram API가 수락했으며, 시험 규칙은 제거함. [모니터링 배포·복귀 절차](../infra/k8s/README.md#대시보드를-보존하는-helm-렌더업그레이드)와 [배포 검증 기록](https://github.com/Len-Yoon/personal-server/pull/743)을 참조함.
+
 Loki 로그 관측 실습은 `observability-lab` namespace의 전용 자원과 `monitoring`의 전용 Grafana ConfigMap 2개만 대상으로 함. 적용·검증·명시적 롤백 명령 및 PVC 보존 기준은 [K3s 운영 문서의 Loki 실습 절](../infra/k8s/README.md#loki-로그-관측-실습)을 따름. [운영 검증 결과](reviews/20261004_Loki_Ansible_실습_N100운영검증결과.md)에 최초 조회 실패와 미검증 항목을 분리 기록함.
 
 ## 차량 DB 백업과 자동 보관
