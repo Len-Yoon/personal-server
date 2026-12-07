@@ -406,7 +406,8 @@ start_runtime_services() {
       resolve_crawler_worker_caddy_upstream
       resolve_book_memo_caddy_upstream
       resolve_youtube_memo_caddy_upstream
-      "${bridge_compose[@]}" up -d --build --no-deps caddy
+      # Production image builds belong to deployment, not host recovery.
+      "${bridge_compose[@]}" up -d --no-build --pull never --no-deps caddy
       PORTAL_SCAN_URL="http://127.0.0.1:30080/internal/homeops/scan"
       ;;
   esac
