@@ -1,8 +1,10 @@
+import hmac
 import json
 import os
+import re
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
 
@@ -35,6 +37,34 @@ async def node_scope(request: Request, call_next):
 
 RECOVERY_EVENT_FIELDS = ("timestamp", "component", "event", "status", "action")
 RECOVERY_EVENT_LIMIT = 10
+_READ_TOKEN = re.compile(rb"[A-Za-z0-9_-]{32,128}")
+
+
+def _require_read_token(request: Request, *, scrape: bool) -> None:
+    if not _truthy(os.getenv("SYSTEM_AGENT_REQUIRE_AUTH", "")):
+        return
+
+    portal_token = os.getenv("SYSTEM_AGENT_PORTAL_TOKEN", "").encode()
+    metrics_token = os.getenv("SYSTEM_AGENT_METRICS_TOKEN", "").encode()
+    if (not _READ_TOKEN.fullmatch(portal_token) or not _READ_TOKEN.fullmatch(metrics_token)
+            or hmac.compare_digest(portal_token, metrics_token)):
+        raise HTTPException(status_code=503, detail="agent_auth_unavailable")
+
+    values = request.headers.getlist("authorization")
+    if len(values) == 1:
+        scheme, _, token = values[0].partition(" ")
+        required = metrics_token if scrape else portal_token
+        if scheme.lower() == "bearer" and hmac.compare_digest(token.encode(), required):
+            return
+    raise HTTPException(status_code=401, detail="authentication_required", headers={"WWW-Authenticate": "Bearer"})
+
+
+def _require_portal_read(request: Request) -> None:
+    _require_read_token(request, scrape=False)
+
+
+def _require_metrics_scrape(request: Request) -> None:
+    _require_read_token(request, scrape=True)
 
 
 @app.get("/health")
@@ -48,7 +78,7 @@ def health():
     return result
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(_require_portal_read)])
 def metrics():
     if _truthy(os.getenv("DEMO_MODE", "")):
         return demo_metrics()
@@ -60,14 +90,14 @@ def metrics_demo():
     return demo_metrics()
 
 
-@app.get("/internal/metrics", response_class=PlainTextResponse)
+@app.get("/internal/metrics", response_class=PlainTextResponse, dependencies=[Depends(_require_metrics_scrape)])
 def prometheus_metrics():
     from app.services.host_disk_metrics import render_host_disk_metrics
     return PlainTextResponse(render_host_disk_metrics(),
                              media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
-@app.get("/recovery-events")
+@app.get("/recovery-events", dependencies=[Depends(_require_portal_read)])
 def recovery_events() -> list[dict[str, str]]:
     return _read_recovery_events()
 

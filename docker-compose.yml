@@ -62,7 +62,9 @@ services:
       retries: 3
       start_period: 10s
   docker-socket-proxy:
-    image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+    build:
+      context: ./homeops-executor
+      dockerfile: Dockerfile.socket-proxy
     user: "0:0"
     restart: unless-stopped
     volumes:

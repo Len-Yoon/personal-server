@@ -935,7 +935,10 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertIn("condition: service_started", executor)
         self.assertEqual(compose.count("/var/run/docker.sock:/var/run/docker.sock:ro"), 1)
 
-        self.assertIn("nginxinc/nginx-unprivileged:1.29-alpine@sha256:", proxy)
+        self.assertIn("context: ./homeops-executor", proxy)
+        self.assertIn("dockerfile: Dockerfile.socket-proxy", proxy)
+        dockerfile = (ROOT / "homeops-executor/Dockerfile.socket-proxy").read_text(encoding="utf-8")
+        self.assertRegex(dockerfile, r"nginx/nginx-unprivileged:1\.30\.8-alpine3\.24-slim@sha256:[0-9a-f]{64}")
         self.assertIn('user: "0:0"', proxy)
         self.assertIn("docker-api-proxy-nginx.conf:/etc/nginx/nginx.conf:ro", proxy)
         self.assertIn("docker-api-proxy.conf:/etc/nginx/conf.d/default.conf:ro", proxy)

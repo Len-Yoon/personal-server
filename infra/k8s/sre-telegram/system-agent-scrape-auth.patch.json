@@ -1,0 +1,10 @@
+[
+  {"op": "test", "path": "/metadata/name", "value": "windows-host-disk"},
+  {"op": "test", "path": "/metadata/namespace", "value": "monitoring"},
+  {"op": "test", "path": "/spec/endpoints/0/path", "value": "/internal/metrics"},
+  {
+    "op": "add",
+    "path": "/spec/endpoints/0/bearerTokenSecret",
+    "value": {"name": "system-agent-host-disk-metrics", "key": "bearer_token"}
+  }
+]

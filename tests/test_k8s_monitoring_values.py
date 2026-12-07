@@ -29,6 +29,17 @@ def load_values():
 
 
 class MonitoringValuesContractTests(unittest.TestCase):
+    def test_upgrade_overlay_only_pins_grafana_and_sidecar_images(self):
+        images_path = ROOT / "infra/k8s/monitoring/images.n100.yaml"
+        images = yaml.safe_load(images_path.read_text())
+        self.assertEqual(set(images), {"grafana"})
+        self.assertEqual(set(images["grafana"]), {"image", "sidecar"})
+        self.assertEqual(set(images["grafana"]["sidecar"]), {"image"})
+        for image in (images["grafana"]["image"], images["grafana"]["sidecar"]["image"]):
+            self.assertEqual(set(image), {"tag", "sha"})
+            self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
+            self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+
     def test_values_keep_grafana_internal_and_persistent(self):
         values = load_values()
 

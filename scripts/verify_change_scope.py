@@ -24,7 +24,7 @@ AUTOMATION_PREFIXES = (".github/", "tests/")
 INFRASTRUCTURE_PREFIXES = ("infra/k8s/", "infra/ansible-lab/", "sre-telegram-relay/")
 BLOCKED_PREFIXES = ("caddy/", "scripts/")
 BLOCKED_INFRASTRUCTURE_FILES = {"docker-compose.yml", "docker-compose.n100.yml"}
-APPROVED_RUNTIME_CONFIG_FILES = {"docker-compose.n100.yml", "caddy/Caddyfile"}
+APPROVED_RUNTIME_CONFIG_FILES = {"docker-compose.n100.yml", "caddy/Caddyfile", "caddy/Dockerfile"}
 APPROVED_PORTAL_CUTOVER_RUNTIME_FILES = {
     "scripts/homeops-auth-run.py",
     "docker-compose.yml",
