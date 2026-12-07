@@ -1474,7 +1474,8 @@ foreach ($case in $cases) {
             recorded = calls.read_text(encoding="utf-8")
             self.assertIn(f"-f {bridge}", recorded)
             self.assertIn("172.17.0.1|compose", recorded)
-            self.assertIn("up -d --build --no-deps caddy", recorded)
+            self.assertIn("up -d --no-build --pull never --no-deps caddy", recorded)
+            self.assertNotIn("up -d --build", recorded)
             self.assertNotIn("portal-web", recorded)
 
     def test_k3s_book_memo_resolves_service_endpoint_before_caddy_recreation(self):
