@@ -1,6 +1,7 @@
 import os
 import importlib.util
 import json
+import shlex
 from datetime import datetime, timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -198,7 +199,7 @@ class MonitoringPreflightBehaviorTest(unittest.TestCase):
                     "case \"$1\" in\n"
                     "  version) "
                     + ("printf 'v3.16.4+g\\n'; exit 0 ;;\n" if helm3 else "printf 'v2.17.0\\n'; exit 0 ;;\n")
-                    + "  show) printf 'version: 88.6.1\\n'; exit 0 ;;\n"
+                    + "  show) printf 'version: 94.5.0\\n'; exit 0 ;;\n"
                     "  *) exit 1 ;;\n"
                     "esac\n",
                     encoding="utf-8",
@@ -270,11 +271,11 @@ class MonitoringPreflightBehaviorTest(unittest.TestCase):
     def test_passes_and_reports_chart_version_when_all_checks_succeed(self):
         result, calls = self.run_preflight()
         self.assertEqual(result.returncode, 0)
-        self.assertIn("chart_version=88.6.1", result.stdout)
+        self.assertIn("chart_version=94.5.0", result.stdout)
         self.assertTrue(result.stdout.rstrip().endswith("monitoring_preflight=PASS"))
         self.assertIn("k3s kubectl get nodes --no-headers", calls)
         self.assertIn("k3s kubectl get storageclass local-path", calls)
-        self.assertIn("helm show chart prometheus-community/kube-prometheus-stack --version 88.6.1", calls)
+        self.assertIn("helm show chart prometheus-community/kube-prometheus-stack --version 94.5.0", calls)
         self.assertIn("df -Pk /var/lib/rancher/k3s/storage", calls)
 
     def test_only_read_only_commands_are_invoked(self):
@@ -567,7 +568,7 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn(
             "helm upgrade --install personal-server-monitoring prometheus-community/kube-prometheus-stack "
-            "--namespace monitoring --version 88.6.1 "
+            "--namespace monitoring --version 94.5.0 "
             "--values infra/k8s/monitoring/values.n100.yaml "
             "--values infra/k8s/monitoring/release.n100.yaml --wait --timeout 10m",
             calls,
@@ -670,7 +671,7 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn(
             "helm template personal-server-monitoring prometheus-community/kube-prometheus-stack "
-            "--namespace monitoring --version 88.6.1 --values infra/k8s/monitoring/values.n100.yaml "
+            "--namespace monitoring --version 94.5.0 --values infra/k8s/monitoring/values.n100.yaml "
             "--values infra/k8s/monitoring/release.n100.yaml",
             calls,
         )
@@ -679,7 +680,7 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("monitoring_install=PASS", result.stderr)
 
-    def upgrade_stubs(self, *, status=None, listing=None, upgrade_exit=0):
+    def upgrade_stubs(self, *, status=None, listing=None, upgrade_exit=0, checksum_exit=0, crd_conflict=""):
         status = status if status is not None else {"name": "personal-server-monitoring", "namespace": "monitoring", "info": {"status": "deployed"}}
         listing = listing if listing is not None else [{"name": "personal-server-monitoring", "namespace": "monitoring", "status": "deployed", "chart": "kube-prometheus-stack-88.6.1"}]
         return {
@@ -687,8 +688,14 @@ class MonitoringToolsTest(unittest.TestCase):
             "helm": "#!/bin/sh\nprintf 'helm %s\\n' \"$*\" >> \"$CALLS\"\ncase \"$1\" in\n"
             + "status) printf '%s\\n' '" + json.dumps(status) + "';;\n"
             + "list) printf '%s\\n' '" + json.dumps(listing) + "';;\n"
-            + "upgrade) exit " + str(upgrade_exit) + ";;\n*) exit 1;;\nesac\n",
-            "sudo": "#!/bin/sh\nprintf 'UNEXPECTED_MUTATION\\n' >> \"$CALLS\"\nexit 1\n",
+            + "pull) touch \"$6/kube-prometheus-stack-94.5.0.tgz\";;\n"
+            + "show) for i in $(seq 10); do printf 'kind: CustomResourceDefinition\\n'; done;;\n"
+            + "upgrade) case \"$*\" in *--dry-run=server*) exit 0;; esac; exit " + str(upgrade_exit) + ";;\n*) exit 1;;\nesac\n",
+            "sha256sum": f"#!/bin/sh\ncat >/dev/null\nexit {checksum_exit}\n",
+            "sudo": "#!/bin/sh\nprintf 'sudo %s\\n' \"$*\" >> \"$CALLS\"\n"
+            + "case \"$*\" in *--force-conflicts*) exit 0;; *--dry-run=server*) "
+            + ("printf '%s\\n' " + shlex.quote(crd_conflict) + "; exit 1;;" if crd_conflict else "exit 0;;")
+            + " esac\n",
         }
 
     def test_existing_release_upgrade_always_uses_renderer_and_retains_values(self):
@@ -696,7 +703,13 @@ class MonitoringToolsTest(unittest.TestCase):
                                       env_overrides={"MONITORING_PREFLIGHT_SCRIPT": "preflight"})
         self.assertEqual(result.returncode, 0)
         self.assertIn("helm status personal-server-monitoring --namespace monitoring --output json", calls)
-        self.assertIn("helm upgrade personal-server-monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --version 88.6.1 --reuse-values", calls)
+        self.assertIn("helm pull prometheus-community/kube-prometheus-stack --version 94.5.0", calls)
+        self.assertIn("kube-prometheus-stack-94.5.0.tgz --namespace monitoring --reset-then-reuse-values", calls)
+        self.assertIn("--dry-run=server --hide-secret", calls)
+        crd_calls = [line for line in calls.splitlines() if " kubectl apply " in line]
+        self.assertEqual(len(crd_calls), 2)
+        self.assertIn("--dry-run=server", crd_calls[0])
+        self.assertNotIn("--dry-run=server", crd_calls[1])
         self.assertIn("--post-renderer " + str(TOOLS / "monitoring-dashboard-post-renderer.py"), calls)
         upgrade = next(line for line in calls.splitlines() if line.startswith("helm upgrade "))
         # Preserve live values and apply only the reviewed release overrides.
@@ -706,6 +719,37 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertNotIn("--set", upgrade)
         for forbidden in ("--atomic", "--install", "uninstall", "UNEXPECTED_MUTATION"):
             self.assertNotIn(forbidden, calls)
+
+    def test_crd_upgrade_transfers_only_reviewed_helm_conflicts(self):
+        conflict = (
+            'Apply failed with 2 conflicts: conflicts with "helm" using apiextensions.k8s.io/v1:\n'
+            "- .metadata.annotations.operator.prometheus.io/version\n- .spec.versions\n"
+            "Please review the fields above--they currently have other managers. Here\n"
+            "are the ways you can resolve this warning:"
+        )
+        for detail, expected in [(conflict, 0), (conflict + "\n- .spec.conversion", 1)]:
+            with self.subTest(conflicts=detail):
+                result, calls = self.run_tool(
+                    "monitoring-install.sh", "--upgrade", stubs=self.upgrade_stubs(crd_conflict=detail),
+                    env_overrides={"MONITORING_PREFLIGHT_SCRIPT": "preflight"},
+                )
+                self.assertEqual(result.returncode, expected)
+                forced = [line for line in calls.splitlines() if "--force-conflicts" in line]
+                if expected == 0:
+                    self.assertEqual(len(forced), 2)
+                    self.assertIn("--dry-run=server", forced[0])
+                    self.assertNotIn("--dry-run=server", forced[1])
+                else:
+                    self.assertEqual(forced, [])
+
+    def test_chart_checksum_mismatch_precedes_kubernetes_commands(self):
+        result, calls = self.run_tool(
+            "monitoring-install.sh", "--upgrade", stubs=self.upgrade_stubs(checksum_exit=1),
+            env_overrides={"MONITORING_PREFLIGHT_SCRIPT": "preflight"},
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("kubectl", calls)
+        self.assertNotIn("helm upgrade", calls)
 
     def test_upgrade_release_identity_status_and_chart_are_fail_closed(self):
         bad_statuses = [{}, {"name": "other", "namespace": "monitoring", "info": {"status": "deployed"}},

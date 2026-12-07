@@ -216,8 +216,9 @@ def build_plan(configmaps: list[dict], *, helm_rendered: bool = False) -> list[d
                 "app.kubernetes.io/managed-by": "Helm",
                 "app.kubernetes.io/instance": "personal-server-monitoring",
                 "release": "personal-server-monitoring",
-                "chart": "kube-prometheus-stack-88.6.1",
-            }.items()), "rendered_configmap_profile_changed")
+            }.items()) and labels.get("chart") in {
+                "kube-prometheus-stack-88.6.1", "kube-prometheus-stack-94.5.0",
+            }, "rendered_configmap_profile_changed")
         else:
             require((owner == "personal-server-monitoring") if spec["helm_owned"] else owner is None, "configmap_owner_changed")
         before = cm.get("data", {}).get(spec["key"])

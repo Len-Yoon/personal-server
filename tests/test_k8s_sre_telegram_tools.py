@@ -118,7 +118,8 @@ def read_tool(name: str) -> str:
 
 class SreTelegramToolContractTest(unittest.TestCase):
     def run_tool(
-        self, name, *args, stubs=None, env_overrides=None, files=None, file_modes=None
+        self, name, *args, stubs=None, env_overrides=None, files=None, file_modes=None,
+        monitoring_chart="94.5.0",
     ):
         with tempfile.TemporaryDirectory() as directory:
             directory_path = Path(directory)
@@ -135,6 +136,13 @@ class SreTelegramToolContractTest(unittest.TestCase):
                 path.write_text(body, encoding="utf-8")
                 path.chmod((file_modes or {}).get(relative_path, 0o600))
             for command, body in (stubs or {}).items():
+                if command == "helm" and name == "sre-telegram-install.sh" and "--apply" in args:
+                    shebang, script = body.split("\n", 1)
+                    release = (
+                        '[{"name":"personal-server-monitoring","namespace":"monitoring",'
+                        f'"status":"deployed","chart":"kube-prometheus-stack-{monitoring_chart}"}}]'
+                    )
+                    body = f"{shebang}\nif [ \"$1\" = list ]; then printf '%s\\n' '{release}'; exit; fi\n{script}"
                 path = directory_path / command
                 path.write_text(body, encoding="utf-8")
                 path.chmod(0o755)
@@ -592,6 +600,20 @@ class SreTelegramToolContractTest(unittest.TestCase):
         self.assertIn("sre_telegram_install_stage=image_import", result.stdout)
         self.assertNotIn("telegram_bot_token:", result.stdout)
         self.assertNotIn("helm upgrade", calls)
+
+    def test_relay_install_rejects_unmigrated_monitoring_chart_before_mutation(self):
+        result, calls = self.run_tool(
+            "sre-telegram-install.sh", "--apply", monitoring_chart="88.6.1",
+            stubs={
+                "preflight": "#!/bin/sh\nexit 0\n",
+                "helm": "#!/bin/sh\nexit 1\n",
+                "sudo": "#!/bin/sh\nprintf 'unexpected cluster operation\\n' >> \"$CALLS\"\nexit 1\n",
+            },
+            env_overrides={"SRE_TELEGRAM_PREFLIGHT_SCRIPT": "preflight"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sre_telegram_install_stage=helm_chart", result.stdout)
+        self.assertEqual(calls, "")
 
     def test_install_stops_before_resource_create_when_imported_image_has_no_digest(self):
         result, calls = self.run_tool(
