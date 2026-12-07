@@ -1,0 +1,17 @@
+# Release override shared by new installs and upgrades that reuse live values.
+grafana:
+  # local-path ReadWriteOnce is node-scoped and cannot prevent simultaneous
+  # SQLite access by two Grafana pods on the same node during a rollout.
+  replicas: 1
+  autoscaling:
+    enabled: false
+  deploymentStrategy:
+    type: Recreate
+    rollingUpdate: null
+  image:
+    tag: "13.2.7"
+    sha: "9fd7619deb8923fc422f2183c3f82fc8dc2f668fd2b54b087336f597cfd92b0d"
+  sidecar:
+    image:
+      tag: "2.14.3"
+      sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"

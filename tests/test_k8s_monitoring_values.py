@@ -29,13 +29,17 @@ def load_values():
 
 
 class MonitoringValuesContractTests(unittest.TestCase):
-    def test_upgrade_overlay_only_pins_grafana_and_sidecar_images(self):
-        images_path = ROOT / "infra/k8s/monitoring/images.n100.yaml"
-        images = yaml.safe_load(images_path.read_text())
-        self.assertEqual(set(images), {"grafana"})
-        self.assertEqual(set(images["grafana"]), {"image", "sidecar"})
-        self.assertEqual(set(images["grafana"]["sidecar"]), {"image"})
-        for image in (images["grafana"]["image"], images["grafana"]["sidecar"]["image"]):
+    def test_upgrade_overlay_only_changes_grafana_images_and_writer_strategy(self):
+        release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
+        release = yaml.safe_load(release_path.read_text())
+        self.assertEqual(set(release), {"grafana"})
+        grafana = release["grafana"]
+        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy"})
+        self.assertEqual(grafana["replicas"], 1)
+        self.assertEqual(grafana["autoscaling"], {"enabled": False})
+        self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
+        self.assertEqual(set(grafana["sidecar"]), {"image"})
+        for image in (grafana["image"], grafana["sidecar"]["image"]):
             self.assertEqual(set(image), {"tag", "sha"})
             self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
             self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
@@ -197,7 +201,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
                 self.assertEqual(metadata["namespace"], "monitoring")
                 self.assertEqual(metadata["name"], "personal-server-monitoring-prometheus-node-exporter")
                 self.assertEqual(metadata["labels"]["app.kubernetes.io/managed-by"], "personal-server")
-                self.assertEqual(metadata["labels"]["app.kubernetes.io/version"], "master")
+                self.assertEqual(metadata["labels"]["app.kubernetes.io/version"], "v1.13.1")
                 self.assertNotIn("helm.sh/chart", metadata["labels"])
                 self.assertEqual(metadata["labels"]["release"], "personal-server-monitoring")
                 self.assertFalse(any(key.startswith("meta.helm.sh/") for key in metadata.get("annotations", {})))
@@ -229,7 +233,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(len(pod["containers"]), 1)
         container = pod["containers"][0]
         self.assertRegex(container["image"], r"^quay\.io/prometheus/node-exporter:[^@]+@sha256:[0-9a-f]{64}$")
-        self.assertEqual(container["image"], "quay.io/prometheus/node-exporter:master-distroless@sha256:2aeca551ca3cb8c90f11fee9bcdf9859725c48f272d478aa79b9bbc48eda13ed")
+        self.assertEqual(container["image"], "quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3")
         security = container["securityContext"]
         self.assertIs(security["readOnlyRootFilesystem"], True)
         self.assertIs(security["runAsNonRoot"], True)

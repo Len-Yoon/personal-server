@@ -568,10 +568,20 @@ class SequenceTests(unittest.TestCase):
 
 class OnlineSequenceEnvironmentTests(unittest.TestCase):
     def test_known_quiesced_digest_cannot_be_marked_online_even_with_an_alias(self):
-        digest = sequence.STAGES['portal'].image.split('@sha256:')[1]
-        for value in [sequence.STAGES['portal'].image, 'fixture.invalid/alias@sha256:' + digest]:
+        digest = sequence.PORTAL_QUIESCED_ONLY_DIGEST
+        for value in [f'docker.io/library/personal-server-portal-pvc-backup@{digest}', f'fixture.invalid/alias@{digest}']:
             with self.subTest(value=value), self.assertRaises(sequence.SafetyError):
                 sequence.portal_online_image(value)
+
+    def test_current_portal_image_can_keep_online_capture_enabled(self):
+        image = sequence.STAGES['portal'].image
+        api = FakeAPI()
+        pod = api.cronjobs['portal']['spec']['jobTemplate']['spec']['template']['spec']
+        pod['containers'][0]['env'].append({'name': 'PORTAL_BACKUP_SNAPSHOT_MODE', 'value': 'online'})
+        self.assertEqual(sequence.check(api), 1)
+        self.assertEqual(sequence.check(api, online_image=image), 0)
+        self.assertEqual(api.created, [])
+        self.assertEqual(api.state_writes, [])
 
     def test_service_only_environment_pins_expected_online_image(self):
         image = 'fixture.invalid/portal-backup@sha256:' + 'a' * 64

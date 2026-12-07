@@ -12,7 +12,7 @@ metadata:
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: personal-server-monitoring
-    app.kubernetes.io/version: master
+    app.kubernetes.io/version: v1.13.1
     release: personal-server-monitoring
 automountServiceAccountToken: false
 ---
@@ -27,7 +27,7 @@ metadata:
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: personal-server-monitoring
-    app.kubernetes.io/version: master
+    app.kubernetes.io/version: v1.13.1
     release: personal-server-monitoring
     jobLabel: node-exporter
   annotations:
@@ -54,7 +54,7 @@ metadata:
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: personal-server-monitoring
-    app.kubernetes.io/version: master
+    app.kubernetes.io/version: v1.13.1
     release: personal-server-monitoring
 spec:
   selector:
@@ -76,7 +76,7 @@ spec:
         app.kubernetes.io/part-of: prometheus-node-exporter
         app.kubernetes.io/name: prometheus-node-exporter
         app.kubernetes.io/instance: personal-server-monitoring
-        app.kubernetes.io/version: master
+        app.kubernetes.io/version: v1.13.1
         release: personal-server-monitoring
         jobLabel: node-exporter
     spec:
@@ -89,7 +89,7 @@ spec:
       serviceAccountName: personal-server-monitoring-prometheus-node-exporter
       containers:
       - name: node-exporter
-        image: quay.io/prometheus/node-exporter:master-distroless@sha256:2aeca551ca3cb8c90f11fee9bcdf9859725c48f272d478aa79b9bbc48eda13ed
+        image: quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3
         imagePullPolicy: IfNotPresent
         args:
         - --path.procfs=/proc
@@ -174,7 +174,7 @@ metadata:
     app.kubernetes.io/part-of: prometheus-node-exporter
     app.kubernetes.io/name: prometheus-node-exporter
     app.kubernetes.io/instance: personal-server-monitoring
-    app.kubernetes.io/version: master
+    app.kubernetes.io/version: v1.13.1
     release: personal-server-monitoring
 spec:
   jobLabel: jobLabel
