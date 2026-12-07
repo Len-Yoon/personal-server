@@ -29,10 +29,10 @@ def load_values():
 
 
 class MonitoringValuesContractTests(unittest.TestCase):
-    def test_upgrade_overlay_only_changes_grafana_images_and_writer_strategy(self):
+    def test_upgrade_overlay_only_changes_images_and_grafana_writer_strategy(self):
         release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
         release = yaml.safe_load(release_path.read_text())
-        self.assertEqual(set(release), {"grafana"})
+        self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager"})
         grafana = release["grafana"]
         self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy"})
         self.assertEqual(grafana["replicas"], 1)
@@ -42,6 +42,19 @@ class MonitoringValuesContractTests(unittest.TestCase):
         for image in (grafana["image"], grafana["sidecar"]["image"]):
             self.assertEqual(set(image), {"tag", "sha"})
             self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
+            self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+
+        for component, suffix in (("prometheus", "-distroless"), ("alertmanager", "")):
+            spec_key = f"{component}Spec"
+            self.assertEqual(set(release[component]), {spec_key})
+            spec = release[component][spec_key]
+            self.assertEqual(set(spec), {"version", "image"})
+            self.assertRegex(spec["version"], r"^v\d+\.\d+\.\d+$")
+            image = spec["image"]
+            self.assertEqual(set(image), {"registry", "repository", "tag", "sha"})
+            self.assertEqual(image["registry"], "quay.io")
+            self.assertEqual(image["repository"], f"prometheus/{component}")
+            self.assertEqual(image["tag"], spec["version"] + suffix)
             self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
 
     def test_values_keep_grafana_internal_and_persistent(self):
