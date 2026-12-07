@@ -98,7 +98,7 @@ bash infra/k8s/tools/monitoring-verify.sh
 
 ### 대시보드를 보존하는 Helm 렌더·업그레이드
 
-2026-11-02 운영 확인 기준 Helm release는 모니터링용 `personal-server-monitoring` 하나이며 차트 88.6.1·revision 7임. Portal·Book·YouTube·Crawler 앱은 개별 Kubernetes YAML로 관리함. 별도 WSL 수집기 4개 자원과 Portal 대시보드 2개도 Git YAML 소유를 유지함. 전체 시스템이나 Book 앱을 Helm으로 전환한 작업이 아님.
+2026-12-07 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `10`을 운영하며 리비전 `9`(`88.6.1`)를 복귀용으로 보존함. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
 
 Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-install.sh --render` 또는 `--render-upgrade`로 설치/업그레이드용 렌더를 검증함. 후자는 `--is-upgrade`를 사용하지만 운영의 저장된 values를 읽지 않는 오프라인 렌더임. stdout은 Secret을 포함할 수 있는 전체 YAML이고 성공 상태는 stderr이므로 Git·공유 로그에 남기지 않음.
 
@@ -106,9 +106,13 @@ Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-insta
 
 업그레이드는 고정 SHA-256의 차트 패키지에서 CRD 10종을 읽고 Helm과 CRD 서버 dry-run을 통과한 뒤 CRD → Helm 순서로 진행함. 초기 Helm이 소유한 두 버전 주석과 CRD 버전 정의만 검토된 소유권 충돌로 처리함. 운영 Prometheus의 control-plane 수집은 kubelet이 회전하는 토큰을 사용하며 admission 인증서 Secret은 기존 형식을 유지함. Telegram 설치 도구의 적용은 대상 차트가 이미 배포된 경우에만 허용함. [업스트림 업그레이드 문서](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-94.5.0/charts/kube-prometheus-stack/UPGRADE.md)
 
+Helm 서버 dry-run은 대시보드 후처리기에 원래 렌더 입력을 전달하고 명령 출력과 오류를 폐기함. 실패는 고정 상태 메시지로 기록하며 CRD 갱신 전에 중단함. [사전 검사 수정 PR #743](https://github.com/Len-Yoon/personal-server/pull/743)
+
 모든 운영자의 Helm 변경은 이 경로로 통일함. post-renderer 없는 직접 Helm 호출은 수정을 보존하지 못함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 정책 검사를 생략하거나 실패를 무시하지 않음.
 
 운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. 실패하면 CRD와 Helm의 실제 상태를 각각 조회하고, 이전 Helm revision으로 복구할 경우에도 새 CRD 위의 호환성을 확인함. Helm 롤백은 CRD를 복구하지 않음. 업그레이드 후에는 기존 PVC와 수집 대상, 규칙 평가, Alertmanager·Relay를 통한 알림 전달을 대조함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 운영 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 참조함.
+
+2026-12-07에는 과거 리비전 1~8과 사용처가 없는 Alertmanager `v0.34.0`, Node Exporter `v1.12.1-distroless`, Prometheus `v3.14.0-distroless` 및 각 이미지 별칭을 정리함. 복귀용 리비전 9의 manifest와 hooks에 필요한 Operator·리로더 `v0.93.1`과 인증서 생성기 `1.8.8`은 보존함. 정리 직후 리비전 9·10 기록과 이미지 참조, 기존 Pod·PVC·과거 시계열이 유지됐고 재부팅 없이 수집 대상 18개와 규칙 224개의 정상 상태를 확인함.
 
 ## Loki 로그 관측 실습
 
