@@ -54,8 +54,10 @@ upgrade_release() (
     --reset-then-reuse-values --values "$RELEASE_VALUES"
     --wait --timeout 10m --post-renderer "$POST_RENDERER"
   )
-  # Keep the preflight render private: Helm release values can contain credentials.
-  if ! helm upgrade "${upgrade[@]}" --dry-run=server --hide-secret >/dev/null; then
+  # Helm 3's --hide-secret inserts comment-only documents before post-rendering.
+  # Keep the regular manifest stream intact and discard both command outputs.
+  if ! helm upgrade "${upgrade[@]}" --dry-run=server >/dev/null 2>&1; then
+    printf '%s\n' 'monitoring_helm_dry_run=FAIL' >&2
     return 1
   fi
   local -a crds=(apply --server-side --field-manager=personal-server-monitoring-crds -f "$workdir/crds.yaml")
