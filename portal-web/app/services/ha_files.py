@@ -22,7 +22,6 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import zipfile
 
-from app.services import upload_requests
 
 SERVICE = "portal-web"
 STATE_KEY = "file-namespace"
@@ -340,6 +339,8 @@ def _occupied(state):
 
 
 def upload_request_status(request_id):
+    from app.services import upload_requests
+
     with _state() as state:
         return upload_requests.status(state.get("upload_requests", {}), request_id)
 
@@ -352,6 +353,8 @@ def save_uploads(path, uploads, *, single=False, receipt=None):
     sizes = []
     with _state(mutate=True) as state:
         if receipt is not None:
+            from app.services import upload_requests
+
             request_id, signature = receipt
             receipts = state.setdefault("upload_requests", {})
             count = upload_requests.prior_count(receipts, request_id, signature)

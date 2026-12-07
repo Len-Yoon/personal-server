@@ -4,6 +4,7 @@ import io
 import os
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -99,6 +100,37 @@ class FileStoreFullPathsTests(unittest.TestCase):
         with self.assertRaises(NotADirectoryError):
             self.store.save_upload('upload.txt', self.upload())
         self.assertEqual(self.store.save_uploads('', [self.upload('a.csv'), self.upload('b.txt')]), 2)
+
+    def test_tracked_upload_syncs_file_and_directory_before_saving_receipt(self):
+        request_id = f'{int(time.time())}-{"a" * 32}'
+        synced = []
+        sync = os.fsync
+
+        def record_sync(fd):
+            stat = os.fstat(fd)
+            synced.append((stat.st_dev, stat.st_ino))
+            sync(fd)
+
+        with patch.object(os, 'fsync', side_effect=record_sync):
+            self.assertEqual(self.store.save_upload_request('', [self.upload()], request_id), 1)
+        target = (self.root / 'upload.txt').stat()
+        root = self.root.stat()
+        self.assertEqual(synced[2:4], [(target.st_dev, target.st_ino), (root.st_dev, root.st_ino)])
+        self.assertEqual(self.store.upload_request_status(request_id), {'status': 'saved', 'count': 1})
+        self.assertEqual(self.store.save_upload_request('', [self.upload()], request_id), 1)
+        with self.archive(['']) as archive:
+            self.assertEqual(archive.namelist(), ['./upload.txt'])
+
+    def test_tracked_upload_records_conflict_and_rejects_empty_batches(self):
+        request_id = f'{int(time.time())}-{"b" * 32}'
+        with self.assertRaises(ValueError):
+            self.store.save_upload_request('', [], request_id)
+        self.assertEqual(self.store.upload_request_status(request_id), {'status': 'missing'})
+        target = self.file('upload.txt')
+        with self.assertRaises(FileExistsError):
+            self.store.save_upload_request('', [self.upload()], request_id)
+        self.assertEqual(target.read_bytes(), b'preserved')
+        self.assertEqual(self.store.upload_request_status(request_id), {'status': 'failed'})
 
     def test_upload_failures_remove_only_new_files(self):
         sentinel = self.file()
