@@ -6,6 +6,7 @@ CHART="prometheus-community/kube-prometheus-stack"
 NAMESPACE="monitoring"
 VERSION="88.6.1"
 VALUES="infra/k8s/monitoring/values.n100.yaml"
+IMAGE_VALUES="infra/k8s/monitoring/images.n100.yaml"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 PREFLIGHT_SCRIPT="${MONITORING_PREFLIGHT_SCRIPT:-$SCRIPT_DIR/monitoring-preflight.sh}"
 POST_RENDERER="$SCRIPT_DIR/monitoring-dashboard-post-renderer.py"
@@ -39,7 +40,7 @@ main() {
     --render|--render-upgrade)
       renderer_ready || { fail; return 1; }
       if [ "$mode" = --render-upgrade ]; then set -- --is-upgrade; else set --; fi
-      if helm template "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" --values "$VALUES" --post-renderer "$POST_RENDERER" "$@"; then
+      if helm template "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" --values "$VALUES" --values "$IMAGE_VALUES" --post-renderer "$POST_RENDERER" "$@"; then
         printf '%s\n' "monitoring_install=PASS" >&2
         return 0
       fi
@@ -69,7 +70,7 @@ main() {
       namespace_created=1
       if helm upgrade --install "$RELEASE" "$CHART" \
         --namespace "$NAMESPACE" --version "$VERSION" \
-        --values "$VALUES" --wait --timeout 10m --post-renderer "$POST_RENDERER"; then
+        --values "$VALUES" --values "$IMAGE_VALUES" --wait --timeout 10m --post-renderer "$POST_RENDERER"; then
         printf '%s\n' "monitoring_install=PASS"
         return 0
       fi
@@ -90,7 +91,7 @@ main() {
       # A historical Helm rollback may predate the manual dashboard corrections.
       # Never uninstall/delete or auto-rollback an existing monitoring release.
       if helm upgrade "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" \
-        --reuse-values --wait --timeout 10m --post-renderer "$POST_RENDERER"; then
+        --reuse-values --values "$IMAGE_VALUES" --wait --timeout 10m --post-renderer "$POST_RENDERER"; then
         printf '%s\n' "monitoring_install=PASS"
         return 0
       fi

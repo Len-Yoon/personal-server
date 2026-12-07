@@ -568,7 +568,8 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertIn(
             "helm upgrade --install personal-server-monitoring prometheus-community/kube-prometheus-stack "
             "--namespace monitoring --version 88.6.1 "
-            "--values infra/k8s/monitoring/values.n100.yaml --wait --timeout 10m",
+            "--values infra/k8s/monitoring/values.n100.yaml "
+            "--values infra/k8s/monitoring/images.n100.yaml --wait --timeout 10m",
             calls,
         )
         self.assertEqual(result.stdout.rstrip().splitlines()[-1], "monitoring_install=PASS")
@@ -669,7 +670,8 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn(
             "helm template personal-server-monitoring prometheus-community/kube-prometheus-stack "
-            "--namespace monitoring --version 88.6.1 --values infra/k8s/monitoring/values.n100.yaml",
+            "--namespace monitoring --version 88.6.1 --values infra/k8s/monitoring/values.n100.yaml "
+            "--values infra/k8s/monitoring/images.n100.yaml",
             calls,
         )
         self.assertNotIn("upgrade", calls)
@@ -697,9 +699,10 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertIn("helm upgrade personal-server-monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --version 88.6.1 --reuse-values", calls)
         self.assertIn("--post-renderer " + str(TOOLS / "monitoring-dashboard-post-renderer.py"), calls)
         upgrade = next(line for line in calls.splitlines() if line.startswith("helm upgrade "))
-        # Fresh-install Git values can disable an active Alertmanager or reset
-        # runtime retention/datasource choices. Upgrades preserve release values.
-        self.assertNotIn("--values", upgrade)
+        # Reuse release values and override only the reviewed image pins.
+        self.assertEqual(upgrade.count("--values "), 1)
+        self.assertIn("--values infra/k8s/monitoring/images.n100.yaml", upgrade)
+        self.assertNotIn("infra/k8s/monitoring/values.n100.yaml", upgrade)
         self.assertNotIn("--set", upgrade)
         for forbidden in ("--atomic", "--install", "uninstall", "UNEXPECTED_MUTATION"):
             self.assertNotIn(forbidden, calls)

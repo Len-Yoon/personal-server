@@ -4,11 +4,57 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from tests._test_support import prepare_service_import
 
 
 class SystemAgentMetricsTests(unittest.TestCase):
+    def test_internal_read_tokens_keep_portal_and_scrape_routes_separate(self):
+        prepare_service_import("system-agent")
+        from app.main import app
+        from fastapi.testclient import TestClient
+
+        portal = "p" * 32
+        scrape = "m" * 32
+        settings = {
+            "SYSTEM_AGENT_REQUIRE_AUTH": "true",
+            "SYSTEM_AGENT_PORTAL_TOKEN": portal,
+            "SYSTEM_AGENT_METRICS_TOKEN": scrape,
+            "DEMO_MODE": "true",
+        }
+        with patch.dict(os.environ, settings), TestClient(app) as client:
+            for path, expected, rejected in (
+                ("/metrics", portal, scrape),
+                ("/recovery-events", portal, scrape),
+                ("/internal/metrics", scrape, portal),
+            ):
+                with self.subTest(path=path):
+                    no_token = client.get(path)
+                    self.assertEqual(no_token.status_code, 401)
+                    self.assertEqual(no_token.headers["WWW-Authenticate"], "Bearer")
+                    self.assertEqual(client.get(path, headers={"Authorization": f"Bearer {rejected}"}).status_code, 401)
+                    self.assertEqual(client.get(path, headers={"Authorization": f"Bearer {expected}"}).status_code, 200)
+            for path in ("/health", "/metrics/demo"):
+                self.assertEqual(client.get(path).status_code, 200)
+
+    def test_required_internal_read_auth_fails_closed_for_invalid_or_shared_tokens(self):
+        prepare_service_import("system-agent")
+        from app.main import app
+        from fastapi.testclient import TestClient
+
+        portal = "p" * 32
+        for scrape in ("", "bad token", portal):
+            settings = {
+                "SYSTEM_AGENT_REQUIRE_AUTH": "1",
+                "SYSTEM_AGENT_PORTAL_TOKEN": portal,
+                "SYSTEM_AGENT_METRICS_TOKEN": scrape,
+            }
+            with self.subTest(scrape_configured=bool(scrape)), patch.dict(os.environ, settings), TestClient(app) as client:
+                for path in ("/metrics", "/recovery-events", "/internal/metrics"):
+                    self.assertEqual(client.get(path).status_code, 503)
+                self.assertEqual(client.get("/health").status_code, 200)
+
     def test_recovery_events_endpoint_returns_recent_allowlisted_records(self):
         """A log's oldest entries and unapproved fields must not cross the bridge."""
         with tempfile.TemporaryDirectory() as tempdir:

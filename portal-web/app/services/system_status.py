@@ -1,4 +1,5 @@
 import os
+import re
 from http.client import HTTPException
 from typing import Any
 from urllib.error import URLError
@@ -12,11 +13,18 @@ DEFAULT_AGENT_URL = "http://system-agent:8010"
 RECOVERY_EVENT_FIELDS = ("timestamp", "component", "event", "status", "action")
 RECOVERY_EVENT_LIMIT = 10
 HEALTH_RESPONSE_MAX_BYTES = 16 * 1024
+_AGENT_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 
 
 def _agent_request(agent_url, path):
     if (backend := runtime()) is None:
-        return f"{agent_url.rstrip('/')}{path}"
+        url = f"{agent_url.rstrip('/')}{path}"
+        token = os.getenv("SYSTEM_AGENT_PORTAL_TOKEN", "")
+        if path in {"/metrics", "/recovery-events"} and _AGENT_TOKEN.fullmatch(token):
+            request = Request(url)
+            request.add_unredirected_header("Authorization", f"Bearer {token}")
+            return request
+        return url
     target = os.getenv("HA_SYSTEM_TARGET_NODE")
     endpoint = os.getenv("HA_SYSTEM_AGENT_URL_" + (target or ""), "").rstrip("/")
     if target not in {"A", "B"} or not endpoint:

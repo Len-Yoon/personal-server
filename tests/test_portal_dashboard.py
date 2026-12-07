@@ -11,6 +11,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler
 from unittest.mock import patch
 
 import httpx
@@ -115,6 +116,40 @@ class PortalDashboardTests(unittest.TestCase):
         self.assertFalse(status["demo_mode"])
         self.assertEqual(status["overall_status"], "unavailable")
         self.assertIn("system_agent_unavailable", status["warnings"])
+
+    def test_agent_portal_token_goes_only_to_direct_protected_reads(self):
+        system_status = self.reload_system_status("")
+        token = "p" * 32
+        endpoint = "http://system-agent:8010"
+
+        with patch.dict(os.environ, {"SYSTEM_AGENT_PORTAL_TOKEN": token}), patch.object(system_status, "runtime", return_value=None):
+            for path in ("/metrics", "/recovery-events"):
+                with self.subTest(path=path):
+                    request = system_status._agent_request(endpoint, path)
+                    self.assertEqual(request.full_url, endpoint + path)
+                    self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")
+                    redirected = HTTPRedirectHandler().redirect_request(
+                        request, None, 302, "Found", {}, "http://different-host.test/",
+                    )
+                    self.assertIsNone(redirected.get_header("Authorization"))
+            self.assertEqual(system_status._agent_request(endpoint, "/health"), endpoint + "/health")
+
+        with patch.dict(os.environ, {"SYSTEM_AGENT_PORTAL_TOKEN": ""}), patch.object(system_status, "runtime", return_value=None):
+            self.assertEqual(system_status._agent_request(endpoint, "/metrics"), endpoint + "/metrics")
+
+    def test_agent_portal_token_does_not_replace_ha_node_scope(self):
+        system_status = self.reload_system_status("")
+        settings = {
+            "SYSTEM_AGENT_PORTAL_TOKEN": "p" * 32,
+            "HA_SYSTEM_TARGET_NODE": "A",
+            "HA_SYSTEM_AGENT_URL_A": "http://ha-agent.test",
+        }
+        with patch.dict(os.environ, settings), patch.object(system_status, "runtime", return_value=object()):
+            request = system_status._agent_request("http://local-agent.test", "/metrics")
+
+        self.assertEqual(request.full_url, "http://ha-agent.test/metrics")
+        self.assertEqual(request.get_header("X-ha-target-node"), "A")
+        self.assertIsNone(request.get_header("Authorization"))
 
     def test_search_result_relative_urls_are_prefixed(self):
         prepare_service_import("portal-web")

@@ -411,7 +411,7 @@ class VerifyChangeScopeTests(unittest.TestCase):
         self.assertEqual(evidence["missing_checks"], [])
 
     def test_approved_caddy_runtime_files_require_full_validation(self):
-        paths = ("docker-compose.n100.yml", "caddy/Caddyfile")
+        paths = ("docker-compose.n100.yml", "caddy/Caddyfile", "caddy/Dockerfile")
         code, evidence = run_scope(*paths, executed_checks=("maintenance",))
         self.assertEqual(code, 2)
         self.assertEqual(evidence["blocked_files"], [])

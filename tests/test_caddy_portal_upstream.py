@@ -85,6 +85,13 @@ class CaddyPortalUpstreamContractTest(unittest.TestCase):
         self.assertIn("respond @trade_readiness 404", trade)
         self.assertEqual(caddyfile.count("respond @trade_readiness"), 1)
 
+    def test_public_trade_proxy_keeps_ingestion_internal(self):
+        caddyfile = (ROOT / "caddy/Caddyfile").read_text(encoding="utf-8")
+        trade = _site_block(caddyfile, "http://trades.len.pe.kr:8088")
+        self.assertIn("@trade_ingestion path /trades/import /trades/import/", trade)
+        self.assertIn("respond @trade_ingestion 404", trade)
+        self.assertEqual(caddyfile.count("respond @trade_ingestion"), 1)
+
     def test_n100_caddy_does_not_wait_for_k3s_book_memo_rollback_container(self):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
         caddy = compose[compose.index("  caddy:"):]

@@ -8,6 +8,7 @@
         resolvers 1.1.1.1 1.0.0.1
     }
     encode zstd gzip
+    header Strict-Transport-Security "max-age=86400"
 }
 
 (portal_file_upload_limit) {
@@ -64,8 +65,11 @@ books.len.pe.kr {
 # Cloudflare terminates public HTTPS. This origin is published on loopback only.
 http://trades.len.pe.kr:8088 {
     encode zstd gzip
+    header Strict-Transport-Security "max-age=86400"
     @trade_readiness path /ready /ready/
     respond @trade_readiness 404
+    @trade_ingestion path /trades/import /trades/import/
+    respond @trade_ingestion 404
     reverse_proxy {env.TRADE_RESULTS_UPSTREAM} {
         header_up X-Forwarded-Proto https
     }
