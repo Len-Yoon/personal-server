@@ -102,11 +102,13 @@ bash infra/k8s/tools/monitoring-verify.sh
 
 Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-install.sh --render` 또는 `--render-upgrade`로 설치/업그레이드용 렌더를 검증함. 후자는 `--is-upgrade`를 사용하지만 운영의 저장된 values를 읽지 않는 오프라인 렌더임. stdout은 Secret을 포함할 수 있는 전체 YAML이고 성공 상태는 stderr이므로 Git·공유 로그에 남기지 않음.
 
-실제 운영 승인을 받고 정확한 검증 커밋을 동기화한 뒤에만 `bash infra/k8s/tools/monitoring-install.sh --upgrade`를 사용함. 이 경로는 기존 deployed release·이름·namespace·차트 88.6.1을 확인하고 `--reuse-values`로 운영 release 값을 유지함. 신규 설치용 values를 다시 입력하지 않으며, 운영 값 변경은 별도 검토 대상임. 신규 설치용 `--apply`는 기존 namespace 거부를 유지함. 두 실행 및 두 렌더 모두 같은 `monitoring-dashboard-post-renderer.py`를 사용하여 Helm 소유 대시보드 17개 data 값만 변환함. Portal 두 대시보드는 기존 Git YAML 소유를 유지함.
+실제 운영 승인을 받고 정확한 검증 커밋을 동기화한 뒤에만 `bash infra/k8s/tools/monitoring-install.sh --upgrade`를 사용함. deployed 상태의 모니터링 release에서 88.6.1 → 94.5.0 전환과 94.5.0 재적용을 지원함. `--reset-then-reuse-values`로 새 기본값 위에 운영 사용자 값과 검토한 release override를 적용함. 신규 설치용 `--apply`는 기존 namespace 거부를 유지함. 설치·업그레이드·렌더와 Telegram 설치 도구는 공통 후처리기를 사용하여 Helm 소유 대시보드 17개의 data 값을 보존함. Portal 대시보드 2개는 Git YAML 소유를 유지함.
+
+업그레이드는 고정 SHA-256의 차트 패키지에서 CRD 10종을 읽고 Helm과 CRD 서버 dry-run을 통과한 뒤 CRD → Helm 순서로 진행함. 초기 Helm이 소유한 두 버전 주석과 CRD 버전 정의만 검토된 소유권 충돌로 처리함. 운영 Prometheus의 control-plane 수집은 kubelet이 회전하는 토큰을 사용하며 admission 인증서 Secret은 기존 형식을 유지함. Telegram 설치 도구의 적용은 대상 차트가 이미 배포된 경우에만 허용함. [업스트림 업그레이드 문서](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-94.5.0/charts/kube-prometheus-stack/UPGRADE.md)
 
 모든 운영자의 Helm 변경은 이 경로로 통일함. post-renderer 없는 직접 Helm 호출은 수정을 보존하지 못함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 정책 검사를 생략하거나 실패를 무시하지 않음.
 
-운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. `--upgrade`는 기존 release를 삭제하거나 옛 revision으로 자동 복귀하지 않으며, 실패 시 부분 적용 가능성이 있으므로 상태·대시보드 key를 조회하고 승인된 복구 절차로 처리함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 실제 운영 완료 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 구분해 참조함.
+운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. 실패하면 CRD와 Helm의 실제 상태를 각각 조회하고, 이전 Helm revision으로 복구할 경우에도 새 CRD 위의 호환성을 확인함. Helm 롤백은 CRD를 복구하지 않음. 업그레이드 후에는 기존 PVC와 수집 대상, 규칙 평가, Alertmanager·Relay를 통한 알림 전달을 대조함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 운영 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 참조함.
 
 ## Loki 로그 관측 실습
 

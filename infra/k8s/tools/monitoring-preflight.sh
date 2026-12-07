@@ -8,6 +8,7 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 VALUES_FILE="$REPO_ROOT/infra/k8s/monitoring/values.n100.yaml"
+VERSION="94.5.0"
 overall=0
 
 fail_check() {
@@ -42,9 +43,9 @@ fi
 chart_metadata=""
 if ! command -v helm >/dev/null 2>&1; then
   fail_check chart helm_missing
-elif ! chart_metadata="$(helm show chart prometheus-community/kube-prometheus-stack --version 88.6.1 2>/dev/null)"; then
+elif ! chart_metadata="$(helm show chart prometheus-community/kube-prometheus-stack --version "$VERSION" 2>/dev/null)"; then
   fail_check chart unavailable
-elif ! printf '%s\n' "$chart_metadata" | awk -F ': *' '$1 == "version" && $2 == "88.6.1" { found=1 } END { exit(found ? 0 : 1) }'; then
+elif ! printf '%s\n' "$chart_metadata" | awk -F ': *' -v version="$VERSION" '$1 == "version" && $2 == version { found=1 } END { exit(found ? 0 : 1) }'; then
   fail_check chart unexpected_version
 fi
 
@@ -56,7 +57,7 @@ elif ! printf '%s\n' "$disk_usage" | awk 'NR > 1 && $4 ~ /^[0-9]+$/ && ($4 + 0) 
 fi
 
 if [ "$overall" -eq 0 ]; then
-  printf 'chart_version=88.6.1\n'
+  printf 'chart_version=%s\n' "$VERSION"
   printf 'monitoring_preflight=PASS\n'
   exit 0
 fi

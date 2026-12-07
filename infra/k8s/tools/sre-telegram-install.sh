@@ -4,11 +4,13 @@ set -Eeuo pipefail
 RELEASE="personal-server-monitoring"
 CHART="prometheus-community/kube-prometheus-stack"
 NAMESPACE="monitoring"
-VERSION="88.6.1"
+VERSION="94.5.0"
 IMAGE="personal-server-sre-telegram-relay:latest"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
 BASE_VALUES="$REPO_ROOT/infra/k8s/monitoring/values.n100.yaml"
+RELEASE_VALUES="$REPO_ROOT/infra/k8s/monitoring/release.n100.yaml"
+POST_RENDERER="$SCRIPT_DIR/monitoring-dashboard-post-renderer.py"
 ALERTMANAGER_VALUES="$REPO_ROOT/infra/k8s/sre-telegram/alertmanager-values.yaml"
 RELAY_BASE="$REPO_ROOT/infra/k8s/sre-telegram/base.yaml"
 PROMETHEUS_RULE="$REPO_ROOT/infra/k8s/sre-telegram/prometheus-rule.yaml"
@@ -38,7 +40,8 @@ usage() {
 render() {
   require_alertmanager_contract || return 1
   helm template "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" \
-    --values "$BASE_VALUES" --values "$ALERTMANAGER_VALUES" >/dev/null || return 1
+    --values "$BASE_VALUES" --values "$RELEASE_VALUES" --values "$ALERTMANAGER_VALUES" \
+    --post-renderer "$POST_RENDERER" >/dev/null || return 1
   sudo k3s kubectl apply --dry-run=client -f "$RELAY_BASE" >/dev/null || return 1
   sudo k3s kubectl apply --dry-run=client -f "$PROMETHEUS_RULE" >/dev/null
 }
@@ -236,6 +239,22 @@ print(revision)
 ' <<< "$status") || return 1
 }
 
+require_current_chart() {
+  local releases
+  releases=$(helm list --namespace "$NAMESPACE" --all --filter "^$RELEASE$" --output json 2>/dev/null) || return 1
+  python3 -c '
+import json
+import sys
+
+releases = json.load(sys.stdin)
+if len(releases) != 1 or any(releases[0].get(key) != value for key, value in {
+    "name": sys.argv[1], "namespace": sys.argv[2], "status": "deployed",
+    "chart": "kube-prometheus-stack-" + sys.argv[3],
+}.items()):
+    sys.exit(1)
+' "$RELEASE" "$NAMESPACE" "$VERSION" <<< "$releases"
+}
+
 verify_or_restore_helm_release() {
   local status
   [ -n "$HELM_PREVIOUS_REVISION" ] || return 1
@@ -274,6 +293,8 @@ apply() {
   [ -n "$alertmanager_config_file" ] || return 1
   INSTALL_STAGE="preflight"
   "$PREFLIGHT_SCRIPT" --alertmanager-config-file "$alertmanager_config_file" >/dev/null 2>&1 || return 1
+  INSTALL_STAGE="helm_chart"
+  require_current_chart || return 1
   INSTALL_STAGE="runtime_secret_contract"
   require_secret_contract sre-telegram-relay-runtime telegram_bot_token allowed_chat_id alertmanager_auth_token || return 1
   INSTALL_STAGE="alertmanager_secret_contract"
@@ -297,7 +318,8 @@ apply() {
   INSTALL_STAGE="helm_upgrade"
   HELM_UPGRADE_STARTED=1
   helm upgrade "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" \
-    --values "$ALERTMANAGER_VALUES" --reuse-values --atomic --wait --timeout 10m || return 1
+    --reset-then-reuse-values --values "$RELEASE_VALUES" --values "$ALERTMANAGER_VALUES" \
+    --post-renderer "$POST_RENDERER" --atomic --wait --timeout 10m || return 1
 }
 
 main() {

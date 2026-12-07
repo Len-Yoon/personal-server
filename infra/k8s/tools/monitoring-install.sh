@@ -4,7 +4,9 @@ set -Eeuo pipefail
 RELEASE="personal-server-monitoring"
 CHART="prometheus-community/kube-prometheus-stack"
 NAMESPACE="monitoring"
-VERSION="88.6.1"
+VERSION="94.5.0"
+UPGRADE_FROM="88.6.1"
+CHART_SHA256="e55d5d2b3293cc6724c0a7296e523570c6146ef9b0c93166665b9b52b273f16b"
 VALUES="infra/k8s/monitoring/values.n100.yaml"
 RELEASE_VALUES="infra/k8s/monitoring/release.n100.yaml"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -20,8 +22,64 @@ existing_release_ready() {
   status=$(helm status "$RELEASE" --namespace "$NAMESPACE" --output json 2>/dev/null) || return 1
   printf '%s' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,dict) and d.get("name")=="personal-server-monitoring" and d.get("namespace")=="monitoring" and d.get("info",{}).get("status")=="deployed" else 1)' >/dev/null 2>&1 || return 1
   listing=$(helm list --namespace "$NAMESPACE" --all --filter '^personal-server-monitoring$' --output json 2>/dev/null) || return 1
-  printf '%s' "$listing" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,list) and len(d)==1 and isinstance(d[0],dict) and all(d[0].get(k)==v for k,v in {"name":"personal-server-monitoring","namespace":"monitoring","status":"deployed","chart":"kube-prometheus-stack-88.6.1"}.items()) else 1)' >/dev/null 2>&1
+  printf '%s' "$listing" | python3 -c '
+import json
+import sys
+
+releases = json.load(sys.stdin)
+if not isinstance(releases, list) or len(releases) != 1 or not isinstance(releases[0], dict):
+    sys.exit(1)
+release = releases[0]
+if any(release.get(key) != value for key, value in {
+    "name": "personal-server-monitoring", "namespace": "monitoring", "status": "deployed"
+}.items()):
+    sys.exit(1)
+if release.get("chart") not in {f"kube-prometheus-stack-{version}" for version in sys.argv[1:]}:
+    sys.exit(1)
+' "$UPGRADE_FROM" "$VERSION" >/dev/null 2>&1
 }
+
+upgrade_release() (
+  local workdir archive
+  workdir=$(mktemp -d) || return 1
+  trap 'rm -rf -- "$workdir"' EXIT
+  archive="$workdir/kube-prometheus-stack-$VERSION.tgz"
+  helm pull "$CHART" --version "$VERSION" --destination "$workdir" || return 1
+  printf '%s  %s\n' "$CHART_SHA256" "$archive" | sha256sum --check --status || return 1
+  helm show crds "$archive" > "$workdir/crds.yaml" || return 1
+  [ "$(grep -c '^kind: CustomResourceDefinition$' "$workdir/crds.yaml")" -eq 10 ] || return 1
+
+  local -a upgrade=(
+    "$RELEASE" "$archive" --namespace "$NAMESPACE"
+    --reset-then-reuse-values --values "$RELEASE_VALUES"
+    --wait --timeout 10m --post-renderer "$POST_RENDERER"
+  )
+  # Keep the preflight render private: Helm release values can contain credentials.
+  if ! helm upgrade "${upgrade[@]}" --dry-run=server --hide-secret >/dev/null; then
+    return 1
+  fi
+  local -a crds=(apply --server-side --field-manager=personal-server-monitoring-crds -f "$workdir/crds.yaml")
+  if ! sudo -n k3s kubectl "${crds[@]}" --dry-run=server >"$workdir/crd-check" 2>&1; then
+    # The source chart owns the old CRD schemas. Only transfer its reviewed fields.
+    if ! awk '
+      /^Apply failed with [0-9]+ conflicts?: conflicts? with "helm" using apiextensions.k8s.io\/v1:$/ { conflict=1; next }
+      /^- \.metadata\.annotations\.(controller-gen\.kubebuilder\.io\/version|operator\.prometheus\.io\/version)$/ { next }
+      /^- \.spec\.versions$/ { next }
+      /^You may|^Please review|^are the ways you can resolve this warning:$/ { next }
+      /^See https:|^\* |^  |^customresourcedefinition\.apiextensions\.k8s\.io\// { next }
+      NF { unexpected=1 }
+      END { exit (!conflict || unexpected) }
+    ' "$workdir/crd-check"; then
+      cat "$workdir/crd-check" >&2
+      return 1
+    fi
+    crds+=(--force-conflicts)
+    sudo -n k3s kubectl "${crds[@]}" --dry-run=server >/dev/null || return 1
+  fi
+  sudo -n k3s kubectl "${crds[@]}" || return 1
+  sudo -n k3s kubectl wait --for=condition=Established --timeout=90s -f "$workdir/crds.yaml" || return 1
+  helm upgrade "${upgrade[@]}" >/dev/null
+)
 
 fail() {
   printf '%s\n' "monitoring_install=FAIL" >&2
@@ -90,8 +148,7 @@ main() {
       fi
       # A historical Helm rollback may predate the manual dashboard corrections.
       # Never uninstall/delete or auto-rollback an existing monitoring release.
-      if helm upgrade "$RELEASE" "$CHART" --namespace "$NAMESPACE" --version "$VERSION" \
-        --reuse-values --values "$RELEASE_VALUES" --wait --timeout 10m --post-renderer "$POST_RENDERER"; then
+      if upgrade_release; then
         printf '%s\n' "monitoring_install=PASS"
         return 0
       fi

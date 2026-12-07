@@ -16,6 +16,11 @@ grafana:
       tag: "2.14.3"
       sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
 prometheus:
+  # Reuse the kubelet-rotated projected token for control-plane scrapes.
+  serviceAccount:
+    createTokenSecret: false
+  controlPlaneScrapeClass:
+    enabled: true
   prometheusSpec:
     version: "v3.16.0"
     image:
@@ -31,3 +36,8 @@ alertmanager:
       repository: prometheus/alertmanager
       tag: "v0.35.1"
       sha: "03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09"
+prometheusOperator:
+  admissionWebhooks:
+    patch:
+      # Keep the existing certificate Secret and its legacy keys.
+      secretType: ""
