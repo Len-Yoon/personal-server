@@ -104,7 +104,7 @@ spec:
             # would let kubelet change ownership/modes on the mounted Portal PVCs.
             - name: prepare-writable-scratch
               # Keep both template images aligned with pvc-backup-sequence.py.
-              image: docker.io/library/personal-server-portal-pvc-backup@sha256:1762028ba49cdc4ffcb22f1ebf8ce2f7ac29aed9d103e78dce3895d933195543
+              image: docker.io/library/personal-server-portal-pvc-backup@sha256:ddd4988b88655f6ce1881d163588b9247e380759198a3fb358553293bd9be670
               imagePullPolicy: Never
               command: ["/bin/sh", "-ec", "chown 10001:10001 /work /tmp /run/rclone-config && chmod 0700 /work /tmp /run/rclone-config"]
               securityContext:
@@ -125,7 +125,7 @@ spec:
                   mountPath: /run/rclone-config
           containers:
             - name: backup
-              image: docker.io/library/personal-server-portal-pvc-backup@sha256:1762028ba49cdc4ffcb22f1ebf8ce2f7ac29aed9d103e78dce3895d933195543
+              image: docker.io/library/personal-server-portal-pvc-backup@sha256:ddd4988b88655f6ce1881d163588b9247e380759198a3fb358553293bd9be670
               imagePullPolicy: Never
               command: [/opt/personal-server/portal-pvc-backup-verify.sh, --go]
               env:

@@ -37,15 +37,12 @@ class Stage:
     status_namespace: str = NAMESPACE
 
 
-# Keep rejecting the pre-online image even after changing the default Portal image.
-PORTAL_QUIESCED_ONLY_DIGEST = "sha256:ddd4988b88655f6ce1881d163588b9247e380759198a3fb358553293bd9be670"
-
 # Portal's init/main template images must change together with this digest.
 STAGES = {
-    "portal": Stage("portal-pvc-backup", "/opt/personal-server/portal-pvc-backup-verify.sh", "portal-pvc-backup-runtime", ("portal-web-files-dynamic", "portal-web-state-dynamic"), "docker.io/library/personal-server-portal-pvc-backup@sha256:1762028ba49cdc4ffcb22f1ebf8ce2f7ac29aed9d103e78dce3895d933195543", "sre-telegram-backup-status", "monitoring"),
-    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:60ef86948064dd5e7a6078caa0af79aa00f2164c8eee4e4f1f321fb92b03255f", "book-pvc-backup-state"),
-    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:3564d6af6f6cc691d3c82f7cfd42d55573a70f9bd287660c6d00295dc0142f6c", "youtube-pvc-backup-state"),
-    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:3127c1a21f03e6d82000edf1a4de369ca512cbe7552eb615daffc542a404e306", "crawler-pvc-backup-state"),
+    "portal": Stage("portal-pvc-backup", "/opt/personal-server/portal-pvc-backup-verify.sh", "portal-pvc-backup-runtime", ("portal-web-files-dynamic", "portal-web-state-dynamic"), "docker.io/library/personal-server-portal-pvc-backup@sha256:ddd4988b88655f6ce1881d163588b9247e380759198a3fb358553293bd9be670", "sre-telegram-backup-status", "monitoring"),
+    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:2474ed60dcd3b62303a3f31f390dabc00521796738d9a1c22520456ba3016a0f", "book-pvc-backup-state"),
+    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:112fb013cfc3ead26793089098070ce6bbfb7708a29934d61104db2d794cf6e3", "youtube-pvc-backup-state"),
+    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:b2722da15fadd98bee430ef1b943d19b1185c48526457fd7f08d19138283ecda", "crawler-pvc-backup-state"),
 }
 
 SECRET_ITEMS = [
@@ -109,7 +106,7 @@ def portal_online_image(value):
     if not isinstance(value, str) or not re.fullmatch(
             r"(?:[a-z0-9.-]+(?::[0-9]+)?/)?[a-z0-9]+(?:[._/-]+[a-z0-9]+)*@sha256:[0-9a-f]{64}", value):
         raise SafetyError("Portal online image must be an explicit repository digest")
-    if value.rsplit("@", 1)[1] == PORTAL_QUIESCED_ONLY_DIGEST:
+    if value.rsplit("@sha256:", 1)[1] == STAGES["portal"].image.rsplit("@sha256:", 1)[1]:
         raise SafetyError("the known legacy image does not support online capture")
     return value
 
