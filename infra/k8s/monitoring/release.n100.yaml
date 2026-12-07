@@ -15,3 +15,19 @@ grafana:
     image:
       tag: "2.14.3"
       sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
+prometheus:
+  prometheusSpec:
+    version: "v3.16.0"
+    image:
+      registry: quay.io
+      repository: prometheus/prometheus
+      tag: "v3.16.0-distroless"
+      sha: "9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+alertmanager:
+  alertmanagerSpec:
+    version: "v0.35.1"
+    image:
+      registry: quay.io
+      repository: prometheus/alertmanager
+      tag: "v0.35.1"
+      sha: "03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09"
