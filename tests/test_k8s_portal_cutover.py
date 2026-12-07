@@ -89,6 +89,25 @@ class PortalCutoverContractTest(unittest.TestCase):
         self.assertTrue(SCRIPT.is_file())
         self.assertTrue(SCRIPT.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash"))
 
+    def test_system_agent_credentials_are_scoped_to_their_runtime_consumers(self):
+        compose = (SCRIPT.parents[3] / "docker-compose.n100.yml").read_text(encoding="utf-8")
+        path = "${HOME}/.config/personal-server/system-agent-auth.env"
+        agent = compose.split("\n  system-agent:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertEqual(compose.count(path), 1)
+        self.assertIn(f"env_file:\n      - path: {path}\n        required: false", agent)
+
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn(
+            "- name: SYSTEM_AGENT_PORTAL_TOKEN\n"
+            "              valueFrom:\n"
+            "                secretKeyRef:\n"
+            "                  name: system-agent-portal-auth\n"
+            "                  key: bearer_token\n"
+            "                  optional: true",
+            text,
+        )
+        self.assertNotIn("SYSTEM_AGENT_METRICS_TOKEN", text)
+
     def test_default_timeout_allows_compose_bridge_services_to_start(self):
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertIn('TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"', text)
