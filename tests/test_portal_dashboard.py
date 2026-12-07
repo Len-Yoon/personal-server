@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import HTTPRedirectHandler
@@ -1320,6 +1321,51 @@ class PortalUsabilityTests(unittest.TestCase):
             self.assertEqual(blocked.status_code, 409)
             self.assertNotIn("uploaded", blocked.json())
 
+    def test_upload_request_reports_saved_and_replays_without_writing_again(self):
+        app = PortalDashboardTests().load_app()
+        request_id = f"{int(time.time())}-" + "a" * 32
+        headers = {"Accept": "application/json", "Origin": "http://testserver"}
+        with tempfile.TemporaryDirectory() as directory, TestClient(app) as client, \
+                patch("app.routers.files._has_file_access", return_value=True), \
+                patch("app.routers.files.file_store.STORAGE_PATH", Path(directory)):
+            url = f"/files/uploads/{request_id}"
+            self.assertEqual(client.get(url).json(), {"status": "missing"})
+            def send(content=b"once"):
+                return client.post("/files/uploads", headers=headers, data={"request_id": request_id},
+                                   files={"uploads": ("saved.txt", content)})
+            self.assertEqual(send().json(), {"uploaded": True, "count": 1})
+            with patch("app.routers.files._has_file_access", return_value=False), \
+                    patch("app.routers.files._file_access_password", return_value="configured"):
+                self.assertEqual(client.get(url).status_code, 401)
+            recovered = client.get(url)
+            self.assertEqual(recovered.headers["cache-control"], "no-store")
+            self.assertEqual(recovered.json(), {"status": "saved", "count": 1})
+            Path(directory, "saved.txt").rename(Path(directory, "moved.txt"))
+            self.assertEqual(send().json(), {"uploaded": True, "count": 1})
+            self.assertFalse(Path(directory, "saved.txt").exists())
+            self.assertEqual(Path(directory, "moved.txt").read_bytes(), b"once")
+            self.assertEqual(send(b"different").status_code, 409)
+            archive = client.post("/files/download-bulk", headers=headers, data={"paths": "/"})
+            self.assertEqual(archive.status_code, 200)
+            with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+                self.assertEqual(bundle.namelist(), ["/moved.txt"])
+
+    def test_upload_request_stays_pending_after_an_unexpected_storage_error(self):
+        app = PortalDashboardTests().load_app()
+        request_id = f"{int(time.time())}-" + "c" * 32
+        headers = {"Accept": "application/json", "Origin": "http://testserver"}
+        with tempfile.TemporaryDirectory() as directory, TestClient(app) as client, \
+                patch("app.routers.files._has_file_access", return_value=True), \
+                patch("app.routers.files.file_store.STORAGE_PATH", Path(directory)), \
+                patch("app.routers.files.file_store._save_uploads", side_effect=OSError) as failing:
+            def send():
+                return client.post("/files/uploads", headers=headers, data={"request_id": request_id},
+                                   files={"uploads": ("uncertain.txt", b"once")})
+            self.assertEqual(send().status_code, 503)
+            self.assertEqual(client.get(f"/files/uploads/{request_id}").json(), {"status": "pending"})
+            self.assertEqual(send().status_code, 503)
+            failing.assert_called_once()
+
     def test_browser_helpers_use_same_origin_relative_urls_behind_https_proxy(self):
         app = PortalDashboardTests().load_app()
         with TestClient(app) as client, patch("app.routers.files._has_file_access", return_value=True):
@@ -1353,13 +1399,15 @@ global.XMLHttpRequest = class {
  constructor() { this.upload = {}; lastXHR = this; }
  open(method, path) { assert.equal(method, 'POST'); assert.equal(path, '/files/uploads'); }
  setRequestHeader(key, value) { assert.equal(key, 'Accept'); assert.equal(value, 'application/json'); }
- send() {}
+ send(body) { this.body = body; }
 };
 (async () => {
 const progress = {value: 0, removeAttribute() {delete this.value;}};
 const status = {textContent: ''}; const feedback = {hidden: true};
 const button = {disabled: false}; const input = {disabled: false, value: 'chosen'};
-const upload = ux.createUploader({progress, status, feedback, button, input});
+let retryUpload;
+const retryControl = {hidden: true, addEventListener: (_, handler) => retryUpload = handler};
+const upload = ux.createUploader({progress, status, feedback, button, input, retry: retryControl});
 const file = new Blob(['test']);
 const pending = upload([file], 'folder');
 const xhr = lastXHR;
@@ -1379,8 +1427,24 @@ lastXHR.onload(); assert.equal(await success, false); assert.equal(reloads, 0);
 const saved = upload([file], '');
 lastXHR.status = 200; lastXHR.responseText = '{"uploaded":true}'; lastXHR.responseURL = 'https://portal.example/files/uploads';
 lastXHR.onload(); assert.equal(await saved, true); assert.equal(reloads, 1);
-const timeout = upload([file], ''); lastXHR.ontimeout(); assert.equal(await timeout, false);
-assert.match(status.textContent, /저장 여부/); assert.equal(button.disabled, false);
+let stored = "missing";
+let submitted;
+global.fetch = async (url) => {
+    assert.equal(url, '/files/uploads/' + submitted);
+    return {ok: true, json: async () => ({status: stored, count: 1})};
+};
+const timeout = upload([file], 'folder');
+submitted = lastXHR.body.get('request_id');
+lastXHR.ontimeout();
+assert.equal(await timeout, false); assert.equal(retryControl.hidden, false);
+const repeat = retryUpload();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(lastXHR.body.get('request_id'), submitted);
+assert.equal(lastXHR.body.get('path'), 'folder');
+stored = "saved";
+lastXHR.onerror();
+assert.equal(await repeat, true); assert.equal(reloads, 2);
+assert.equal(retryControl.hidden, true); assert.equal(button.disabled, false);
 assert.match(ux.uploadError(400, '파일은 10MB 이하만 업로드할 수 있습니다.'), /10MB/);
 assert.match(ux.uploadError(409), /같은 이름/);
 assert.doesNotMatch(ux.uploadError(400, '/secret/path token'), /secret/);

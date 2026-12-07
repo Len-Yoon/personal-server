@@ -57,6 +57,7 @@
       </select>
       <button class="primary" type="submit">보기</button>
       <a class="secondary export-link" href="/reports/monthly.csv?month={{ report.month.isoformat() }}">CSV 다운로드</a>
+      <a class="secondary export-link" href="/reports/monthly.csv?month={{ report.month.isoformat() }}&amp;include_review=true">복기 포함 CSV 다운로드</a>
     </form>
   </div>
   <dl class="kpis">

@@ -455,16 +455,21 @@ def _analytics(trades):
     }
 
 
-def _csv_symbol(symbol):
-    # A symbol is text even when it starts with a spreadsheet formula prefix.
-    return "'" + symbol if symbol.startswith(("=", "+", "-", "@")) else symbol
+def _csv_text(value):
+    # Keep imported symbols and user-written notes as spreadsheet text.
+    if value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+        return "'" + value
+    return value
 
 
-def monthly_csv(month: date):
+def monthly_csv(month: date, *, include_review: bool = False):
     csv_file = io.StringIO(newline="")
     writer = csv.writer(csv_file)
-    writer.writerow(["티켓", "종목", "방향", "진입 시각 (KST)", "청산 시각 (KST)",
-                     "거래 손익", "수수료", "스왑", "순손익", "통화"])
+    columns = ["티켓", "종목", "방향", "진입 시각 (KST)", "청산 시각 (KST)",
+               "거래 손익", "수수료", "스왑", "순손익", "통화"]
+    if include_review:
+        columns.extend(("복기 메모", "복기 태그"))
+    writer.writerow(columns)
     month = month.replace(day=1)
     items = []
     trades, _ = _visible_ledger(_path())
@@ -474,9 +479,14 @@ def monthly_csv(month: date):
             items.append({**trade, "closed_kst": closed})
     for trade in sorted(items, key=_chronological):
         opened = datetime.fromisoformat(trade["opened_at"]).astimezone(KST)
-        writer.writerow([trade["ticket"], _csv_symbol(trade["symbol"]), trade["side"],
-                         opened.isoformat(sep=" "), trade["closed_kst"].isoformat(sep=" "),
-                         *(trade[key] for key in MONEY), format(_net(trade), "f"), trade["currency"]])
+        row = [trade["ticket"], _csv_text(trade["symbol"]), trade["side"],
+               opened.isoformat(sep=" "), trade["closed_kst"].isoformat(sep=" "),
+               *(trade[key] for key in MONEY), format(_net(trade), "f"), trade["currency"]]
+        if include_review:
+            review = trade.get("review", {})
+            row.extend((_csv_text(review.get("note", "")),
+                        " · ".join(REVIEW_TAGS[tag] for tag in review.get("tags", ()))))
+        writer.writerow(row)
     return csv_file.getvalue().encode("utf-8-sig")
 
 

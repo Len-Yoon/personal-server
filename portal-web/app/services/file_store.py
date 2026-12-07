@@ -11,7 +11,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.services import ha_files
+from app.services import ha_files, upload_requests
 from app.services.security import append_security_event
 
 
@@ -183,7 +183,7 @@ def _remove_owned_upload(parent_fd: int, filename: str, created: os.stat_result)
 
 
 @contextmanager
-def _save_upload(relative_path: str, upload: Any, budget: list[int]) -> Iterator[int]:
+def _save_upload(relative_path: str, upload: Any, budget: list[int], *, durable=False) -> Iterator[int]:
     ensure_storage()
     directory = _safe_path(relative_path)
     if not directory.is_dir():
@@ -219,6 +219,9 @@ def _save_upload(relative_path: str, upload: Any, budget: list[int]) -> Iterator
                             raise ValueError(f"파일은 {MAX_UPLOAD_BYTES // CHUNK_SIZE}MB 이하만 업로드할 수 있습니다.")
                         _reserve_upload_bytes(budget, len(chunk))
                         output.write(chunk)
+                if durable:
+                    os.fsync(descriptor)
+                    os.fsync(parent_fd)
                 append_security_event(
                     "file_uploaded",
                     path=str(Path(relative_path) / filename),
@@ -243,7 +246,7 @@ def save_uploads(relative_path: str, uploads: list[Any]) -> int:
         return _save_uploads(relative_path, uploads, budget)
 
 
-def _save_uploads(relative_path: str, uploads: list[Any], budget: list[int]) -> int:
+def _save_uploads(relative_path: str, uploads: list[Any], budget: list[int], *, durable=False) -> int:
     if len(uploads) > MAX_UPLOAD_FILES:
         raise ValueError(f"한 번에 최대 {MAX_UPLOAD_FILES}개 파일만 업로드할 수 있습니다.")
 
@@ -251,7 +254,7 @@ def _save_uploads(relative_path: str, uploads: list[Any], budget: list[int]) -> 
     total_size = 0
     with ExitStack() as pending_uploads:
         for upload in uploads:
-            size = pending_uploads.enter_context(_save_upload(relative_path, upload, budget))
+            size = pending_uploads.enter_context(_save_upload(relative_path, upload, budget, durable=durable))
             saved_count += 1
             total_size += size
             if total_size > MAX_UPLOAD_TOTAL_BYTES:
@@ -259,6 +262,45 @@ def _save_uploads(relative_path: str, uploads: list[Any], budget: list[int]) -> 
                     f"일괄 업로드 파일의 합계는 {MAX_UPLOAD_TOTAL_BYTES // CHUNK_SIZE}MB 이하만 허용됩니다."
                 )
     return saved_count
+
+
+def upload_request_status(request_id):
+    upload_requests.validate(request_id)
+    if ha_files.enabled():
+        return ha_files.upload_request_status(request_id)
+    with _open_storage_item("") as root_fd:
+        return upload_requests.status(upload_requests.read_local(root_fd), request_id)
+
+
+def save_upload_request(path, uploads, request_id):
+    upload_requests.validate(request_id)
+    if not 0 < len(uploads) <= MAX_UPLOAD_FILES:
+        raise ValueError(f"한 번에 최대 {MAX_UPLOAD_FILES}개 파일만 업로드할 수 있습니다.")
+    signature = upload_requests.fingerprint(
+        path, uploads, chunk_size=CHUNK_SIZE, file_limit=MAX_UPLOAD_BYTES, batch_limit=MAX_UPLOAD_TOTAL_BYTES,
+    )
+    if ha_files.enabled():
+        return ha_files.save_uploads(path, uploads, receipt=(request_id, signature))
+    with storage_mutation_lock() as root_fd:
+        records = upload_requests.read_local(root_fd)
+        count = upload_requests.prior_count(records, request_id, signature)
+        if count is not None:
+            return count
+        record = records[request_id] = {"signature": signature, "status": "pending"}
+        upload_requests.write_local(root_fd, records)
+        try:
+            budget = [_storage_bytes(root_fd, [0])]
+            count = _save_uploads(path, uploads, budget, durable=True)
+        except (ValueError, FileExistsError, FileNotFoundError, NotADirectoryError):
+            # The upload contexts have rolled back their owned files.
+            record["status"] = "failed"
+            upload_requests.write_local(root_fd, records)
+            raise
+        # Leave the request pending if the process stops or publication fails
+        # unexpectedly. Retrying an uncertain mutation could duplicate a file.
+        record.update(status="saved", count=count)
+        upload_requests.write_local(root_fd, records)
+        return count
 
 
 def validate_download_limits(relative_paths: list[str]) -> None:
@@ -287,7 +329,10 @@ def iter_download_files(directory: Path) -> Iterator[Path]:
     if ha_files.enabled():
         yield from ha_files.iter_download_files(directory)
         return
+    root = STORAGE_PATH.resolve()
     for child in _checked_descendants(directory):
+        if child.parent == root and upload_requests.is_private_file(child.name):
+            continue
         if child.is_file():
             yield child
 

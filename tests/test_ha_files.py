@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -86,6 +87,19 @@ class HaFileTests(unittest.TestCase):
             self.store.save_uploads("", [self.upload(), self.upload()])
         self.assertEqual(self.store.get_directory()["files"], [])
         self.assertTrue((self.root / hashlib.sha256(b"preserved").hexdigest()).is_file())
+
+    def test_upload_request_receipt_commits_with_ha_namespace(self):
+        request_id = f"{int(time.time())}-" + "b" * 32
+        self.runtime.fail_commit = True
+        with self.assertRaises(ProtectedUnavailable):
+            self.store.save_upload_request("", [self.upload()], request_id)
+        self.runtime.fail_commit = False
+        self.assertEqual(self.store.upload_request_status(request_id), {"status": "missing"})
+        self.assertEqual(self.store.save_upload_request("", [self.upload()], request_id), 1)
+        self.manage.move("memo.txt", "", "moved.txt")
+        self.assertEqual(self.store.save_upload_request("", [self.upload()], request_id), 1)
+        self.assertEqual(self.store.upload_request_status(request_id), {"status": "saved", "count": 1})
+        self.assertEqual([item["name"] for item in self.store.get_directory()["files"]], ["moved.txt"])
 
     def test_preview_read_is_bounded_and_verifies_the_exact_shared_bytes(self):
         preview = importlib.import_module("app.services.file_preview")
