@@ -680,7 +680,8 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("monitoring_install=PASS", result.stderr)
 
-    def upgrade_stubs(self, *, status=None, listing=None, upgrade_exit=0, checksum_exit=0, crd_conflict=""):
+    def upgrade_stubs(self, *, status=None, listing=None, upgrade_exit=0, dry_run_exit=0,
+                      checksum_exit=0, crd_conflict=""):
         status = status if status is not None else {"name": "personal-server-monitoring", "namespace": "monitoring", "info": {"status": "deployed"}}
         listing = listing if listing is not None else [{"name": "personal-server-monitoring", "namespace": "monitoring", "status": "deployed", "chart": "kube-prometheus-stack-88.6.1"}]
         return {
@@ -690,7 +691,9 @@ class MonitoringToolsTest(unittest.TestCase):
             + "list) printf '%s\\n' '" + json.dumps(listing) + "';;\n"
             + "pull) touch \"$6/kube-prometheus-stack-94.5.0.tgz\";;\n"
             + "show) for i in $(seq 10); do printf 'kind: CustomResourceDefinition\\n'; done;;\n"
-            + "upgrade) case \"$*\" in *--dry-run=server*) exit 0;; esac; exit " + str(upgrade_exit) + ";;\n*) exit 1;;\nesac\n",
+            + "upgrade) case \"$*\" in *--dry-run=server*) "
+            + "printf 'dry-run-private-manifest\\n'; printf 'dry-run-private-error\\n' >&2; "
+            + f"exit {dry_run_exit};; esac; exit {upgrade_exit};;\n*) exit 1;;\nesac\n",
             "sha256sum": f"#!/bin/sh\ncat >/dev/null\nexit {checksum_exit}\n",
             "sudo": "#!/bin/sh\nprintf 'sudo %s\\n' \"$*\" >> \"$CALLS\"\n"
             + "case \"$*\" in *--force-conflicts*) exit 0;; *--dry-run=server*) "
@@ -705,7 +708,9 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertIn("helm status personal-server-monitoring --namespace monitoring --output json", calls)
         self.assertIn("helm pull prometheus-community/kube-prometheus-stack --version 94.5.0", calls)
         self.assertIn("kube-prometheus-stack-94.5.0.tgz --namespace monitoring --reset-then-reuse-values", calls)
-        self.assertIn("--dry-run=server --hide-secret", calls)
+        self.assertIn("--dry-run=server", calls)
+        self.assertNotIn("--hide-secret", calls)
+        self.assertNotIn("dry-run-private", result.stdout + result.stderr)
         crd_calls = [line for line in calls.splitlines() if " kubectl apply " in line]
         self.assertEqual(len(crd_calls), 2)
         self.assertIn("--dry-run=server", crd_calls[0])
@@ -719,6 +724,16 @@ class MonitoringToolsTest(unittest.TestCase):
         self.assertNotIn("--set", upgrade)
         for forbidden in ("--atomic", "--install", "uninstall", "UNEXPECTED_MUTATION"):
             self.assertNotIn(forbidden, calls)
+
+    def test_helm_upgrade_dry_run_discards_both_outputs_on_failure(self):
+        result, calls = self.run_tool(
+            "monitoring-install.sh", "--upgrade", stubs=self.upgrade_stubs(dry_run_exit=1),
+            env_overrides={"MONITORING_PREFLIGHT_SCRIPT": "preflight"},
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("monitoring_helm_dry_run=FAIL", result.stderr)
+        self.assertNotIn("dry-run-private", result.stdout + result.stderr)
+        self.assertNotIn("kubectl", calls)
 
     def test_crd_upgrade_transfers_only_reviewed_helm_conflicts(self):
         conflict = (
