@@ -29,10 +29,13 @@ def load_values():
 
 
 class MonitoringValuesContractTests(unittest.TestCase):
-    def test_upgrade_overlay_only_changes_images_and_grafana_writer_strategy(self):
+    def test_upgrade_overlay_only_changes_reviewed_values(self):
         release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
         release = yaml.safe_load(release_path.read_text())
-        self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager"})
+        self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator"})
+        self.assertEqual(release["prometheusOperator"], {"admissionWebhooks": {"patch": {"secretType": ""}}})
+        self.assertEqual(release["prometheus"]["serviceAccount"], {"createTokenSecret": False})
+        self.assertEqual(release["prometheus"]["controlPlaneScrapeClass"], {"enabled": True})
         grafana = release["grafana"]
         self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy"})
         self.assertEqual(grafana["replicas"], 1)
@@ -46,7 +49,10 @@ class MonitoringValuesContractTests(unittest.TestCase):
 
         for component, suffix in (("prometheus", "-distroless"), ("alertmanager", "")):
             spec_key = f"{component}Spec"
-            self.assertEqual(set(release[component]), {spec_key})
+            component_keys = {spec_key}
+            if component == "prometheus":
+                component_keys.update({"serviceAccount", "controlPlaneScrapeClass"})
+            self.assertEqual(set(release[component]), component_keys)
             spec = release[component][spec_key]
             self.assertEqual(set(spec), {"version", "image"})
             self.assertRegex(spec["version"], r"^v\d+\.\d+\.\d+$")
