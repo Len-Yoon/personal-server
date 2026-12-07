@@ -160,6 +160,8 @@
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_path_resolution_rechecks_containment_after_symlink_race",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_special_files_and_symlinks_preserve_unrelated_data",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_storage_budget_counts_hidden_nested_files_and_rejects_unsafe_entries",
+    "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_tracked_upload_records_conflict_and_rejects_empty_batches",
+    "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_tracked_upload_syncs_file_and_directory_before_saving_receipt",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_upload_failures_remove_only_new_files",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_upload_read_error_after_external_removal_keeps_other_data",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_upload_success_validation_and_existing_data",
@@ -196,8 +198,6 @@
     "tests.test_ha_quality_paths.HaQualityPathsTests.test_shared_security_events_are_bounded_and_read_newest_first",
     "tests.test_ha_quality_paths.HaQualityPathsTests.test_shared_auth_requires_transaction_and_restores_state_after_failure",
     "tests.test_ha_quality_paths.HaQualityPathsTests.test_file_dispatch_preserves_bytes_namespace_and_protected_failure",
-    "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_tracked_upload_syncs_file_and_directory_before_saving_receipt",
-    "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_tracked_upload_records_conflict_and_rejects_empty_batches",
     "tests.test_ha_quality_paths.HaQualityPathsTests.test_tracked_upload_receipt_uses_shared_namespace"
   ],
   "mutants": [
