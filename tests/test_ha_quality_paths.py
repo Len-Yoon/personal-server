@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -158,4 +159,15 @@ class HaQualityPathsTests(unittest.TestCase):
         self.assertEqual(len(store.get_directory("documents")["files"]), 2)
         store.delete_item("documents/first.txt")
         self.assertEqual([item["name"] for item in store.get_directory("documents")["files"]], ["second.txt"])
+        self.assertFalse(store.STORAGE_PATH.exists())
+
+    def test_tracked_upload_receipt_uses_shared_namespace(self):
+        request_id = f'{int(time.time())}-{"c" * 32}'
+        store = self.store
+        self.assertEqual(store.upload_request_status(request_id), {"status": "missing"})
+        upload = SimpleNamespace(filename="tracked.txt", content_type="text/plain", file=io.BytesIO(b"tracked"))
+        self.assertEqual(store.save_upload_request("", [upload], request_id), 1)
+        self.assertEqual(store.upload_request_status(request_id), {"status": "saved", "count": 1})
+        upload.file.seek(0)
+        self.assertEqual(store.save_upload_request("", [upload], request_id), 1)
         self.assertFalse(store.STORAGE_PATH.exists())

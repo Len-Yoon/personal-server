@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from fastapi.templating import Jinja2Templates
 
-from app.services import continue_view, file_preview, file_store, ha_files
+from app.services import continue_view, file_preview, file_store, ha_files, upload_requests
 from app.services.host_urls import portal_home_url, request_host_from_headers, service_base_urls
 from app.services.security import (
     password_matches,
@@ -206,17 +206,41 @@ def upload_file(request: Request, path: str = Form(""), upload: UploadFile = Fil
     return _redirect_to_directory(path)
 
 
+@router.get("/uploads/{request_id}")
+def upload_result(request: Request, request_id: str):
+    _require_file_access(request)
+    headers = {"Cache-Control": "no-store"}
+    try:
+        return JSONResponse(file_store.upload_request_status(request_id), headers=headers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc), headers=headers) from exc
+    except (OSError, upload_requests.UploadRequestUnavailable) as exc:
+        raise HTTPException(status_code=503, detail="저장 결과를 확인할 수 없습니다.", headers=headers) from exc
+
+
 @router.post("/uploads")
-def upload_files(request: Request, path: str = Form(""), uploads: list[UploadFile] = File(...)):
+def upload_files(request: Request, path: str = Form(""), uploads: list[UploadFile] = File(...),
+                 request_id: str = Form("")):
     _require_file_access(request)
     try:
-        saved_count = file_store.save_uploads(path, uploads)
+        if request_id:
+            saved_count = file_store.save_upload_request(path, uploads, request_id)
+        else:
+            saved_count = file_store.save_uploads(path, uploads)
+    except upload_requests.UploadRequestConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    except upload_requests.UploadRequestUnavailable as exc:
+        raise HTTPException(status_code=503, detail="저장 결과를 확인 중입니다.", headers={"Cache-Control": "no-store"}) from exc
     except FileExistsError as exc:
         append_security_event("file_upload_blocked", path=path, reason=str(exc))
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, FileNotFoundError, NotADirectoryError) as exc:
         append_security_event("file_upload_blocked", path=path, reason=str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        if not request_id:
+            raise
+        raise HTTPException(status_code=503, detail="저장 결과를 확인할 수 없습니다.", headers={"Cache-Control": "no-store"}) from exc
 
     if request.headers.get("accept") == "application/json":
         return JSONResponse({"uploaded": True, "count": saved_count}, headers={"Cache-Control": "no-store"})

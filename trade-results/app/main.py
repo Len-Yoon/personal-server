@@ -214,9 +214,10 @@ async def save_trade_review(request: Request, ticket: Ticket, filters: JournalFi
 
 
 @app.get("/reports/monthly.csv", dependencies=[Depends(require_access)])
-def export_month(month: date):
-    return Response(ledger.monthly_csv(month), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="trade-results-{month:%Y-%m}.csv"'})
+def export_month(month: date, include_review: bool = False):
+    suffix = "-with-review" if include_review else ""
+    return Response(ledger.monthly_csv(month, include_review=include_review), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="trade-results-{month:%Y-%m}{suffix}.csv"'})
 
 
 def _history_page(request, *, message="", error="", status=200):

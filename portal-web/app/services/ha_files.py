@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import zipfile
 
+
 SERVICE = "portal-web"
 STATE_KEY = "file-namespace"
 MAX_ENTRIES = 10000
@@ -337,13 +338,28 @@ def _occupied(state):
     return sum(entry["size"] for entry in records if entry["type"] == "file")
 
 
-def save_uploads(path, uploads, *, single=False):
+def upload_request_status(request_id):
+    from app.services import upload_requests
+
+    with _state() as state:
+        return upload_requests.status(state.get("upload_requests", {}), request_id)
+
+
+def save_uploads(path, uploads, *, single=False, receipt=None):
     store = _store()
     _path(path, root=True)
     if len(uploads) > store.MAX_UPLOAD_FILES:
         raise ValueError("일괄 업로드 파일 수 제한을 초과합니다.")
     sizes = []
     with _state(mutate=True) as state:
+        if receipt is not None:
+            from app.services import upload_requests
+
+            request_id, signature = receipt
+            receipts = state.setdefault("upload_requests", {})
+            count = upload_requests.prior_count(receipts, request_id, signature)
+            if count is not None:
+                return count
         _entry(state, path, directory=True)
         used = _occupied(state)
         with _blob_root() as (root_fd, root_path):
@@ -359,6 +375,8 @@ def save_uploads(path, uploads, *, single=False):
                 sizes.append(entry["size"])
                 used += entry["size"]
         _audit(state, "file_uploaded", ["/".join(filter(None, [path, _store()._safe_name(upload.filename or "")])) for upload in uploads])
+        if receipt is not None:
+            receipts[request_id] = {"signature": signature, "status": "saved", "count": len(sizes)}
     # Commit and fresh replication protection completed before returning success.
     return sizes[0] if single else len(sizes)
 

@@ -28,6 +28,7 @@ COPY_ALLOWLIST = (
     "tests/test_ha_quality_paths.py",
     "portal-web/app/services/__init__.py",
     "portal-web/app/services/security.py", "portal-web/app/services/file_store.py",
+    "portal-web/app/services/upload_requests.py",
     "portal-web/app/services/session_store.py",
     "portal-web/app/services/ha_backend.py", "portal-web/app/services/ha_files.py",
     "portal-web/app/services/admin_status.py", "portal-web/app/services/file_management.py",

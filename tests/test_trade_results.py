@@ -342,6 +342,10 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertNotIn("\n21,", exported)
             self.assertNotIn("\n22,", exported)
             self.assertIn("\n23,", exported)
+            review_export_url = "/reports/monthly.csv?month=2026-12-01&include_review=true"
+            review_export = client.get(review_export_url).content.decode("utf-8-sig")
+            self.assertNotIn("보존할 복기", review_export)
+            self.assertIn("새 거래 복기", review_export)
             restore = {"confirm": "restore", "revision": revision(client.get("/history"))}
             self.assertIn("전체 거래 기록을 복구했습니다.",
                           client.post("/history/restore", headers=headers, data=restore).text)
@@ -349,6 +353,7 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertEqual(ledger.report(None, month)["monthly_count"], 3)
             self.assertIn("보존할 복기", client.get("/trades/21/review").text)
             self.assertIn("새 거래 복기", client.get("/trades/23/review").text)
+            self.assertIn("보존할 복기", client.get(review_export_url).content.decode("utf-8-sig"))
 
     def test_corrupt_history_state_is_not_treated_as_all_records_visible(self):
         import os
@@ -685,7 +690,9 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(report["selected_summary"]["net"], 4)
                 self.assertEqual(dict(report["analytics"]["symbols"])["EURUSD"]["win_rate"], 50)
                 csv_url = "/reports/monthly.csv?month=2026-12-01"
+                review_url = csv_url + "&include_review=true"
                 self.assertEqual(client.get(csv_url).status_code, 401)
+                self.assertEqual(client.get(review_url).status_code, 401)
                 page = client.get("/?month=2026-12-01&symbol=%2BTEST")
                 self.assertEqual(page.url.query, b"month=2026-12-01&symbol=%2BTEST")
                 client.post(str(page.url), headers={"Origin": origin}, data={"password": env["TRADE_RESULTS_PASSWORD"]})
@@ -693,6 +700,9 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertIn("종목별 성과", page.text)
                 self.assertIn("필터 해제", page.text)
                 self.assertIn("1건 · 순손익 -4 USD", page.text)
+                self.assertIn('href="' + csv_url + '&amp;include_review=true">복기 포함 CSV 다운로드', page.text)
+                note = ' \t=1+1\n복기 "메모", 다음 줄'
+                ledger.save_review("11", note, ["as-planned", "early-exit"])
                 export = client.get(csv_url)
                 self.assertIn('filename="trade-results-2026-12.csv"', export.headers["content-disposition"])
                 self.assertEqual(export.headers["cache-control"], "no-store")
@@ -701,6 +711,17 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(rows[1]["종목"], "'+TEST")
                 self.assertEqual(rows[1]["순손익"], "-4")
                 self.assertEqual(rows[0]["청산 시각 (KST)"], "2026-12-01 00:00:00+09:00")
+                self.assertNotIn("복기 메모", rows[1])
+                review_export = client.get(review_url)
+                self.assertEqual(review_export.status_code, 200)
+                self.assertIn('filename="trade-results-2026-12-with-review.csv"', review_export.headers["content-disposition"])
+                self.assertEqual(review_export.headers["cache-control"], "no-store")
+                self.assertTrue(review_export.content.startswith(b"\xef\xbb\xbf"))
+                extended_rows = list(csv.DictReader(io.StringIO(review_export.content.decode("utf-8-sig"))))
+                self.assertEqual([{key: row[key] for key in rows[0]} for row in extended_rows], rows)
+                self.assertEqual((extended_rows[0]["복기 메모"], extended_rows[0]["복기 태그"]), ("", ""))
+                self.assertEqual(extended_rows[1]["복기 메모"], "'" + note.strip())
+                self.assertEqual(extended_rows[1]["복기 태그"], "계획대로 · 조기 청산")
 
     def test_uploader_sends_mtime_from_the_read_snapshot(self):
         import os

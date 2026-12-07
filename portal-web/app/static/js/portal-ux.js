@@ -24,35 +24,83 @@
                 return detail;
             }
         }
+        if (status === 409 && detail === "이 요청에 처음 선택한 파일과 폴더를 사용해주세요.") return detail;
         return messages[status] || (status === 400 ? "파일 이름·형식·대상 폴더를 확인해주세요." : "서버에서 업로드를 처리하지 못했습니다. 잠시 후 다시 시도해주세요.");
     }
 
     function createUploader(options) {
         let busy = false;
-        return function uploadFiles(files, targetPath) {
-            if (busy || !files.length) return Promise.resolve(false);
-            busy = true;
-            const {dropZone, progress, status, feedback, input, button} = options;
-            feedback.hidden = false;
+        let pending;
+        const {dropZone, progress, status, feedback, input, button, retry} = options;
+        const uncertain = "저장 여부를 확인하지 못했습니다. 저장 확인·재시도를 눌러주세요.";
+
+        function setBusy(value) {
+            busy = value;
+            if (input) input.disabled = value;
+            if (button) button.disabled = value;
+            if (retry) retry.disabled = value;
+            dropZone?.classList.toggle("uploading", value);
+        }
+
+        function finish(message, success = false, keep = false) {
+            status.textContent = message;
+            if (!keep) {
+                pending = undefined;
+                if (input) input.value = "";
+            }
+            if (retry) retry.hidden = !pending;
+            setBusy(false);
+            if (success) {
+                progress.value = 100;
+                root.location.reload();
+            }
+            return success;
+        }
+
+        async function check(batch, canResend) {
+            const controller = new AbortController();
+            const timer = root.setTimeout(() => controller.abort(), 10000);
+            try {
+                const response = await root.fetch("/files/uploads/" + encodeURIComponent(batch.id), {
+                    cache: "no-store", redirect: "error", signal: controller.signal,
+                    headers: {Accept: "application/json"},
+                });
+                if (response.status === 401 || response.status === 403) {
+                    return finish(uploadError(response.status), false, true);
+                }
+                if (response.status === 400) {
+                    return finish("업로드 요청이 만료됐습니다. 파일 목록을 확인해주세요.");
+                }
+                if (!response.ok || response.redirected) return finish(uncertain, false, true);
+                const result = await response.json();
+                switch (result.status) {
+                    case "saved":
+                        if (result.count === batch.files.length) return finish("업로드 및 저장 완료", true);
+                        break;
+                    case "pending":
+                        return finish("저장 결과가 아직 확정되지 않았습니다. 잠시 후 다시 확인하거나 파일 목록을 확인해주세요.", false, true);
+                    case "missing":
+                    case "failed":
+                        if (canResend) return send(batch);
+                        return finish("저장이 확인되지 않았습니다. 저장 확인·재시도로 다시 보낼 수 있습니다.", false, true);
+                }
+            } catch (_) {
+                // An unavailable or unexpected status response cannot confirm a write.
+            } finally {
+                root.clearTimeout(timer);
+            }
+            return finish(uncertain, false, true);
+        }
+
+        function send(batch) {
             progress.value = 0;
             status.textContent = "전송 준비 중…";
-            dropZone?.classList.add("uploading");
-            if (input) input.disabled = true;
-            if (button) button.disabled = true;
             const form = new FormData();
-            form.append("path", targetPath);
-            files.forEach(file => form.append("uploads", file));
+            form.append("path", batch.path);
+            form.append("request_id", batch.id);
+            batch.files.forEach(file => form.append("uploads", file));
             return new Promise(resolve => {
                 const xhr = new XMLHttpRequest();
-                const finish = (message, success = false) => {
-                    busy = false;
-                    status.textContent = message;
-                    dropZone?.classList.remove("uploading");
-                    if (input) { input.disabled = false; input.value = ""; }
-                    if (button) button.disabled = false;
-                    resolve(success);
-                    if (success) root.location.reload();
-                };
                 xhr.open("POST", "/files/uploads");
                 xhr.setRequestHeader("Accept", "application/json");
                 xhr.timeout = 600000;
@@ -72,18 +120,32 @@
                     if (!payload || typeof payload !== "object") payload = {};
                     const destination = new URL(xhr.responseURL || "/files/uploads", root.location.href);
                     if (xhr.status === 200 && payload.uploaded === true && destination.origin === root.location.origin && destination.pathname === "/files/uploads") {
-                        progress.value = 100;
-                        finish("업로드 및 저장 완료", true);
+                        resolve(finish("업로드 및 저장 완료", true));
+                    } else if (xhr.status === 0 || xhr.status >= 500) {
+                        resolve(check(batch, false));
                     } else {
-                        finish(uploadError(xhr.status, payload.detail));
+                        resolve(finish(uploadError(xhr.status, payload.detail)));
                     }
                 };
-                const uncertain = "연결이 끊겨 저장 결과를 확인하지 못했습니다. 파일 목록을 확인한 뒤 다시 시도해주세요.";
-                xhr.onerror = () => finish(uncertain);
-                xhr.ontimeout = () => finish("응답 시간이 초과되었습니다. 파일 목록에서 저장 여부를 먼저 확인해주세요.");
-                xhr.onabort = () => finish(uncertain);
-                try { xhr.send(form); } catch (_) { finish(uncertain); }
+                xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve(check(batch, false));
+                try { xhr.send(form); } catch (_) { resolve(check(batch, false)); }
             });
+        }
+
+        retry?.addEventListener("click", () => {
+            if (busy || !pending) return;
+            setBusy(true);
+            return check(pending, true);
+        });
+        return function uploadFiles(files, targetPath) {
+            if (busy || !files.length) return Promise.resolve(false);
+            const nonce = Array.from(root.crypto.getRandomValues(new Uint8Array(16)),
+                value => value.toString(16).padStart(2, "0")).join("");
+            pending = {id: Math.floor(Date.now() / 1000) + "-" + nonce, files: Array.from(files), path: targetPath};
+            if (retry) retry.hidden = true;
+            feedback.hidden = false;
+            setBusy(true);
+            return send(pending);
         };
     }
 

@@ -83,6 +83,7 @@
     <div id="upload-feedback" hidden>
         <progress id="upload-progress" max="100" value="0" aria-label="업로드 전송 진행률"></progress>
         <p id="upload-status" role="status" aria-live="polite"></p>
+        <button id="retry-upload" type="button" hidden>저장 확인·재시도</button>
     </div>
     <p id="file-search-status" class="file-search-status" role="status" aria-live="polite"></p>
 
@@ -524,6 +525,7 @@ const uploadFiles = PortalUX.createUploader({
     feedback: document.querySelector("#upload-feedback"),
     input: fileInput,
     button: document.querySelector("#pick-files"),
+    retry: document.querySelector("#retry-upload"),
 });
 
 updateSelectionToolbar();
