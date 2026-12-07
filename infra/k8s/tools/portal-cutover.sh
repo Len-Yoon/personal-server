@@ -1330,6 +1330,12 @@ spec:
               value: http://compose-system-agent:8010
             - name: SYSTEM_AGENT_HEALTH_URL
               value: http://compose-system-agent:8010/health
+            - name: SYSTEM_AGENT_PORTAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: system-agent-portal-auth
+                  key: bearer_token
+                  optional: true
             - name: HOMEOPS_EXECUTOR_URL
               value: http://compose-homeops-executor:8011
             - name: NEWS_SEARCH_URL

@@ -82,6 +82,9 @@ services:
         max-file: "2"
 
   system-agent:
+    env_file:
+      - path: ${HOME}/.config/personal-server/system-agent-auth.env
+        required: false
     ports: !override
       - "127.0.0.1:18010:8010"
     command:
