@@ -1,36 +1,36 @@
 # N100 Windows·WSL2 운영 환경
 
-## VM 전환 이후
-
-현재 운영 앱은 Hyper-V VM A에서 실행됨. 조회 기준 두 운영 VM의 자동 시작은 꺼져 있고 Windows의 쓰기 권한 서비스·Caddy·Tunnel은 수동 시작임. 기존 서비스용 WSL 자동 시작·유지 작업은 비활성화된 상태임. [현재 VM 운영과 재기동 기준](n100-vm-operations.md)
-
-아래 설정과 명령은 VM 전환 전의 Windows·WSL 복구 절차를 보존한 기록임.
-
 ## 현재 구성
+
+2026-12-08 운영 조회 기준 N100의 단일 Windows·WSL 구성을 사용함. 이전 Hyper-V VM A/B 절차는 [VM 운영 이력](n100-vm-operations.md)에 보관함. 새 장비에는 [N100 재구축 런북](20261203_N100_재구축_런북.md)을 사용함.
 
 | 항목 | 기준 |
 |---|---|
 | 호스트 | Windows N100, Ubuntu-24.04 WSL2 |
 | 저장소 | `C:\personal-server` / WSL `/mnt/c/personal-server` |
-| Portal | K3s `portal-web` + PVC |
-| 나머지 서비스 | Docker Compose |
-| 공개 경로 | Cloudflare Tunnel → Caddy → K3s 또는 Compose |
+| K3s | Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시 |
+| Docker Compose | Caddy, 차량관리, System Agent, HomeOps 실행기와 소켓 프록시 |
+| 공개 경로 | Cloudflare Tunnel → Caddy → K3s. 차량 OAuth 콜백은 별도 비공개 upstream |
+| MT4 | Windows 로그인 세션에서 실행. 청산 CSV는 K3s 예약 업로더가 내부 거래 서비스로 전달 |
 | 모니터링 | K3s Prometheus·Grafana·Telegram SRE relay |
 
 ## 재부팅 뒤 자동 시작
 
 `PersonalServer-WSL-KeepAlive`와 `personal-server-autostart`는 `BootTrigger`와 `Password` LogonType으로 등록함. 따라서 Windows 로그인 없이 부팅 시 KeepAlive가 WSL을 유지하고, WSL이 유지되면 사용자 `cloudflared-personal-server.service`, K3s, Docker Compose가 실행 상태를 유지함.
 
-`windows-bootstrap.ps1 -InstallTask` 실행 시 두 작업의 Task Scheduler 암호는 운영자가 N100 콘솔에서 직접 입력함. `window` 계정 암호는 Git·문서·로그·명령 출력·환경 변수에 평문으로 저장하거나 출력하지 않음.
+`MT4-LaunchAtLogon`은 `LogonTrigger`와 `Interactive` LogonType으로 등록함. Windows 로그인 세션이 열리면 MT4가 기동함. MT4 프로그램 실행, 자동매매 활성 상태, 수집기 갱신은 각각 확인함.
+
+`windows-bootstrap.ps1 -InstallTask` 실행 시 웹 스택용 작업의 Task Scheduler 암호는 운영자가 N100 콘솔에서 직접 입력함. 계정 암호는 Git·문서·로그·명령 출력·환경 변수에 평문으로 저장하거나 출력하지 않음.
 
 Windows PowerShell에서 확인함.
 
 ```powershell
-Get-ScheduledTask -TaskName PersonalServer-WSL-KeepAlive
+Get-ScheduledTask -TaskName 'PersonalServer-WSL-KeepAlive', 'personal-server-autostart', 'MT4-LaunchAtLogon' |
+    Select-Object TaskName, State
 wsl -l -v
 ```
 
-정상 기준은 작업 상태가 `Running`, `Ubuntu-24.04` 상태가 `Running`임.
+웹 스택 정상 기준은 KeepAlive와 Supervisor 작업 및 `Ubuntu-24.04`가 `Running`임. MT4는 로그인 후 프로그램 실행과 거래 결과지의 원본·서버 반영 시각을 확인함. 기존 EA의 실거래 상태는 운영자가 확인함.
 
 ## 제한형 자동복구
 
@@ -113,7 +113,7 @@ Windows 전체 메모리 사용량과 Docker·WSL 사용량은 다를 수 있음
 
 ## 운영 경계
 
-- `.env`, `data/`, Kubernetes Secret, PVC는 N100에만 보관하며 Git에 올리지 않음.
+- `.env`, `data/`, Kubernetes Secret, PVC 값은 Git에 올리지 않음. 구성 사본은 N100 외부에 암호화 보관하며 운영 데이터는 승인된 백업 경로로 복구함.
 - Portal, K3s, Caddy, Cloudflare Tunnel은 안전 자동 배포 대상이 아님.
 - N100 전원·네트워크·WSL 자체가 불가한 물리·호스트 장애는 자동복구·직접 Telegram 알림 범위 밖임.
 - 자동 배포 범위와 수동 복구는 [N100 안전 자동 배포](n100-github-auto-deploy.md)를 따름.

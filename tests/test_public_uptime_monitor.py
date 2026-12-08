@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -108,11 +109,26 @@ class PublicFunctionalProbeTests(unittest.TestCase):
         self.assertNotIn("uses:", self.workflow)
         self.assertNotIn("--location", self.workflow)
         self.assertIn("--max-time 10 --max-filesize 16384", self.workflow)
-        expected = ("portal-web", "crawler-worker", "youtube-memo", "book-memo")
-        for service, url in zip(expected, PUBLIC_HEALTH_TARGETS.values(), strict=True):
-            self.assertIn(f"service: {service}\n            origin: {url.removesuffix('/health')}", self.workflow)
+        rows = re.findall(
+            r"- service: (\S+)\n +origin: (\S+)\n +secondary: (\S+)", self.workflow
+        )
+        self.assertEqual(rows, [
+            ("portal-web", "https://len.pe.kr", "portal-login"),
+            ("crawler-worker", "https://news.len.pe.kr", "ready"),
+            ("youtube-memo", "https://memo.len.pe.kr", "ready"),
+            ("book-memo", "https://books.len.pe.kr", "ready"),
+            ("trade-results", "https://trades.len.pe.kr", "trades-login"),
+        ])
+        self.assertIn("PROBE_SECONDARY: ${{ matrix.secondary }}", self.workflow)
 
-    def run_probe(self, health_code, health_body, ready_code, ready_body):
+    def run_probe(self, *, service, secondary, health_code="200", health_body=None,
+                  ready_code="404", ready_body="", home_code="303",
+                  redirect="https://example.test/auth/login", login_body=None):
+        login_path = "/admin/status" if secondary == "portal-login" else "/auth/login"
+        if login_body is None:
+            login_body = f'<form method="post" action="{login_path}"><input type="password"></form>'
+        if health_body is None:
+            health_body = json.dumps({"service": service, "status": "ok"})
         stub = textwrap.dedent('''
             curl() {
               [[ "$1" == --disable ]] || return 99
@@ -128,6 +144,14 @@ class PublicFunctionalProbeTests(unittest.TestCase):
                   printf '%s' "$READY_BODY" > "$file"
                   printf '%s' "$READY_CODE"
                   ;;
+                https://example.test/)
+                  printf '' > "$file"
+                  printf '%s %s' "$HOME_CODE" "$REDIRECT"
+                  ;;
+                "https://example.test$LOGIN_PATH")
+                  printf '%s' "$LOGIN_BODY" > "$file"
+                  printf '200'
+                  ;;
                 *) return 99 ;;
               esac
             }
@@ -135,23 +159,27 @@ class PublicFunctionalProbeTests(unittest.TestCase):
         script = textwrap.dedent(self.workflow.split("        run: |\n", 1)[1])
         return subprocess.run(
             ["bash", "-c", stub + script],
-            env={**os.environ, "PROBE_ORIGIN": "https://example.test", "PROBE_SERVICE": "portal-web",
+            env={**os.environ, "PROBE_ORIGIN": "https://example.test", "PROBE_SERVICE": service,
+                 "PROBE_SECONDARY": secondary,
                  "HEALTH_CODE": health_code, "HEALTH_BODY": health_body,
-                 "READY_CODE": ready_code, "READY_BODY": ready_body},
+                 "READY_CODE": ready_code, "READY_BODY": ready_body,
+                 "HOME_CODE": home_code, "REDIRECT": redirect,
+                 "LOGIN_PATH": login_path, "LOGIN_BODY": login_body},
             text=True, capture_output=True, timeout=10,
         )
 
     def test_probe_requires_exact_http_status_service_and_readiness(self):
-        health = '{"service":"portal-web","status":"ok"}'
-        ready = '{"service":"portal-web","status":"ready","extra":"private-data"}'
-        result = self.run_probe("200", health, "200", ready)
+        service = "crawler-worker"
+        health = '{"service":"crawler-worker","status":"ok"}'
+        ready = '{"service":"crawler-worker","status":"ready","extra":"private-data"}'
+        result = self.run_probe(service=service, secondary="ready", ready_code="200", ready_body=ready)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["portal-web health passed", "portal-web ready passed"])
+        self.assertEqual(result.stdout.splitlines(), [f"{service} health passed", f"{service} ready passed"])
 
         cases = (
             ("timeout", health, "200", ready, "health transport_failed"),
             ("301", health, "200", ready, "health unexpected_http_status"),
-            ("200", health.replace("portal-web", "book-memo"), "200", ready, "health unexpected_response"),
+            ("200", health.replace(service, "book-memo"), "200", ready, "health unexpected_response"),
             ("200", health, "503", ready, "ready unexpected_http_status"),
             ("200", health, "200", ready.replace('"ready"', '"not_ready"'), "ready unexpected_response"),
             ("200", health, "200", "private-data invalid JSON", "ready unexpected_response"),
@@ -159,12 +187,43 @@ class PublicFunctionalProbeTests(unittest.TestCase):
         )
         for health_code, health_body, ready_code, ready_body, failure in cases:
             with self.subTest(failure=failure):
-                result = self.run_probe(health_code, health_body, ready_code, ready_body)
+                result = self.run_probe(service=service, secondary="ready", health_code=health_code,
+                                        health_body=health_body, ready_code=ready_code, ready_body=ready_body)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(failure, result.stderr)
                 if failure.startswith("health"):
-                    self.assertIn("portal-web ready passed", result.stdout)
+                    self.assertIn(f"{service} ready passed", result.stdout)
                 self.assertNotIn("private-data", result.stdout + result.stderr)
+
+    def test_portal_and_trades_check_login_instead_of_internal_readiness(self):
+        for service, secondary, expected in (
+            ("portal-web", "portal-login", ["portal-web health passed", "portal-web admin/status passed"]),
+            ("trade-results", "trades-login", ["trade-results health passed", "trade-results home passed",
+                                               "trade-results auth/login passed"]),
+        ):
+            with self.subTest(service=service):
+                result = self.run_probe(service=service, secondary=secondary)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_login_checks_reject_wrong_form_and_wrong_trade_home_redirect(self):
+        for service, secondary, fixture, failure in (
+            ("portal-web", "portal-login", {"login_body": '<form action="/admin/status">private-data</form>'},
+             "admin/status unexpected_response"),
+            ("trade-results", "trades-login", {"login_body": '<input type="password">private-data'},
+             "auth/login unexpected_response"),
+            ("trade-results", "trades-login", {"login_body": 'action="/auth/login" type="password"'},
+             "auth/login unexpected_response"),
+            ("trade-results", "trades-login", {"home_code": "200"}, "home unexpected_http_status"),
+            ("trade-results", "trades-login", {"redirect": "https://elsewhere.test/auth/login"},
+             "home unexpected_response"),
+        ):
+            with self.subTest(service=service, failure=failure):
+                result = self.run_probe(service=service, secondary=secondary, **fixture)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(failure, result.stderr)
+                self.assertNotIn("private-data", result.stdout + result.stderr)
+                self.assertNotIn("elsewhere.test", result.stdout + result.stderr)
 
 
 class PublicUptimeMonitorTests(unittest.TestCase):
