@@ -19,6 +19,10 @@ EXPECTED_WORKFLOW_ACTIONS = {
     "actions/github-script": ("f28e40c7f34bde8b3046d885e986cb6290c5673b", "v7"),
 }
 EXPECTED_DOCKERFILE_BASE_IMAGES = {
+    "infra/k8s/monitoring/metrics-server/Dockerfile": (
+        "golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62",
+        "rancher/mirrored-metrics-server:v0.9.1@sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b",
+    ),
     "infra/k8s/monitoring/sidecar/Dockerfile": (
         "quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880",
     ),
@@ -77,6 +81,7 @@ EXPECTED_DOCKERFILE_BASE_IMAGES = {
 ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "crawler-worker", "homeops-executor", "system-agent", "car-care-worker", "trade-results"})
 DOCKERFILE_DIGEST_TARGETS = frozenset(
     {
+        "infra/k8s/monitoring/metrics-server/Dockerfile",
         "infra/k8s/monitoring/sidecar/Dockerfile",
         "infra/k8s/slo-evidence/archive/Dockerfile",
         "book-memo/Dockerfile",
@@ -99,7 +104,8 @@ DOCKERFILE_DIGEST_TARGETS = frozenset(
 )
 DOCKERFILE_DIGEST_POLICY_EXCLUSIONS = frozenset({"caddy/Dockerfile"})
 DOCKERFILE_FROM_PATTERN = re.compile(
-    r"^FROM\s+(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$", re.MULTILINE | re.IGNORECASE
+    r"^FROM\s+(?:--platform=\S+\s+)?(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$",
+    re.MULTILINE | re.IGNORECASE,
 )
 PYTHON_SLIM_IMAGE_DIGEST_PATTERN = re.compile(
     r"^python:\d+\.\d+-slim@sha256:[0-9a-f]{64}$"
@@ -181,7 +187,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 18)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 19)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(
@@ -201,6 +207,11 @@ class ComposeConfigTests(unittest.TestCase):
 
         for relative_path, images in actual.items():
             with self.subTest(dockerfile=relative_path):
+                if relative_path == "infra/k8s/monitoring/metrics-server/Dockerfile":
+                    self.assertEqual(len(images), 2)
+                    self.assertRegex(images[0], r"^golang:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+                    self.assertRegex(images[1], r"^rancher/mirrored-metrics-server:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+                    continue
                 self.assertEqual(len(images), 1)
                 if (relative_path.split('/')[0] in ALPINE_APP_SERVICES
                         or relative_path in {
