@@ -18,6 +18,32 @@ RUN set -eu; \
     done; \
     find /plugins -name '*_linux_amd64' -type f -exec chmod 0755 {} +
 
+# Rebuild the same Grafana source and keep the pinned Kubernetes module family.
+FROM golang:1.26.11-alpine@sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38 AS patched-backend
+RUN apk add --no-cache bash git make build-base
+WORKDIR /src
+ADD --checksum=sha256:116a2c30dce9ee688b95cd2ac6a7c4df139b5b60b53c4c8c549736a30a49731e https://codeload.github.com/grafana/grafana/tar.gz/19c0190bc45d13529e1a986a20247c832d469895 /tmp/source.tar.gz
+RUN tar -xzf /tmp/source.tar.gz --strip-components=1
+# OpenFGA uses Level only to gate optional info diagnostics. Keep their evaluation
+# enabled and let existing Grafana per-sink and per-logger filters control output.
+RUN printf '\nfunc (l *ZanzanaLogger) Level() zapcore.Level { return zapcore.DebugLevel }\n' \
+    >> ./pkg/services/authz/zanzana/logger/logger.go
+ENV GOTOOLCHAIN=local GODEBUG=http2client=0
+RUN --mount=type=cache,id=ps-grafana-module-20261208,target=/go/pkg/mod \
+    go get github.com/openfga/openfga@v1.23.0 \
+    && go work edit \
+      -replace=k8s.io/api=k8s.io/api@v0.36.2 \
+      -replace=k8s.io/apimachinery=k8s.io/apimachinery@v0.36.2 \
+      -replace=k8s.io/client-go=k8s.io/client-go@v0.36.2 \
+      -replace=k8s.io/streaming=k8s.io/streaming@v0.36.2 \
+      -replace=k8s.io/kube-openapi=k8s.io/kube-openapi@v0.0.0-20260317180543-43fb72c5454a \
+      -replace=k8s.io/utils=k8s.io/utils@v0.0.0-20260210185600-b8788abfbbc2 \
+    && go mod verify
+RUN --mount=type=cache,id=ps-grafana-module-20261208,target=/go/pkg/mod \
+    --mount=type=cache,id=ps-grafana-go-build-20261208,target=/root/.cache/go-build \
+    make build-go GO_BUILD_TAGS=oss WIRE_TAGS=oss OS=linux ARCH=amd64 COMMIT_SHA=19c0190bc45d13529e1a986a20247c832d469895 BUILD_BRANCH=release-13.2.7 SOURCE_DATE_EPOCH=1795542476 \
+    && go version -m ./bin/linux/amd64/grafana | awk '$1 == "dep" && $2 == "github.com/openfga/openfga" && $3 == "v1.23.0" { fixed = 1 } END { exit !fixed }'
+
 FROM upstream
 USER root
 RUN apk add --no-cache --upgrade \
@@ -26,4 +52,5 @@ RUN apk add --no-cache --upgrade \
     && cd /usr/share/grafana/data/plugins-bundled \
     && rm -rf mysql mssql opentsdb loki jaeger grafana-postgresql-datasource grafana-pyroscope-datasource
 COPY --from=plugin-bundles --chown=472:0 /plugins/ /usr/share/grafana/data/plugins-bundled/
+COPY --from=patched-backend --chown=472:0 --chmod=0755 /src/bin/linux/amd64/grafana /usr/share/grafana/bin/grafana
 USER 472
