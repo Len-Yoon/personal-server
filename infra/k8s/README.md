@@ -1,12 +1,8 @@
 # K3s 운영
 
-## VM 전환 이후
+## N100 운영 경계
 
-현재 N100 운영 앱의 실행 위치는 Hyper-V VM A임. [현재 VM 운영 기준](../../docs/n100-vm-operations.md)
-
-아래 K3s 절차와 운영 검증은 WSL·K3s 구성에서 수행했던 작업을 보존한 기록임.
-
-전환 전 N100의 K3s는 Portal·뉴스·YouTube Memo·Book Memo와 모니터링 운영에 사용했음. 이 문서는 실제 운영 도구의 진입점만 정리하며, Secret 값·비밀번호·token은 출력하거나 문서화하지 않음.
+현재 N100은 Windows의 WSL에서 K3s와 Docker Compose를 운영함. 앱과 관측 도구의 실행 경계는 운영 참조에 정리함. Hyper-V VM A/B는 이전 검증 이력에 보관함. [현재 런타임](../../docs/operations-reference.md#현재-런타임) · [Hyper-V 검증 이력](../../docs/n100-vm-operations.md)
 
 ## 정기 운영 실행 경계
 
@@ -14,7 +10,7 @@
 |---|---:|---|---|
 | 공개 상태 감시 | 약 5분 | 외부에서 공개 health 장애·복구를 신속히 감지함 | GitHub Actions에서 독립 실행하며 월간 감사로 대체하지 않음 |
 | 일별 SLO 증적 | 매일 02:15, 운영 활성·최근 수집 성공 | Prometheus 직전 24시간과 공개 health 교차 확인 증적을 최근 30건 보관함. 세부 건강 항목은 `failed`일 수 있음 | 월간 감사가 고정 ConfigMap을 읽기 전용으로 집계함 |
-| PVC 네 대상·차량 DB 백업 | 매일02:30부터 순차 실행 | Portal→Book→YouTube→Crawler 성공 후 차량 DB까지 연속 실행함 | 기존 네 CronJob은중지. 차량 상세는 [자동화 안내](../../car-care-worker/tools/automation/README.md)를 따름 |
+| 서비스 백업 | 매일 02:30부터 순차 실행 | Portal→Book→YouTube→Crawler→차량 DB 완료 후 거래 원장과 HomeOps 실행기 원장을 순서대로 백업함 | 네 PVC 백업 CronJob은 중지 상태에서 도구가 템플릿을 사용함. [운영 백업 기준](../../docs/operations-reference.md#차량-db-백업과-자동-보관) |
 | 차량 백업 누락 감지·기록 정리 | 5분 | 당일09:00 이후 누락과30일 지난 성공 실행 기록을 확인함 | 새 백업을 실행하지 않으며 잠금 점유 시 유예함 |
 | 내부 SRE 통합 점검 | 매월 1일 03:30 | Portal·K3s·백업 증적·격리 복구 훈련을 한 번에 확인함 | `monthly-sre-audit`만 활성화함 |
 | 코드 변경 검증 | 변경 시점 | 변경 영향 범위의 회귀를 병합 전 확인함 | 정기 운영 점검과 별도임 |
@@ -25,12 +21,13 @@
 
 | Namespace | 구성 | 역할 |
 |---|---|---|
-| `personal-server` | `portal-web`, `crawler-worker`, `youtube-memo`, `book-memo`, Service, 서비스별 PVC | Portal·파일함·관리자·포트폴리오·뉴스·메모 |
+| `personal-server` | `portal-web`, `crawler-worker`, `youtube-memo`, `book-memo`, `trade-results`, `trade-results-collection-monitor`, Service, 서비스별 PVC | Portal·파일함·관리자·포트폴리오·뉴스·메모·거래 결과지와 수집 상태 |
 | `monitoring` | Prometheus, Grafana, Alertmanager, SRE Telegram relay | 상태 수집·시각화·경고 전달 |
+| `kube-system` | metrics-server | Kubernetes Metrics API 및 `kubectl top` 지표 제공 |
 
 Portal은 K3s PVC를 상태 저장소로 사용하며, Compose `portal-web`은 동시에 실행하지 않음. Caddy는 `host.docker.internal:30080` NodePort를 통해 K3s Portal로 전달함. K3s runtime에서는 `.env`의 `PORTAL_UPSTREAM=host.docker.internal:30080` 설정이 필요하며, Compose runtime에서는 이 값을 `portal-web:8000`으로 유지하거나 비워 Compose 기본값을 사용함. Portal cutover는 이 값을 자동으로 전환하므로 수동 변경 대신 해당 절차를 사용함.
 
-그러나 같은 날 13:00 뉴스 백업의 첫 정기 Job은 사전 점검에서 실패했으며, 원인과 수정 후보·미적용 상태는 [운영 반영 사전검토](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)에 기록함. 뉴스 10차의 과거 보류와 후속 적용은 각각 [당시 K3s 앱 배포 결과](../../docs/reviews/20260921_K3s앱배포_검증결과.md)와 [뉴스·SLO 운영 적용 결과](../../docs/reviews/20260922_뉴스_SLO_운영적용_검증결과.md)에 기록됨. 초기 manifest의 `replicas: 0`·sentinel image는 현재 운영 상태를 나타내지 않으므로 재적용하지 않음.
+초기 뉴스 백업의 사전 점검 실패와 수정 후보는 [당시 사전검토 기록](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)에 보관함. 뉴스 10차의 과거 보류와 후속 적용은 각각 [당시 K3s 앱 배포 결과](../../docs/reviews/20260921_K3s앱배포_검증결과.md)와 [뉴스·SLO 운영 적용 결과](../../docs/reviews/20260922_뉴스_SLO_운영적용_검증결과.md)에 기록됨. 초기 manifest의 `replicas: 0`·sentinel image는 최초 설치용 값임. 기존 운영에 적용할 값은 실제 실행 상태와 대조함.
 
 ### 서비스별 PVC 백업 운영 목표 상태
 
@@ -98,7 +95,7 @@ bash infra/k8s/tools/monitoring-verify.sh
 
 ### 대시보드를 보존하는 Helm 렌더·업그레이드
 
-2026-12-07 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `10`을 운영하며 리비전 `9`(`88.6.1`)를 복귀용으로 보존함. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
+2026-12-08 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `11`을 운영함. 복귀용 리비전은 `9`(`88.6.1`)와 `10`(`94.5.0`)임. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
 
 Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-install.sh --render` 또는 `--render-upgrade`로 설치/업그레이드용 렌더를 검증함. 후자는 `--is-upgrade`를 사용하지만 운영의 저장된 values를 읽지 않는 오프라인 렌더임. stdout은 Secret을 포함할 수 있는 전체 YAML이고 성공 상태는 stderr이므로 Git·공유 로그에 남기지 않음.
 
@@ -108,11 +105,31 @@ Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-insta
 
 Helm 서버 dry-run은 대시보드 후처리기에 원래 렌더 입력을 전달하고 명령 출력과 오류를 폐기함. 실패는 고정 상태 메시지로 기록하며 CRD 갱신 전에 중단함. [사전 검사 수정 PR #743](https://github.com/Len-Yoon/personal-server/pull/743)
 
-모든 운영자의 Helm 변경은 이 경로로 통일함. post-renderer 없는 직접 Helm 호출은 수정을 보존하지 못함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 정책 검사를 생략하거나 실패를 무시하지 않음.
+차트나 CRD를 갱신하는 Helm 변경은 이 경로를 사용함. 대시보드 보존에는 post-renderer가 필요함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 리비전 11은 같은 차트에서 서버 사전 검사로 사이드카 이미지 참조 2개만 달라짐을 확인한 뒤 CRD와 차트 hook 실행을 건너뛰고 적용함. [Grafana 사이드카 변경](https://github.com/Len-Yoon/personal-server/pull/747) · [운영 확인](https://github.com/Len-Yoon/personal-server/pull/748)
 
 운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. 실패하면 CRD와 Helm의 실제 상태를 각각 조회하고, 이전 Helm revision으로 복구할 경우에도 새 CRD 위의 호환성을 확인함. Helm 롤백은 CRD를 복구하지 않음. 업그레이드 후에는 기존 PVC와 수집 대상, 규칙 평가, Alertmanager·Relay를 통한 알림 전달을 대조함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 운영 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 참조함.
 
 2026-12-07에는 과거 리비전 1~8과 사용처가 없는 Alertmanager `v0.34.0`, Node Exporter `v1.12.1-distroless`, Prometheus `v3.14.0-distroless` 및 각 이미지 별칭을 정리함. 복귀용 리비전 9의 manifest와 hooks에 필요한 Operator·리로더 `v0.93.1`과 인증서 생성기 `1.8.8`은 보존함. 정리 직후 리비전 9·10 기록과 이미지 참조, 기존 Pod·PVC·과거 시계열이 유지됐고 재부팅 없이 수집 대상 18개와 규칙 224개의 정상 상태를 확인함.
+
+## metrics-server 이미지 유지와 복구
+
+metrics-server는 `kube-system`의 K3s 기본 AddOn이며 Kubernetes Metrics API에 노드·Pod 지표를 제공함. 현재 AMD64 이미지는 `docker.io/library/personal-server-metrics-server@sha256:48811b5d0a39aa06c75ab30fd69daafed8f6af3c2411f1b2f7fb0fcb6c815c3c`임. [이미지 제작 정의](monitoring/metrics-server/Dockerfile) · [이미지 검증](https://github.com/Len-Yoon/personal-server/pull/749)
+
+운영 호스트의 빈 파일 `/var/lib/rancher/k3s/server/manifests/metrics-server/metrics-server-deployment.yaml.skip`은 같은 이름의 기본 YAML 재적용을 건너뜀. 기존 Deployment·ServiceAccount를 보존하며, 별도 매니페스트의 Service·APIService·RBAC는 계속 K3s가 관리함. K3s 버전을 올릴 때는 건너뛰는 Deployment·ServiceAccount의 업스트림 변경도 검토함. [K3s 기본 구성요소 관리](https://docs.k3s.io/installation/packaged-components) · [N100 적용 기록](https://github.com/Len-Yoon/personal-server/pull/751)
+
+새 복구 클러스터에서는 기본 AddOn의 Deployment·ServiceAccount가 먼저 생성됐는지 확인함. 기존 검증 아카이브를 사용할 때는 AMD64 아카이브 SHA-256 `20d982ef39ce7df31140a1005f54ae6e0b01d372ab3e9fc5ef13af7e90823324`와 위 이미지 다이제스트를 대조하고 [이미지 반입 도구](tools/k3s-app-image-import.sh)로 반입함. 새로 빌드한 아카이브는 해당 빌드의 해시와 이미지를 검증한 뒤 적용함. 검증된 이미지로 Deployment의 이미지 참조를 교체해 Ready를 확인한 후, 승인 범위에서 위 빈 파일을 준비함.
+
+운영 점검은 실제 이미지와 APIService 가용성, 노드와 Pod 메트릭의 연속 갱신을 함께 확인함. N100의 적용 직후 검사는 통과했으며, 재기동 후 지속성은 동일 버전의 맥 격리 실습에서 검증함.
+
+```bash
+sudo -n k3s kubectl -n kube-system get deployment metrics-server \
+  -o custom-columns='READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image'
+sudo -n k3s kubectl -n kube-system get pods -l k8s-app=metrics-server \
+  -o custom-columns='POD:.metadata.name,IMAGE_ID:.status.containerStatuses[0].imageID'
+sudo -n k3s kubectl get apiservice v1beta1.metrics.k8s.io
+sudo -n k3s kubectl top nodes
+sudo -n k3s kubectl -n personal-server top pods
+```
 
 ## Loki 로그 관측 실습
 
