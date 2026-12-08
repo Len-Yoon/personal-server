@@ -49,4 +49,6 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
 COPY --from=build --chown=473:473 /src/alloy/build/alloy /usr/bin/alloy
+# Use the packaged Alloy account by default. The Loki lab pod still supplies
+# its own UID/GID and writable storage mount for the read-only container.
 USER 473:473
