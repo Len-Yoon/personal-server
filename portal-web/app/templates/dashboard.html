@@ -84,30 +84,20 @@ PortalUX.bindSearchRetries(document);
 document.addEventListener("click", (event) => {
     const element = event.target.closest("a[data-track-event], button[data-track-event]");
     if (element) {
-        trackUserEvent(element.dataset.trackEvent, {
-            target: element.dataset.trackTarget || element.textContent.trim(),
-            href: element.href || "",
-        });
+        trackUserEvent(element.dataset.trackEvent);
     }
 });
 
 document.querySelector(".global-search")?.addEventListener("submit", (event) => {
-    const form = event.currentTarget;
-    const query = new FormData(form).get("q") || "";
-    const source = new FormData(form).get("source") || "all";
-    trackUserEvent(form.dataset.trackEvent, { query, source });
+    trackUserEvent(event.currentTarget.dataset.trackEvent);
 });
 
-function trackUserEvent(event, details = {}) {
+function trackUserEvent(event) {
     if (!event) {
         return;
     }
 
-    const payload = JSON.stringify({
-        event,
-        path: window.location.pathname,
-        ...details,
-    });
+    const payload = JSON.stringify({ event });
 
     if (navigator.sendBeacon) {
         navigator.sendBeacon("/admin/events", new Blob([payload], { type: "application/json" }));

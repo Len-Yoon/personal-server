@@ -7,6 +7,7 @@ from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
@@ -26,11 +27,26 @@ from app.services.security import (
 )
 
 
-router = APIRouter(prefix="/files")
+class FileAccessRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if self.methods.isdisjoint({"POST", "PUT", "PATCH", "DELETE"}) or self.path == "/files/login":
+            return handler
+
+        async def authenticated_handler(request):
+            # FastAPI parses form data before calling the endpoint.
+            await run_in_threadpool(_require_file_access, request)
+            return await handler(request)
+
+        return authenticated_handler
+
+
+router = APIRouter(prefix="/files", route_class=FileAccessRoute)
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "templates")
 templates.env.filters["filesize"] = file_store.format_size
 FILE_ACCESS_COOKIE = "file_manager_access"
 FILE_ACCESS_MAX_AGE = 8 * 60 * 60
+_PRIVATE_HEADERS = {"Cache-Control": "private, no-store"}
 _PREVIEW_HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": (
@@ -125,6 +141,7 @@ def files_home(request: Request, path: str = ""):
 
     return templates.TemplateResponse(
         request=request, name="files.html",
+        headers=_PRIVATE_HEADERS,
         context={
             "request": request,
             "title": "파일함",
@@ -192,8 +209,7 @@ def search_files(request: Request, path: str = "", q: str = ""):
 
 
 @router.post("/upload")
-def upload_file(request: Request, path: str = Form(""), upload: UploadFile = File(...)):
-    _require_file_access(request)
+def upload_file(path: str = Form(""), upload: UploadFile = File(...)):
     try:
         file_store.save_upload(path, upload)
     except FileExistsError as exc:
@@ -221,7 +237,6 @@ def upload_result(request: Request, request_id: str):
 @router.post("/uploads")
 def upload_files(request: Request, path: str = Form(""), uploads: list[UploadFile] = File(...),
                  request_id: str = Form("")):
-    _require_file_access(request)
     try:
         if request_id:
             saved_count = file_store.save_upload_request(path, uploads, request_id)
@@ -248,8 +263,7 @@ def upload_files(request: Request, path: str = Form(""), uploads: list[UploadFil
 
 
 @router.post("/folders")
-def create_folder(request: Request, path: str = Form(""), name: str = Form("")):
-    _require_file_access(request)
+def create_folder(path: str = Form(""), name: str = Form("")):
     try:
         file_store.create_directory(path, name)
     except FileExistsError as exc:
@@ -269,7 +283,7 @@ def download_file(request: Request, path: str):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     append_security_event("file_downloaded", path=path)
-    return FileResponse(file_path, filename=file_path.name)
+    return FileResponse(file_path, filename=file_path.name, headers=_PRIVATE_HEADERS)
 
 
 @router.get("/preview")
@@ -309,8 +323,7 @@ def preview_file(
 
 
 @router.post("/download-bulk")
-def download_files(request: Request, paths: list[str] = Form(...)):
-    _require_file_access(request)
+def download_files(paths: list[str] = Form(...)):
     requested_paths = list(dict.fromkeys(path for path in paths if path.strip()))
     if not requested_paths:
         raise HTTPException(status_code=400, detail="다운로드할 파일이 없습니다.")
@@ -348,6 +361,7 @@ def download_files(request: Request, paths: list[str] = Form(...)):
         archive_path,
         filename="files.zip",
         media_type="application/zip",
+        headers=_PRIVATE_HEADERS,
         background=BackgroundTask(_remove_temporary_file, archive_path),
     )
 
@@ -358,7 +372,6 @@ def _remove_temporary_file(path: Path) -> None:
 
 @router.post("/delete")
 def delete_item(request: Request, path: str = Form(""), delete_password: str = Form("")):
-    _require_file_access(request)
     _require_delete_password(request, delete_password)
 
     try:
@@ -379,7 +392,6 @@ def delete_items(
     paths: list[str] = Form(...),
     delete_password: str = Form(""),
 ):
-    _require_file_access(request)
     _require_delete_password(request, delete_password)
 
     try:
@@ -538,7 +550,6 @@ def file_tools(request: Request, q: str = '', page: int = 1):
 @router.post('/move')
 def move_item(request: Request, path: str = Form(...), destination: str = Form(''),
               name: str = Form(''), tools_form: str = Form('')):
-    _require_file_access(request)
     from app.services import file_management
     try:
         moved = file_management.move(path, destination, name or None)
@@ -560,7 +571,6 @@ def move_item(request: Request, path: str = Form(...), destination: str = Form('
 
 @router.post('/trash')
 def trash_items(request: Request, paths: list[str] = Form(...), delete_password: str = Form('')):
-    _require_file_access(request)
     _require_delete_password(request, delete_password)
     from app.services import file_management
     try:
@@ -582,7 +592,6 @@ def trash_items(request: Request, paths: list[str] = Form(...), delete_password:
 @router.post('/restore')
 def restore_item(request: Request, item_id: str = Form(...), name: str = Form(''),
                  tools_form: str = Form(''), tools_page: str = Form('')):
-    _require_file_access(request)
     from app.services import file_management
     try:
         file_management.restore(item_id, name)
@@ -642,7 +651,6 @@ def prepare_bookmark(request: Request, url: str, title: str):
 @router.post('/bookmarks')
 def save_bookmark(request: Request, url: str = Form(...), title: str = Form(...), note: str = Form(''),
                   from_news: str = Form('')):
-    _require_file_access(request)
     from app.services import news_bookmarks
     try:
         saved = news_bookmarks.save(url, title, note, create_only=from_news == '1')
@@ -657,8 +665,7 @@ def save_bookmark(request: Request, url: str = Form(...), title: str = Form(...)
 
 
 @router.post('/bookmarks/delete')
-def delete_bookmark(request: Request, bookmark_id: int = Form(...)):
-    _require_file_access(request)
+def delete_bookmark(bookmark_id: int = Form(...)):
     from app.services import news_bookmarks
     news_bookmarks.delete(bookmark_id)
     return RedirectResponse('/files/bookmarks', status_code=303)
@@ -666,7 +673,6 @@ def delete_bookmark(request: Request, bookmark_id: int = Form(...)):
 
 @router.post('/trash/preview')
 def preview_trash_purge(request: Request, item_id: str = Form(''), older_than_days: str = Form('')):
-    _require_file_access(request)
     from app.services import file_management
     try:
         preview = file_management.preview_purge(item_id=item_id or None, older_than_days=int(older_than_days) if older_than_days else None)
@@ -677,7 +683,6 @@ def preview_trash_purge(request: Request, item_id: str = Form(''), older_than_da
 
 @router.post('/trash/purge')
 def purge_trash(request: Request, confirmation: str = Form(...), confirm: str = Form(''), delete_password: str = Form('')):
-    _require_file_access(request)
     if confirm != '영구 삭제':
         raise HTTPException(400, '영구 삭제 문구를 입력해 확인해주세요.')
     _require_delete_password(request, delete_password)

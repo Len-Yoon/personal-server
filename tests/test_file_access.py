@@ -130,8 +130,16 @@ class FileAccessTests(unittest.TestCase):
                 )
 
                 files_page = client.get("/files")
+                download = client.get("/files/download", params={"path": "계획서.txt"})
+                archive = client.post("/files/download-bulk", data={"paths": "계획서.txt"},
+                                      headers={"Origin": "http://testserver"})
 
             self.assertEqual(files_page.status_code, 200)
+            self.assertIn("no-store", files_page.headers["cache-control"])
+            self.assertEqual(download.content, b"test")
+            for response in (download, archive):
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-store", response.headers["cache-control"])
             self.assertIn('role="toolbar"', files_page.text)
             self.assertIn('aria-label="파일 명령"', files_page.text)
             self.assertIn('role="group" aria-label="선택 항목 작업"', files_page.text)
@@ -1020,9 +1028,26 @@ class FileAccessTests(unittest.TestCase):
             pass
 
         scope = {"type": "http", "method": "POST", "path": "/files/uploads", "headers": []}
-        asyncio.run(main.UploadBodyLimitMiddleware(downstream)(scope, source, sink))
+        asyncio.run(main.RequestBodyLimitMiddleware(downstream)(scope, source, sink))
         self.assertEqual(supplied, 1)
         self.assertEqual(observed[0]["body"], b"x")
+
+    def test_files_auth_precedes_form_read_and_other_forms_have_a_body_limit(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            prepare_service_import("portal-web")
+            os.environ["APP_ENV"] = "production"
+            os.environ["FILE_MANAGER_ACCESS_PASSWORD"] = "test-file-password"
+            os.environ["SECURITY_LOG_PATH"] = str(Path(tempdir) / "security.log")
+            import app.main as main
+            from fastapi.testclient import TestClient
+
+            with TestClient(importlib.reload(main).app) as client, \
+                    patch("starlette.requests.Request.form", side_effect=AssertionError("unexpected form read")):
+                headers = {"Origin": "http://testserver"}
+                denied = client.post("/files/move", data={"path": "sample.txt"}, headers=headers)
+                oversized = client.post("/files/login", data={"password": "x" * 65537}, headers=headers)
+            self.assertEqual(denied.status_code, 401)
+            self.assertEqual(oversized.status_code, 413)
 
 
 if __name__ == "__main__":

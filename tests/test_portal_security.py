@@ -163,24 +163,49 @@ class PortalSecurityTests(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
-    def test_admin_events_ignores_unknown_event_and_records_requested_event_detail(self):
+    def test_admin_events_count_only_known_names_without_audit_records(self):
         with tempfile.TemporaryDirectory() as tempdir:
             security = self.reload_security(tempdir)
             app = self.load_app()
-
-            with TestClient(app) as client:
-                response = client.post(
+            from app.services.user_telemetry import UserTelemetry
+            telemetry = UserTelemetry()
+            headers = {"Origin": "http://testserver"}
+            with TestClient(app) as client, patch("app.routers.admin.USER_TELEMETRY", telemetry):
+                unknown = client.post(
                     "/admin/events",
                     json={"event": "unknown\n<script>", "path": "/dashboard"},
-                    headers={"Origin": "http://testserver"},
+                    headers=headers,
                 )
+                known = client.post("/admin/events", json={"event": "service_opened", "query": "private text"},
+                                    headers=headers)
 
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json(), {"ok": True})
-            events = security.read_recent_events()
-            self.assertEqual(events[0]["event"], "user_event_blocked")
-            self.assertEqual(events[0]["details"]["reason"], "event_not_allowed")
-            self.assertEqual(events[0]["details"]["requested_event"], "unknown <script>")
+            self.assertEqual(unknown.json(), {"ok": True})
+            self.assertEqual(known.json(), {"ok": True})
+            rendered = telemetry.render()
+            self.assertIn('portal_user_events_total{event="service_opened"} 1', rendered)
+            self.assertNotIn("unknown", rendered)
+            self.assertNotIn("private text", rendered)
+            self.assertEqual(security.read_recent_events(), [])
+
+    def test_admin_events_bound_body_and_rate_before_json_parsing(self):
+        app = self.load_app()
+        from app.services.user_telemetry import UserTelemetry
+        telemetry = UserTelemetry()
+        headers = {"Origin": "http://testserver", "Content-Type": "application/json"}
+        with TestClient(app) as client, patch("app.routers.admin.USER_TELEMETRY", telemetry), \
+                patch("app.services.user_telemetry.USER_EVENT_RATE", 1), \
+                patch("app.services.user_telemetry.monotonic", return_value=10) as clock:
+            oversized = client.post("/admin/events", content=b"x" * 4097, headers=headers)
+            self.assertEqual(oversized.status_code, 413)
+            self.assertEqual(client.post("/admin/events", json={"event": "service_opened"},
+                                         headers=headers).status_code, 200)
+            with patch("starlette.requests.Request.json", side_effect=AssertionError("rate-limited body read")):
+                limited = client.post("/admin/events", json={"event": "search_result_opened"}, headers=headers)
+            self.assertEqual(limited.status_code, 429)
+            self.assertEqual(limited.headers["retry-after"], "60")
+            clock.return_value = 70
+            self.assertEqual(client.post("/admin/events", json={"event": "search_result_opened"},
+                                         headers=headers).status_code, 200)
 
     def test_daily_log_path_includes_date(self):
         with tempfile.TemporaryDirectory() as tempdir:
@@ -613,22 +638,6 @@ class PortalSecurityTests(unittest.TestCase):
 
             state = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(len(state["files"]["127.0.0.1"]), process_count)
-
-    def test_append_user_event_allows_known_click_events(self):
-        with tempfile.TemporaryDirectory() as tempdir:
-            security = self.reload_security(tempdir)
-
-            security.append_user_event(
-                "service_opened",
-                path="/",
-                target="유튜브 메모장",
-                href="http://127.0.0.1:8002",
-                client="127.0.0.1",
-            )
-
-            events = security.read_recent_events()
-            self.assertEqual(events[0]["event"], "user_service_opened")
-            self.assertEqual(events[0]["details"]["target"], "유튜브 메모장")
 
     def test_security_event_preserves_full_kst_timestamp_in_log_and_returns_compact_display(self):
         """Fails if audit-log storage is reduced to the compact UI timestamp."""

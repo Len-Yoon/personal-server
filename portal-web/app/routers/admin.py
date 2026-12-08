@@ -1,8 +1,9 @@
 import os
 import secrets
+from json import JSONDecodeError
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Form, Header, HTTPException, Request
+from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -18,7 +19,6 @@ from app.services.security import (
     password_matches,
     admin_password,
     append_security_event,
-    append_user_event,
     auth_rate_limited,
     clear_auth_failures,
     create_auth_session,
@@ -28,6 +28,7 @@ from app.services.security import (
     security_status,
 )
 from app.services.system_status import get_dashboard_status, get_recovery_events, get_service_health, get_service_backups
+from app.services.user_telemetry import USER_TELEMETRY, USER_EVENT_WINDOW_SECONDS
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "templates")
@@ -185,16 +186,19 @@ def homeops_scheduled_scan(x_homeops_scheduler_secret: str = Header(default=""))
 
 
 @router.post("/admin/events")
-async def admin_user_event(request: Request, payload: dict = Body(default_factory=dict)):
-    event = str(payload.get("event", ""))
-    append_user_event(
-        event,
-        path=str(payload.get("path", "")),
-        target=str(payload.get("target", "")),
-        href=str(payload.get("href", "")),
-        query=str(payload.get("query", "")),
-        client=_client_id(request),
-    )
+async def admin_user_event(request: Request):
+    if not USER_TELEMETRY.allow():
+        raise HTTPException(429, "이벤트 요청이 너무 많습니다.",
+                            headers={"Retry-After": str(USER_EVENT_WINDOW_SECONDS)})
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON 요청만 지원합니다.")
+    try:
+        payload = await request.json()
+    except (JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+        raise HTTPException(422, "이벤트 형식이 올바르지 않습니다.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "이벤트 형식이 올바르지 않습니다.")
+    USER_TELEMETRY.record(payload.get("event"))
     return {"ok": True}
 
 

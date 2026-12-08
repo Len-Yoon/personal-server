@@ -192,25 +192,36 @@ class SecurityFullPathsTests(unittest.TestCase):
                 url=SimpleNamespace(scheme="http", hostname="localhost"),
             )))
 
-    def test_user_events_clean_details_filter_fields_and_preserve_append_history(self):
+    def test_audit_append_preserves_history_and_full_timestamp(self):
         security = self.security
         security.append_security_event("first", unicode="한글", when=datetime(2026, 1, 1))
-        security.append_user_event("service_opened", target="\r\n target \r", query="x" * 301,
-                                   secret="must not be logged")
-        security.append_user_event("unknown\n event", path="ignored")
+        security.append_security_event("second", count=1)
         events = security.read_recent_events()
-        self.assertEqual([event["event"] for event in events], [
-            "user_event_blocked", "user_service_opened", "first",
-        ])
-        self.assertEqual(events[0]["details"], {
-            "reason": "event_not_allowed", "requested_event": "unknown  event",
-        })
-        self.assertEqual(events[1]["details"], {"target": "target", "query": "x" * 300})
-        self.assertEqual(events[2]["details"], {"unicode": "한글", "when": "2026-01-01 00:00:00"})
+        self.assertEqual([event["event"] for event in events], ["second", "first"])
+        self.assertEqual(events[0]["details"], {"count": 1})
+        self.assertEqual(events[1]["details"], {"unicode": "한글", "when": "2026-01-01 00:00:00"})
         stored = security._daily_log_path(datetime.now(security.LOG_TIMEZONE)).read_text()
         self.assertIn("한글", stored)
-        self.assertNotIn("must not be logged", stored)
         self.assertRegex(json.loads(stored.splitlines()[0])["timestamp"], r" KST$")
+
+    def test_public_auth_audit_samples_each_failure_category_without_limiting_success(self):
+        security = self.security
+        with patch.object(security, "monotonic", return_value=100) as clock:
+            security.append_security_event("file_access_password_failed", client="sample-" + "x" * 300)
+            security.append_security_event("file_access_password_failed", client="different")
+            security.append_security_event("file_access_rate_limited", client="rate")
+            security.append_security_event("security_dashboard_auth_failed")
+            security.append_security_event("file_access_granted", client="authenticated")
+            security.append_security_event("file_access_granted", client="authenticated")
+            clock.return_value = 160
+            security.append_security_event("file_access_password_failed", client="next-window")
+        events = security.read_recent_events(limit=10)
+        self.assertEqual([event["event"] for event in events], [
+            "file_access_password_failed", "file_access_granted", "file_access_granted",
+            "security_dashboard_auth_failed", "file_access_rate_limited", "file_access_password_failed",
+        ])
+        self.assertEqual(events[0]["details"]["client"], "next-window")
+        self.assertEqual(events[-1]["details"]["client"], ("sample-" + "x" * 300)[:256])
 
     def test_recent_events_skip_corruption_bound_reads_and_keep_non_object_records(self):
         security = self.security
@@ -231,6 +242,19 @@ class SecurityFullPathsTests(unittest.TestCase):
         }, {"event": "older", "timestamp": "unknown"}])
         self.assertEqual(security._list_daily_logs(limit=1), [newer])
         self.assertEqual(security._list_daily_logs(), [newer, older])
+
+    def test_recent_audit_reads_only_bounded_tail_and_tolerates_expired_file(self):
+        security = self.security
+        security.LOG_PATH.parent.mkdir(parents=True)
+        older = security.LOG_PATH.with_name("audit-2026-01-02.txt")
+        older.write_bytes(b'{"event":"outside-tail"}\n' + b'x' * 300
+                          + b'\n\xff\n{"event":"in-tail"}\n')
+        expired = security.LOG_PATH.with_name("audit-2026-01-03.txt")
+        with patch.object(security, "_AUDIT_TAIL_BYTES", 64), \
+                patch.object(security, "_list_daily_logs", return_value=[expired, older]) as listing:
+            events = security.read_recent_events(limit=9)
+        self.assertEqual(events, [{"event": "in-tail", "timestamp": "unknown"}])
+        listing.assert_called_once_with(limit=7)
 
     def test_log_directory_mode_and_missing_parent(self):
         security = self.security

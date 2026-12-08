@@ -31,7 +31,7 @@ KST = ZoneInfo("Asia/Seoul")
 KUBE = ["sudo", "-n", "k3s", "kubectl", "--request-timeout=10s", "-n", "monitoring"]
 CRON = "slo-daily-evidence"
 RELAY = "sre-telegram-relay"
-IMAGE = "docker.io/library/personal-server-slo-evidence@sha256:0dc15788788a8500de9f6906543b8a6f1b61f598c26598af19f35b667a57c4a3"
+IMAGE = "docker.io/library/personal-server-slo-evidence@sha256:2995addb5adbf3c60ab3415d8a34ba2b690e97bb8e7eb5c8477362d66b0542c1"
 CRITERIA = "freshness-1800-v1"
 SEND_CODE = '''import json,sys
 from app.main import TelegramClient,_read_configured_secret
