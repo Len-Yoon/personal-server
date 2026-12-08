@@ -18,6 +18,11 @@
     }
 }
 
+(portal_internal_readiness) {
+    @portal_readiness path /ready /ready/
+    respond @portal_readiness 404
+}
+
 portal.len.pe.kr {
     import common_tls
     redir https://len.pe.kr{uri} permanent
@@ -26,24 +31,28 @@ portal.len.pe.kr {
 len.pe.kr {
     import common_tls
     import portal_file_upload_limit
+    import portal_internal_readiness
     reverse_proxy {env.PORTAL_UPSTREAM}
 }
 
 portfolio.len.pe.kr {
     import common_tls
     import portal_file_upload_limit
+    import portal_internal_readiness
     reverse_proxy {env.PORTAL_UPSTREAM}
 }
 
 file.len.pe.kr {
     import common_tls
     import portal_file_upload_limit
+    import portal_internal_readiness
     reverse_proxy {env.PORTAL_UPSTREAM}
 }
 
 admin.len.pe.kr {
     import common_tls
     import portal_file_upload_limit
+    import portal_internal_readiness
     reverse_proxy {env.PORTAL_UPSTREAM}
 }
 

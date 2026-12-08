@@ -14,6 +14,7 @@ from app.services.http_metrics import HttpMetrics
 from app.services.global_search import SEARCH_METRICS
 from app.services.security import SECURITY_HEADERS
 from app.services.ha_backend import runtime
+from app.services.user_telemetry import USER_TELEMETRY, USER_EVENT_BODY_LIMIT
 
 @asynccontextmanager
 async def portal_lifespan(_app):
@@ -45,6 +46,9 @@ _PUBLIC_ORIGINS = {
 }
 _METRICS_PATH = "/internal/metrics"
 _HTTP_METRICS = HttpMetrics()
+_DEFAULT_BODY_LIMIT = 64 * 1024
+_LARGE_FORM_LIMIT = 2 * 1024 * 1024
+_LARGE_FORM_PATHS = {"/admin/save", "/files/download-bulk", "/files/delete-bulk", "/files/trash"}
 
 
 def _request_origin(request: Request) -> str:
@@ -62,27 +66,30 @@ async def restrict_portfolio_host(request: Request, call_next):
     return await call_next(request)
 
 
-class UploadBodyLimitMiddleware:
+class RequestBodyLimitMiddleware:
     def __init__(self, app: ASGIApp):
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["method"] in _SAFE_METHODS:
             await self.app(scope, receive, send)
             return
 
-        path = scope["path"]
+        path = scope["path"].rstrip("/")
         if path == "/files/upload":
             limit = files.file_store.MAX_UPLOAD_BYTES + files.file_store.CHUNK_SIZE
         elif path == "/files/uploads":
             limit = files.file_store.MAX_UPLOAD_TOTAL_BYTES + files.file_store.CHUNK_SIZE
+        elif path == "/admin/events":
+            limit = USER_EVENT_BODY_LIMIT
+        elif path in _LARGE_FORM_PATHS:
+            limit = _LARGE_FORM_LIMIT
         else:
-            await self.app(scope, receive, send)
-            return
+            limit = _DEFAULT_BODY_LIMIT
 
         headers = dict(scope.get("headers", ()))
         content_length = headers.get(b"content-length", b"")
-        if content_length.isdigit() and int(content_length) > limit:
+        if content_length.isdigit() and (len(content_length) > 20 or int(content_length) > limit):
             await self._reject(scope, receive, send)
             return
 
@@ -115,11 +122,11 @@ class UploadBodyLimitMiddleware:
 
     @staticmethod
     async def _reject(scope: Scope, receive: Receive, send: Send) -> None:
-        response = JSONResponse(status_code=413, content={"detail": "업로드 요청이 너무 큽니다."})
+        response = JSONResponse(status_code=413, content={"detail": "요청 본문이 너무 큽니다."})
         await response(scope, receive, send)
 
 
-app.add_middleware(UploadBodyLimitMiddleware)
+app.add_middleware(RequestBodyLimitMiddleware)
 
 
 @app.middleware("http")
@@ -195,7 +202,7 @@ def internal_metrics(request: Request):
     if not configured_token or not hmac.compare_digest(authorization, f"Bearer {configured_token}"):
         return PlainTextResponse("Not Found\n", status_code=404)
     return Response(
-        content=_HTTP_METRICS.render() + SEARCH_METRICS.render(),
+        content=_HTTP_METRICS.render() + SEARCH_METRICS.render() + USER_TELEMETRY.render(),
         headers={"content-type": "text/plain; version=0.0.4"},
     )
 

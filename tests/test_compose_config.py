@@ -972,6 +972,17 @@ class ComposeConfigTests(unittest.TestCase):
                     caddyfile,
                 )
 
+    def test_caddy_keeps_portal_readiness_out_of_public_hosts(self):
+        caddyfile = (ROOT / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+        self.assertIn("@portal_readiness path /ready /ready/", caddyfile)
+        self.assertIn("respond @portal_readiness 404", caddyfile)
+        for hostname in ("len.pe.kr", "portfolio.len.pe.kr", "file.len.pe.kr", "admin.len.pe.kr"):
+            with self.subTest(hostname=hostname):
+                self.assertIn(
+                    f"{hostname} {{\n    import common_tls\n    import portal_file_upload_limit\n    import portal_internal_readiness",
+                    caddyfile,
+                )
+
     def test_caddy_waits_for_runtime_services_to_be_healthy(self):
         compose = (ROOT / "docker-compose.n100.yml").read_text(encoding="utf-8")
         self.assertIn("condition: service_healthy", compose)

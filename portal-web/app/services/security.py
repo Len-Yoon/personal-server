@@ -4,7 +4,8 @@ import secrets
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
+from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -44,13 +45,21 @@ _HA_AUTH_STATE = None
 _AUTH_FAILURES: dict[tuple[str, str], list[datetime]] = {}
 _AUTH_SESSIONS: dict[str, tuple[str, datetime]] = {}
 _AUTH_SESSIONS_LOCK = RLock()
-_ALLOWED_USER_EVENTS = {
-    "global_search_submitted",
-    "search_result_opened",
-    "security_modal_closed",
-    "security_modal_opened",
-    "service_opened",
+_AUDIT_TAIL_BYTES = 512 * 1024
+_PUBLIC_AUTH_FAILURES = {
+    "file_access_password_failed",
+    "file_access_password_missing",
+    "file_access_rate_limited",
+    "portfolio_admin_login_failed",
+    "portfolio_admin_password_missing",
+    "portfolio_admin_rate_limited",
+    "portfolio_admin_save_blocked",
+    "security_dashboard_auth_failed",
+    "security_dashboard_blocked",
+    "security_dashboard_rate_limited",
 }
+_PUBLIC_AUTH_AUDIT_LOCK = Lock()
+_PUBLIC_AUTH_AUDIT_NEXT: dict[str, float] = {}
 
 
 SECURITY_HEADERS = {
@@ -75,6 +84,16 @@ SECURITY_HEADERS = {
 
 
 def append_security_event(event: str, **details: Any) -> None:
+    if event in _PUBLIC_AUTH_FAILURES:
+        # Sample each category independently. Client-controlled IDs must not
+        # expand the number or size of authentication audit samples.
+        with _PUBLIC_AUTH_AUDIT_LOCK:
+            tick = monotonic()
+            if tick < _PUBLIC_AUTH_AUDIT_NEXT.get(event, float("-inf")):
+                return
+            _PUBLIC_AUTH_AUDIT_NEXT[event] = tick + 60
+        if isinstance(client := details.get("client"), str):
+            details["client"] = client[:256]
     now = datetime.now(LOG_TIMEZONE)
     if (backend := runtime()) is not None:
         with backend.state_transaction("portal-web", "security_events", {"events": []}) as state:
@@ -90,25 +109,6 @@ def append_security_event(event: str, **details: Any) -> None:
     }
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
-
-
-def append_user_event(event: str, **details: Any) -> None:
-    if event not in _ALLOWED_USER_EVENTS:
-        append_security_event(
-            "user_event_blocked",
-            reason="event_not_allowed",
-            requested_event=_clean_detail(event),
-        )
-        return
-
-    append_security_event(
-        f"user_{event}",
-        **{
-            key: _clean_detail(value)
-            for key, value in details.items()
-            if key in {"path", "target", "href", "client", "query"}
-        },
-    )
 
 
 def auth_rate_limited(scope: str, identifier: str) -> bool:
@@ -204,12 +204,22 @@ def read_recent_events(limit: int = 8) -> list[dict[str, Any]]:
     if (backend := runtime()) is not None:
         return list(reversed(backend.read_state("portal-web", "security_events", {"events": []})["events"][-limit:]))
     events = []
-    for log_path in _list_daily_logs():
-        lines = log_path.read_text(encoding="utf-8").splitlines()
+    for log_path in _list_daily_logs(limit=7):
+        try:
+            with log_path.open("rb") as log:
+                size = log.seek(0, os.SEEK_END)
+                start = max(0, size - _AUDIT_TAIL_BYTES)
+                log.seek(max(0, start - 1))
+                tail = log.read(_AUDIT_TAIL_BYTES + 1)
+        except OSError:
+            continue
+        if start:
+            _, _, tail = tail.partition(b"\n")
+        lines = tail.splitlines()
         for line in reversed(lines[-200:]):
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
             if isinstance(event, dict):
                 event = {
@@ -366,11 +376,6 @@ def _prune_expired_auth_sessions() -> None:
     ]
     for token in expired_tokens:
         _AUTH_SESSIONS.pop(token, None)
-
-
-def _clean_detail(value: Any) -> str:
-    cleaned = str(value).replace("\n", " ").replace("\r", " ").strip()
-    return cleaned[:300]
 
 
 def _daily_log_path(target: datetime) -> Path:

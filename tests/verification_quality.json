@@ -4,18 +4,18 @@
   "timeout_seconds": 120,
   "baseline": {
     "commit": "2aa95d2d9f006eb3cb5caa0efc7b4ca19ea662bd",
-    "note": "All measured statements/branches in the three fixed targets are exercised except one structurally unreachable format_size fallback. Missing lines/arcs remain in the denominator and must match exactly; source SHA256 pins the proof. No exclusion pragmas. Defensive decoder/type and OS-error seams use explicit test injection; line/arc coverage does not mean all condition combinations or production integration. Upload write/cleanup/bulk critical functions each require 100 percent. HA dispatch is exercised through the actual security/session/file APIs with a commit-or-rollback PG boundary double and real immutable local object operations. Security measures 232/232 statements and 70/70 branches. File-store measures 456/457 statements and 193/194 branches; its sole unreachable fallback moved to line 556/arc 550 to 556. All existing floors are retained. Actual TLS/PG/replication/provider integration is separate evidence, not inferred from this fixture.",
-    "environment": "CPython3.11;coverage7.16.2;isolated code-only fixture;no operational resources. Current tracked upload baseline:86 tests, source SHA256 pinned below; commit retains original baseline provenance."
+    "note": "All measured statements/branches in the three fixed targets are exercised except one structurally unreachable format_size fallback. Missing lines/arcs remain in the denominator and must match exactly; source SHA256 pins the proof. No exclusion pragmas. Defensive decoder/type and OS-error seams use explicit test injection; line/arc coverage does not mean all condition combinations or production integration. Upload write/cleanup/bulk critical functions each require 100 percent. HA dispatch is exercised through the actual security/session/file APIs with a commit-or-rollback PG boundary double and real immutable local object operations. Security measures 246/246 statements and 76/76 branches, including the bounded audit file reader and public authentication audit sampling. File-store measures 456/457 statements and 193/194 branches; its sole unreachable fallback moved to line 556/arc 550 to 556. All existing floors are retained. Actual TLS/PG/replication/provider integration is separate evidence, not inferred from this fixture.",
+    "environment": "CPython3.11;coverage7.16.2;isolated code-only fixture;no operational resources. Current audit tail and tracked upload baseline:87 tests, source SHA256 pinned below; commit retains original baseline provenance."
   },
   "targets": {
     "portal-web/app/services/security.py": {
       "statement_min": 100,
       "branch_min": 100,
       "baseline_counts": {
-        "covered_lines": 232,
-        "num_statements": 232,
-        "covered_branches": 70,
-        "num_branches": 70
+        "covered_lines": 246,
+        "num_statements": 246,
+        "covered_branches": 76,
+        "num_branches": 76
       },
       "functions": {
         "auth_rate_limited": {
@@ -126,7 +126,6 @@
     "tests.test_portal_security.PortalSecurityTests.test_auth_rate_limit_records_survive_security_service_restart",
     "tests.test_portal_security.PortalSecurityTests.test_auth_sessions_evict_oldest_entry_at_configured_bound",
     "tests.test_portal_security.PortalSecurityTests.test_auth_session_cap_holds_during_concurrent_session_creation",
-    "tests.test_portal_security.PortalSecurityTests.test_append_user_event_allows_known_click_events",
     "tests.test_portal_security.PortalSecurityTests.test_security_event_preserves_full_kst_timestamp_in_log_and_returns_compact_display",
     "tests.test_portal_security.PortalSecurityTests.test_read_recent_events_normalizes_legacy_kst_timestamp",
     "tests.test_file_access.FileAccessTests.test_upload_removes_file_when_security_event_recording_fails",
@@ -178,7 +177,9 @@
     "tests.test_security_full_paths.SecurityFullPathsTests.test_session_expiry_boundary_is_inclusive",
     "tests.test_security_full_paths.SecurityFullPathsTests.test_sessions_retry_collision_check_scope_expiry_and_evict_oldest",
     "tests.test_security_full_paths.SecurityFullPathsTests.test_state_reader_rejects_corrupt_and_malformed_entries",
-    "tests.test_security_full_paths.SecurityFullPathsTests.test_user_events_clean_details_filter_fields_and_preserve_append_history",
+    "tests.test_security_full_paths.SecurityFullPathsTests.test_audit_append_preserves_history_and_full_timestamp",
+    "tests.test_security_full_paths.SecurityFullPathsTests.test_public_auth_audit_samples_each_failure_category_without_limiting_success",
+    "tests.test_security_full_paths.SecurityFullPathsTests.test_recent_audit_reads_only_bounded_tail_and_tolerates_expired_file",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_upload_read_failure_preserves_replacement_entries",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_upload_audit_failure_preserves_replacement_file",
     "tests.test_file_store_full_paths.FileStoreFullPathsTests.test_bulk_failure_preserves_prior_upload_replacement",
