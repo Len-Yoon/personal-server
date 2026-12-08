@@ -15,17 +15,25 @@ jobs:
         include:
           - service: portal-web
             origin: https://len.pe.kr
+            secondary: portal-login
           - service: crawler-worker
             origin: https://news.len.pe.kr
+            secondary: ready
           - service: youtube-memo
             origin: https://memo.len.pe.kr
+            secondary: ready
           - service: book-memo
             origin: https://books.len.pe.kr
+            secondary: ready
+          - service: trade-results
+            origin: https://trades.len.pe.kr
+            secondary: trades-login
     steps:
-      - name: Check liveness and read-only readiness
+      - name: Check public health and service access
         env:
           PROBE_SERVICE: ${{ matrix.service }}
           PROBE_ORIGIN: ${{ matrix.origin }}
+          PROBE_SECONDARY: ${{ matrix.secondary }}
         shell: bash
         run: |
           set -euo pipefail
@@ -34,28 +42,55 @@ jobs:
           trap 'rm -f "$body"' EXIT
 
           check() {
-            local endpoint="$1" expected_status="$2" status_code
-            if ! status_code=$(curl --disable --silent --proto '=https' \
+            local endpoint="$1" expected_code="$2" response status_code redirect_url
+            local label="${endpoint:-home}"
+            if ! response=$(curl --disable --silent --proto '=https' \
                 --connect-timeout 5 --max-time 10 --max-filesize 16384 \
                 --header 'Cache-Control: no-cache' --output "$body" \
-                --write-out '%{http_code}' "$PROBE_ORIGIN/$endpoint"); then
-              printf '%s %s transport_failed\n' "$PROBE_SERVICE" "$endpoint" >&2
+                --write-out '%{http_code} %{redirect_url}' "$PROBE_ORIGIN/$endpoint"); then
+              printf '%s %s transport_failed\n' "$PROBE_SERVICE" "$label" >&2
               return 1
             fi
-            if [[ "$status_code" != 200 ]]; then
-              printf '%s %s unexpected_http_status\n' "$PROBE_SERVICE" "$endpoint" >&2
+            read -r status_code redirect_url <<< "$response"
+            if [[ "$status_code" != "$expected_code" ]]; then
+              printf '%s %s unexpected_http_status\n' "$PROBE_SERVICE" "$label" >&2
               return 1
             fi
-            if ! jq -es --arg service "$PROBE_SERVICE" --arg status "$expected_status" \
-                'length == 1 and (.[0] | type == "object" and .service == $service and .status == $status)' \
-                "$body" >/dev/null 2>&1; then
-              printf '%s %s unexpected_response\n' "$PROBE_SERVICE" "$endpoint" >&2
+            if ! check_response "$endpoint" "$redirect_url"; then
+              printf '%s %s unexpected_response\n' "$PROBE_SERVICE" "$label" >&2
               return 1
             fi
-            printf '%s %s passed\n' "$PROBE_SERVICE" "$endpoint"
+            printf '%s %s passed\n' "$PROBE_SERVICE" "$label"
+          }
+
+          check_response() {
+            local endpoint="$1" redirect_url="$2" expected_status
+            case "$endpoint" in
+              health|ready)
+                expected_status=ok
+                [[ "$endpoint" != ready ]] || expected_status=ready
+                jq -es --arg service "$PROBE_SERVICE" --arg status "$expected_status" \
+                  'length == 1 and (.[0] | type == "object" and .service == $service and .status == $status)' \
+                  "$body" >/dev/null 2>&1
+                ;;
+              admin/status|auth/login)
+                grep -Eq "<form[^>]*[[:space:]]action=\"/$endpoint\"([[:space:]]|>)" "$body" \
+                  && grep -Eq '<input[^>]*[[:space:]]type="password"([[:space:]]|>)' "$body"
+                ;;
+              '') [[ "$redirect_url" == "$PROBE_ORIGIN/auth/login" ]] ;;
+              *) return 1 ;;
+            esac
           }
 
           failed=0
-          check health ok || failed=1
-          check ready ready || failed=1
+          check health 200 || failed=1
+          case "$PROBE_SECONDARY" in
+            ready) check ready 200 || failed=1 ;;
+            portal-login) check admin/status 200 || failed=1 ;;
+            trades-login)
+              check '' 303 || failed=1
+              check auth/login 200 || failed=1
+              ;;
+            *) exit 1 ;;
+          esac
           exit "$failed"

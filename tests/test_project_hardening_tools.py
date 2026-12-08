@@ -495,6 +495,17 @@ class HardeningToolsTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(),archive.read_bytes())
             self.assertEqual(json.loads(sidecar.read_text())['scan'],'passed')
 
+    def test_verified_trade_build_uses_only_the_committed_runtime_context(self):
+        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        expected = subprocess.check_output(
+            ['git', 'show', f'{revision}:trade-results/app/main.py'], cwd=ROOT,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            context = Path(temp)
+            load('build-verified-image').build_context(ROOT, 'trade-results', revision, context)
+            self.assertEqual((context / 'app' / 'main.py').read_bytes(), expected)
+            self.assertEqual({path.name for path in context.iterdir()}, {'Dockerfile', 'requirements.txt', 'app'})
+
     def test_runtime_backup_validation_matches_authoritative_contract(self):
         import ast
         authoritative=ast.parse((ROOT/'infra/k8s/tools/validate-backup-evidence.py').read_text())

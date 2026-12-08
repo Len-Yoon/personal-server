@@ -15,7 +15,7 @@ import subprocess
 import tarfile
 import tempfile
 
-APPS = {'portal-web', 'book-memo', 'youtube-memo', 'crawler-worker', 'homeops-executor', 'system-agent', 'car-care-worker'}
+APPS = {'portal-web', 'book-memo', 'youtube-memo', 'crawler-worker', 'homeops-executor', 'system-agent', 'car-care-worker', 'trade-results'}
 
 
 def build_context(repo, app, revision, destination):

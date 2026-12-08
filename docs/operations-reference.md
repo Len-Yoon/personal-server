@@ -177,11 +177,17 @@ python3 infra/k8s/tools/homeops-auth-configure.py --go --expected-commit "$(git 
 
 ## K3s 애플리케이션 이미지 교체 절차
 
-K3s 애플리케이션의 런타임 이미지만 교체하는 운영 절차임. 실제 적용은 서비스별 별도 승인 후 운영자가 수행하며, 저장소 변경 또는 CI 통과를 운영 적용 완료로 간주하지 않음. 검증된 이미지 digest·소스 커밋·archive 체크섬은 배포 증적에 기록할 수 있음. Secret 값·내부 IP·개인 접속 경로는 기록하지 않음. 현재 공식 upgrade 도구 지원 대상은 `portal-web`, `crawler-worker`, `book-memo`임. YouTube는 이 도구의 지원 대상이 아니며, [검증된 이미지 단일 필드 조건부 변경 절차](reviews/20260930_뉴스보관함_메모내보내기_N100운영반영결과.md)를 따른 사례가 있음.
+K3s 애플리케이션의 런타임 이미지만 교체하는 운영 절차임. 지원 대상은 `portal-web`, `crawler-worker`, `book-memo`, `youtube-memo`, `trade-results`임. 실제 적용은 서비스별 별도 승인 후 운영자가 수행함. 검증된 이미지 digest·소스 커밋·archive 체크섬을 배포 증적에 기록하며 비밀값과 사설 주소는 제외함.
 
-1. macOS에서 `k3s-app-image-build.sh`로 대상 애플리케이션의 Linux AMD64 OCI archive를 생성함. `latest`가 아닌 immutable tag만 사용하고 archive SHA-256을 확인함. 2. N100에서 대상 애플리케이션명을 명시한 별도 운영 승인을 받은 후에만 `k3s-app-image-import.sh --go`로 archive와 SHA-256을 검증하여 반입함. importer가 출력한 canonical immutable digest 별칭만 이후 단계의 이미지 입력으로 사용함. 3. `k3s-app-upgrade.sh --check`으로 Deployment readiness, Service·Endpoint, 반입된 Linux AMD64 digest 이미지와 현재 애플리케이션 health를 읽기 전용으로 확인함. 4. `k3s-app-upgrade.sh --go`는 check 성공 이후에도 대상 애플리케이션명을 명시한 별도 운영 승인을 받은 경우에만 실행함. 실행 시 현재 immutable digest를 `--expected-current-image`으로 지정하여 변경 전 이미지가 예상과 일치할 때만 patch함. 5. rollout과 대상 애플리케이션 health를 확인한 뒤 다시 `--check`으로 결과를 검증함. Portal 교체는 Pod 내부 health와 공개 Portal health를 10초 간격으로 3회 모두 HTTP 200으로 확인함.
+1. Mac에서 Linux AMD64 OCI 아카이브를 생성함. Portal·뉴스·책·유튜브는 `k3s-app-image-build.sh` 또는 `build-verified-image.py`, 거래는 `build-verified-image.py`를 사용함. 커밋에 대응하는 고정 태그와 아카이브 SHA-256을 확인함.
+2. 승인된 이미지 반입은 `k3s-app-image-import.sh --go`로 수행함. 아카이브와 SHA-256을 검증하고 출력된 다이제스트 참조를 교체 도구에 전달함.
+3. `k3s-app-upgrade.sh --check`으로 Deployment readiness, Service·Endpoint, 반입된 Linux AMD64 이미지와 현재 앱의 health를 읽기 전용으로 확인함.
+4. 대상 앱의 교체 승인 범위에서 `k3s-app-upgrade.sh --go`를 실행함. `--expected-current-image`가 실제 운영 다이제스트와 일치할 때 patch함.
+5. rollout과 앱의 health를 확인한 뒤 `--check`을 다시 실행함. 공개 health 검사 대상은 10초 간격 3회 모두 HTTP 200이어야 함.
 
 대상 rollout 또는 health 검증 실패 시 도구는 직전 immutable digest로 **1회만** rollback을 시도함. 이는 완료된 전환 이력이며 새 이미지의 rollback 호환성을 자동 보장하지 않음. rollback 실패·상태 불확실·두 번째 시도 필요 상황에서는 자동 재실행하지 않고 운영자가 상태를 확인한 뒤 별도 판단함. 이 절차는 Deployment의 컨테이너 이미지 외에는 변경하지 않으며 PVC, Secret, Caddy, Cloudflare Tunnel, Docker Compose를 생성·수정·삭제·재기동하지 않음.
+
+YouTube와 거래 이미지는 `python3 infra/k8s/tools/build-verified-image.py --app <youtube-memo|trade-results> --revision <검증한 전체 커밋> --output <경로>.oci.tar`로 만들 수 있음. 출력 옆 JSON의 이미지 태그와 아카이브 SHA-256을 반입 도구에 전달하고, 반입 결과의 다이제스트 참조를 `--check` 및 `--go`에 사용함. 이 두 서비스는 `Recreate`, 단일 writer, 기존 Bound PVC, 반입된 원복 이미지를 사전 확인함. 거래 앱은 현재 및 새 이미지의 내부 `/ready`도 확인함. 기존 원장의 복제본에서 신·구 버전 호환성을 먼저 대조함. `/ready`가 없는 과거 버전으로 돌아가야 하면 이미지와 프로브를 함께 변경하는 [거래 복구 절차](20261203_N100_재구축_런북.md#거래-웹앱과-업로더-기동)를 따름. MT4 업로더·수집 감시기 이미지와 예약은 이 앱 교체에 포함되지 않음.
 
 ### 추가형 DB 변경·Compose 이미지 교체 시 확인 기준
 

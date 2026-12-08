@@ -28,7 +28,7 @@ Hyper-V VM A/B 검증 기록과 현재 WSL·K3s 운영에 필요한 구성요소
 | 문서 | 내용 |
 |---|---|
 | [이전 VM 운영 기준](n100-vm-operations.md) | Hyper-V VM A/B와 PostgreSQL 동기 복제 검증 이력 |
-| [Windows·WSL 운영](n100-mt4-setup.md) | 자동 시작 및 예약 작업의 절차 |
+| [Windows·WSL 운영](n100-mt4-setup.md) | 현재 단일 호스트의 웹 스택 자동 시작과 MT4 로그인 트리거 |
 | [K3s·모니터링·백업](../infra/k8s/README.md) | Kubernetes 운영 도구와 복원 기록 |
 | [Book Memo K3s 현재 운영 기준](operations-reference.md#book-memo-k3s-현재-운영-기준) | Book Memo의 현재 단일 쓰기와 원복 절차 |
 | [뉴스 수집 K3s 현재 운영 기준](operations-reference.md#뉴스-수집-k3s-현재-운영-기준) | 뉴스 수집기의 현재 단일 쓰기와 원복 절차 |

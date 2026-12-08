@@ -104,6 +104,8 @@ N100 직접 알림 자격 증명은 **일반 자격 증명**으로 등록함. �
 
 GitHub 저장소의 `Actions` → `Public Portal Uptime Monitor` → `Run workflow`를 선택해 즉시 실행 가능함. 공개 health 5곳이 모두 정상이고 열린 장애 이슈가 없으면 Telegram 메시지를 보내지 않음.
 
+`Public Service Functional Probe`는 별도 수동 점검임. Portal·뉴스·유튜브·책·거래의 공개 `/health` 응답에서 서비스 이름과 상태를 검사함. 뉴스·유튜브·책은 공개 `/ready`도 검사함. Portal은 관리자 로그인 양식, 거래는 로그인 이동과 비밀번호 양식을 비인증 상태에서 확인함. Portal과 거래 결과지의 `/ready`는 K3s 내부에서 확인하며 공개 점검에는 포함하지 않음. 기능 점검은 실제 로그인이나 쓰기, Telegram 발송을 수행하지 않음.
+
 2026-12-04 13:41 KST, PR #722 병합 후 수동으로 실행한 첫 점검을 확인함. 공개 health 5곳이 모두 HTTP 200이어서 장애 전환 및 Telegram 전송 단계는 건너뜀. N100에서는 배포된 relay의 상태 검사와 뉴스 수집 지연·경고 해제 메시지 형식을 발송 없이 검증함. [첫 공개 점검](https://github.com/Len-Yoon/personal-server/actions/runs/47268386127)
 
 2026-12-05 21:57 KST 예약 실행에서 공개 health 5곳이 모두 HTTP 200으로 성공함. 장애 전환이 없어 Telegram 전송 단계는 건너뜀. [예약 점검 결과](https://github.com/Len-Yoon/personal-server/actions/runs/47522341837)
