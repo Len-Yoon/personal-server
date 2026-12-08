@@ -98,7 +98,7 @@ bash infra/k8s/tools/monitoring-verify.sh
 
 ### 대시보드를 보존하는 Helm 렌더·업그레이드
 
-2026-12-07 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `10`을 운영하며 리비전 `9`(`88.6.1`)를 복귀용으로 보존함. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
+2026-12-08 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `11`을 운영함. 복귀용 리비전은 `9`(`88.6.1`)와 `10`(`94.5.0`)임. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
 
 Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-install.sh --render` 또는 `--render-upgrade`로 설치/업그레이드용 렌더를 검증함. 후자는 `--is-upgrade`를 사용하지만 운영의 저장된 values를 읽지 않는 오프라인 렌더임. stdout은 Secret을 포함할 수 있는 전체 YAML이고 성공 상태는 stderr이므로 Git·공유 로그에 남기지 않음.
 
@@ -108,11 +108,31 @@ Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-insta
 
 Helm 서버 dry-run은 대시보드 후처리기에 원래 렌더 입력을 전달하고 명령 출력과 오류를 폐기함. 실패는 고정 상태 메시지로 기록하며 CRD 갱신 전에 중단함. [사전 검사 수정 PR #743](https://github.com/Len-Yoon/personal-server/pull/743)
 
-모든 운영자의 Helm 변경은 이 경로로 통일함. post-renderer 없는 직접 Helm 호출은 수정을 보존하지 못함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 정책 검사를 생략하거나 실패를 무시하지 않음.
+차트나 CRD를 갱신하는 Helm 변경은 이 경로를 사용함. 대시보드 보존에는 post-renderer가 필요함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 리비전 11은 같은 차트에서 서버 사전 검사로 사이드카 이미지 참조 2개만 달라짐을 확인한 뒤 CRD와 차트 hook 실행을 건너뛰고 적용함. [Grafana 사이드카 변경](https://github.com/Len-Yoon/personal-server/pull/747) · [운영 확인](https://github.com/Len-Yoon/personal-server/pull/748)
 
 운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. 실패하면 CRD와 Helm의 실제 상태를 각각 조회하고, 이전 Helm revision으로 복구할 경우에도 새 CRD 위의 호환성을 확인함. Helm 롤백은 CRD를 복구하지 않음. 업그레이드 후에는 기존 PVC와 수집 대상, 규칙 평가, Alertmanager·Relay를 통한 알림 전달을 대조함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 운영 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 참조함.
 
 2026-12-07에는 과거 리비전 1~8과 사용처가 없는 Alertmanager `v0.34.0`, Node Exporter `v1.12.1-distroless`, Prometheus `v3.14.0-distroless` 및 각 이미지 별칭을 정리함. 복귀용 리비전 9의 manifest와 hooks에 필요한 Operator·리로더 `v0.93.1`과 인증서 생성기 `1.8.8`은 보존함. 정리 직후 리비전 9·10 기록과 이미지 참조, 기존 Pod·PVC·과거 시계열이 유지됐고 재부팅 없이 수집 대상 18개와 규칙 224개의 정상 상태를 확인함.
+
+## metrics-server 이미지 유지와 복구
+
+metrics-server는 `kube-system`의 K3s 기본 AddOn이며 Kubernetes Metrics API에 노드·Pod 지표를 제공함. 현재 AMD64 이미지는 `docker.io/library/personal-server-metrics-server@sha256:48811b5d0a39aa06c75ab30fd69daafed8f6af3c2411f1b2f7fb0fcb6c815c3c`임. [이미지 제작 정의](monitoring/metrics-server/Dockerfile) · [이미지 검증](https://github.com/Len-Yoon/personal-server/pull/749)
+
+운영 호스트의 빈 파일 `/var/lib/rancher/k3s/server/manifests/metrics-server/metrics-server-deployment.yaml.skip`은 같은 이름의 기본 YAML 재적용을 건너뜀. 기존 Deployment·ServiceAccount를 보존하며, 별도 매니페스트의 Service·APIService·RBAC는 계속 K3s가 관리함. K3s 버전을 올릴 때는 건너뛰는 Deployment·ServiceAccount의 업스트림 변경도 검토함. [K3s 기본 구성요소 관리](https://docs.k3s.io/installation/packaged-components) · [N100 적용 기록](https://github.com/Len-Yoon/personal-server/pull/751)
+
+새 복구 클러스터에서는 기본 AddOn의 Deployment·ServiceAccount가 먼저 생성됐는지 확인함. 기존 검증 아카이브를 사용할 때는 AMD64 아카이브 SHA-256 `20d982ef39ce7df31140a1005f54ae6e0b01d372ab3e9fc5ef13af7e90823324`와 위 이미지 다이제스트를 대조하고 [이미지 반입 도구](tools/k3s-app-image-import.sh)로 반입함. 새로 빌드한 아카이브는 해당 빌드의 해시와 이미지를 검증한 뒤 적용함. 검증된 이미지로 Deployment의 이미지 참조를 교체해 Ready를 확인한 후, 승인 범위에서 위 빈 파일을 준비함.
+
+운영 점검은 실제 이미지와 APIService 가용성, 노드와 Pod 메트릭의 연속 갱신을 함께 확인함. N100의 적용 직후 검사는 통과했으며, 재기동 후 지속성은 동일 버전의 맥 격리 실습에서 검증함.
+
+```bash
+sudo -n k3s kubectl -n kube-system get deployment metrics-server \
+  -o custom-columns='READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image'
+sudo -n k3s kubectl -n kube-system get pods -l k8s-app=metrics-server \
+  -o custom-columns='POD:.metadata.name,IMAGE_ID:.status.containerStatuses[0].imageID'
+sudo -n k3s kubectl get apiservice v1beta1.metrics.k8s.io
+sudo -n k3s kubectl top nodes
+sudo -n k3s kubectl -n personal-server top pods
+```
 
 ## Loki 로그 관측 실습
 

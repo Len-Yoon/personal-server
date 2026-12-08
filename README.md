@@ -172,6 +172,7 @@ curl --fail --silent --show-error https://len.pe.kr/health
 ## 📚 운영 문서
 
 - [N100 장애 시 재구축 런북](docs/20261203_N100_재구축_런북.md)
+- [일상 운영 점검](docs/operations-reference.md#일상-상태-확인) · [metrics-server 이미지 유지·복구](infra/k8s/README.md#metrics-server-이미지-유지와-복구)
 - [Cloudflare Tunnel·Caddy](docs/cloudflare-tunnel.md)
 - [N100 자동배포 정책](docs/n100-github-auto-deploy.md)
 - [거래 원장 복원 절차](docs/trade-results-recovery.md) · [HomeOps 실행기 원장 백업 절차](docs/20261203_HomeOps_독립백업_준비.md)
