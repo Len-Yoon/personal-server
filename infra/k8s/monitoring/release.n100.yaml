@@ -13,8 +13,10 @@ grafana:
     sha: "9fd7619deb8923fc422f2183c3f82fc8dc2f668fd2b54b087336f597cfd92b0d"
   sidecar:
     image:
-      tag: "2.14.3"
-      sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
+      registry: docker.io
+      repository: library/personal-server-k8s-sidecar
+      tag: "2.14.3-20261208-minimal"
+      sha: "847dcb9ad9734e0253dc3d630e6e2974b9d961027da2d3670e4f69f46a8f12bd"
 prometheus:
   # Reuse the kubelet-rotated projected token for control-plane scrapes.
   serviceAccount:
