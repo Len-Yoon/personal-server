@@ -19,6 +19,9 @@ EXPECTED_WORKFLOW_ACTIONS = {
     "actions/github-script": ("f28e40c7f34bde8b3046d885e986cb6290c5673b", "v7"),
 }
 EXPECTED_DOCKERFILE_BASE_IMAGES = {
+    "infra/k8s/monitoring/sidecar/Dockerfile": (
+        "quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880",
+    ),
     "infra/k8s/slo-evidence/archive/Dockerfile": (
         "python:3.11-alpine3.24@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929",
     ),
@@ -74,6 +77,7 @@ EXPECTED_DOCKERFILE_BASE_IMAGES = {
 ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "crawler-worker", "homeops-executor", "system-agent", "car-care-worker", "trade-results"})
 DOCKERFILE_DIGEST_TARGETS = frozenset(
     {
+        "infra/k8s/monitoring/sidecar/Dockerfile",
         "infra/k8s/slo-evidence/archive/Dockerfile",
         "book-memo/Dockerfile",
         "car-care-worker/Dockerfile",
@@ -177,7 +181,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 17)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 18)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(
@@ -211,6 +215,8 @@ class ComposeConfigTests(unittest.TestCase):
                             'sre-telegram-relay/Dockerfile',
                         }):
                     self.assertRegex(images[0], r"^python:\d+\.\d+-alpine3\.24@sha256:[0-9a-f]{64}$")
+                elif relative_path == "infra/k8s/monitoring/sidecar/Dockerfile":
+                    self.assertRegex(images[0], r"^quay\.io/kiwigrid/k8s-sidecar:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
                 else:
                     self.assertRegex(images[0], PYTHON_SLIM_IMAGE_DIGEST_PATTERN)
 
