@@ -1,12 +1,8 @@
 # K3s 운영
 
-## VM 전환 이후
+## N100 운영 경계
 
-현재 N100 운영 앱의 실행 위치는 Hyper-V VM A임. [현재 VM 운영 기준](../../docs/n100-vm-operations.md)
-
-아래 K3s 절차와 운영 검증은 WSL·K3s 구성에서 수행했던 작업을 보존한 기록임.
-
-전환 전 N100의 K3s는 Portal·뉴스·YouTube Memo·Book Memo와 모니터링 운영에 사용했음. 이 문서는 실제 운영 도구의 진입점만 정리하며, Secret 값·비밀번호·token은 출력하거나 문서화하지 않음.
+현재 N100은 Windows의 WSL에서 K3s와 Docker Compose를 운영함. 앱과 관측 도구의 실행 경계는 운영 참조에 정리함. Hyper-V VM A/B는 이전 검증 이력에 보관함. [현재 런타임](../../docs/operations-reference.md#현재-런타임) · [Hyper-V 검증 이력](../../docs/n100-vm-operations.md)
 
 ## 정기 운영 실행 경계
 
@@ -14,7 +10,7 @@
 |---|---:|---|---|
 | 공개 상태 감시 | 약 5분 | 외부에서 공개 health 장애·복구를 신속히 감지함 | GitHub Actions에서 독립 실행하며 월간 감사로 대체하지 않음 |
 | 일별 SLO 증적 | 매일 02:15, 운영 활성·최근 수집 성공 | Prometheus 직전 24시간과 공개 health 교차 확인 증적을 최근 30건 보관함. 세부 건강 항목은 `failed`일 수 있음 | 월간 감사가 고정 ConfigMap을 읽기 전용으로 집계함 |
-| PVC 네 대상·차량 DB 백업 | 매일02:30부터 순차 실행 | Portal→Book→YouTube→Crawler 성공 후 차량 DB까지 연속 실행함 | 기존 네 CronJob은중지. 차량 상세는 [자동화 안내](../../car-care-worker/tools/automation/README.md)를 따름 |
+| 서비스 백업 | 매일 02:30부터 순차 실행 | Portal→Book→YouTube→Crawler→차량 DB 완료 후 거래 원장과 HomeOps 실행기 원장을 순서대로 백업함 | 네 PVC 백업 CronJob은 중지 상태에서 도구가 템플릿을 사용함. [운영 백업 기준](../../docs/operations-reference.md#차량-db-백업과-자동-보관) |
 | 차량 백업 누락 감지·기록 정리 | 5분 | 당일09:00 이후 누락과30일 지난 성공 실행 기록을 확인함 | 새 백업을 실행하지 않으며 잠금 점유 시 유예함 |
 | 내부 SRE 통합 점검 | 매월 1일 03:30 | Portal·K3s·백업 증적·격리 복구 훈련을 한 번에 확인함 | `monthly-sre-audit`만 활성화함 |
 | 코드 변경 검증 | 변경 시점 | 변경 영향 범위의 회귀를 병합 전 확인함 | 정기 운영 점검과 별도임 |
@@ -25,12 +21,13 @@
 
 | Namespace | 구성 | 역할 |
 |---|---|---|
-| `personal-server` | `portal-web`, `crawler-worker`, `youtube-memo`, `book-memo`, Service, 서비스별 PVC | Portal·파일함·관리자·포트폴리오·뉴스·메모 |
+| `personal-server` | `portal-web`, `crawler-worker`, `youtube-memo`, `book-memo`, `trade-results`, `trade-results-collection-monitor`, Service, 서비스별 PVC | Portal·파일함·관리자·포트폴리오·뉴스·메모·거래 결과지와 수집 상태 |
 | `monitoring` | Prometheus, Grafana, Alertmanager, SRE Telegram relay | 상태 수집·시각화·경고 전달 |
+| `kube-system` | metrics-server | Kubernetes Metrics API 및 `kubectl top` 지표 제공 |
 
 Portal은 K3s PVC를 상태 저장소로 사용하며, Compose `portal-web`은 동시에 실행하지 않음. Caddy는 `host.docker.internal:30080` NodePort를 통해 K3s Portal로 전달함. K3s runtime에서는 `.env`의 `PORTAL_UPSTREAM=host.docker.internal:30080` 설정이 필요하며, Compose runtime에서는 이 값을 `portal-web:8000`으로 유지하거나 비워 Compose 기본값을 사용함. Portal cutover는 이 값을 자동으로 전환하므로 수동 변경 대신 해당 절차를 사용함.
 
-그러나 같은 날 13:00 뉴스 백업의 첫 정기 Job은 사전 점검에서 실패했으며, 원인과 수정 후보·미적용 상태는 [운영 반영 사전검토](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)에 기록함. 뉴스 10차의 과거 보류와 후속 적용은 각각 [당시 K3s 앱 배포 결과](../../docs/reviews/20260921_K3s앱배포_검증결과.md)와 [뉴스·SLO 운영 적용 결과](../../docs/reviews/20260922_뉴스_SLO_운영적용_검증결과.md)에 기록됨. 초기 manifest의 `replicas: 0`·sentinel image는 현재 운영 상태를 나타내지 않으므로 재적용하지 않음.
+초기 뉴스 백업의 사전 점검 실패와 수정 후보는 [당시 사전검토 기록](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)에 보관함. 뉴스 10차의 과거 보류와 후속 적용은 각각 [당시 K3s 앱 배포 결과](../../docs/reviews/20260921_K3s앱배포_검증결과.md)와 [뉴스·SLO 운영 적용 결과](../../docs/reviews/20260922_뉴스_SLO_운영적용_검증결과.md)에 기록됨. 초기 manifest의 `replicas: 0`·sentinel image는 최초 설치용 값임. 기존 운영에 적용할 값은 실제 실행 상태와 대조함.
 
 ### 서비스별 PVC 백업 운영 목표 상태
 
