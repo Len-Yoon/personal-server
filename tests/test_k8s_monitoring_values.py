@@ -42,10 +42,16 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(grafana["autoscaling"], {"enabled": False})
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
         self.assertEqual(set(grafana["sidecar"]), {"image"})
-        for image in (grafana["image"], grafana["sidecar"]["image"]):
-            self.assertEqual(set(image), {"tag", "sha"})
-            self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
-            self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+        image = grafana["image"]
+        self.assertEqual(set(image), {"tag", "sha"})
+        self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+        sidecar = grafana["sidecar"]["image"]
+        self.assertEqual(set(sidecar), {"registry", "repository", "tag", "sha"})
+        self.assertEqual(sidecar["registry"], "docker.io")
+        self.assertEqual(sidecar["repository"], "library/personal-server-k8s-sidecar")
+        self.assertRegex(sidecar["tag"], r"^\d+\.\d+\.\d+-\d{8}-minimal$")
+        self.assertRegex(sidecar["sha"], r"^[a-f0-9]{64}$")
 
         for component, suffix in (("prometheus", "-distroless"), ("alertmanager", "")):
             spec_key = f"{component}Spec"
