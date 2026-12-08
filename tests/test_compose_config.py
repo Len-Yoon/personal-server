@@ -18,7 +18,41 @@ EXPECTED_WORKFLOW_ACTIONS = {
     "actions/download-artifact": ("d3f86a106a0bac45b974a628896c90dbdf5c8093", "v4"),
     "actions/github-script": ("f28e40c7f34bde8b3046d885e986cb6290c5673b", "v7"),
 }
+SECURITY_CANDIDATE_DIRECTORY = "infra/k8s/monitoring/security-candidates"
+EXPECTED_SECURITY_CANDIDATE_BASES = {
+    f"{SECURITY_CANDIDATE_DIRECTORY}/alertmanager/Dockerfile": (
+        "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/alloy/Dockerfile": (
+        "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "grafana/alloy-build-image:v0.1.37@sha256:716ebb596222e7d046384e7bcc908ad8db8e1eaf5efb89bef3183d8c9fdf6c54",
+        "docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/coredns/Dockerfile": (
+        "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "rancher/mirrored-coredns-coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/grafana/Dockerfile": (
+        "grafana/grafana:13.2.7@sha256:6a18782a9a4b67d468f98775c0e8ef6074c1f9f6e2556c3e21f15f326d4bcd79",
+        "upstream",
+        "golang:1.26.11-alpine@sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38",
+        "upstream",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/kube-state-metrics/Dockerfile": (
+        "golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62",
+        "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/local-path-helper/Dockerfile": (
+        "alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/prometheus/Dockerfile": (
+        "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "quay.io/prometheus/prometheus:v3.16.0-distroless@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba",
+    ),
+}
 EXPECTED_DOCKERFILE_BASE_IMAGES = {
+    **EXPECTED_SECURITY_CANDIDATE_BASES,
     "infra/k8s/monitoring/metrics-server/Dockerfile": (
         "golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62",
         "rancher/mirrored-metrics-server:v0.9.1@sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b",
@@ -81,6 +115,7 @@ EXPECTED_DOCKERFILE_BASE_IMAGES = {
 ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "crawler-worker", "homeops-executor", "system-agent", "car-care-worker", "trade-results"})
 DOCKERFILE_DIGEST_TARGETS = frozenset(
     {
+        *EXPECTED_SECURITY_CANDIDATE_BASES,
         "infra/k8s/monitoring/metrics-server/Dockerfile",
         "infra/k8s/monitoring/sidecar/Dockerfile",
         "infra/k8s/slo-evidence/archive/Dockerfile",
@@ -187,7 +222,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 19)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 26)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(
@@ -207,6 +242,9 @@ class ComposeConfigTests(unittest.TestCase):
 
         for relative_path, images in actual.items():
             with self.subTest(dockerfile=relative_path):
+                if relative_path in EXPECTED_SECURITY_CANDIDATE_BASES:
+                    self.assertEqual(images, EXPECTED_SECURITY_CANDIDATE_BASES[relative_path])
+                    continue
                 if relative_path == "infra/k8s/monitoring/metrics-server/Dockerfile":
                     self.assertEqual(len(images), 2)
                     self.assertRegex(images[0], r"^golang:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
