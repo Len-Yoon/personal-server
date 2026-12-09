@@ -4,10 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}자동매매 결과지{% endblock %}</title>
-  <link rel="stylesheet" href="{{ request.url_for('static', path='trade.css').path }}?v=collection-source-1">
+  <link rel="stylesheet" href="{{ request.url_for('static', path='trade.css').path }}?v=service-background-1">
   {% block scripts %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
+  <div class="background-orb orb-one" aria-hidden="true"></div>
+  <div class="background-orb orb-two" aria-hidden="true"></div>
+  <div class="background-orb orb-three" aria-hidden="true"></div>
   <header class="topbar">
     <div class="topbar-inner">
       <a class="home-pill" href="https://len.pe.kr/" aria-label="개인서버 홈으로 이동">
