@@ -23,7 +23,7 @@ docker buildx build --builder "$builder" \
 | `coredns` | 공식 v1.15.0 소스에서 `x/net`을 v0.62.0으로 갱신함. 기존 본체 탐지 11건은 v1.15.0 소스가 수정 릴리스 v1.14.7을 포함함을 대조함 | AMD64 후보 High·Critical 0. 비루트 DNS 53번 응답과 메트릭 확인. [소스 비교](https://github.com/coredns/coredns/compare/v1.14.7...v1.15.0) |
 | `prometheus` | 공식 v3.16.0 소스에서 Prometheus·promtool의 `x/net`을 v0.62.0으로 갱신함 | AMD64 후보 High·Critical 0. 웹 UI·합성 메트릭 수집·규칙 평가·promtool 확인 |
 | `alertmanager` | 공식 v0.35.1 소스에서 Alertmanager·amtool의 `x/net`을 v0.62.0으로 갱신함 | AMD64 후보 High·Critical 0. 웹 UI·amtool 설정 검사·내부 시험 수신기로 전달 확인 |
-| `alloy` | v1.22.0의 기존 OTel HTTP 설정 API를 유지함. [공식 보안 수정](https://github.com/open-telemetry/opentelemetry-collector/commit/2583302d78e19c4cf7fda45b664ea55cdf39a735)의 제품 코드 세 파일을 백포트함 | AMD64 후보 High·Critical 0. 양쪽 로컬 모듈 교체가 빌드 정보에 포함됨을 확인하고 기존 HTTP 설정·압축 테스트와 Loki 로그 전송 통과 |
+| `alloy` | v1.22.0의 기존 OTel HTTP 설정 API를 유지함. [공식 OTel 보안 수정](https://github.com/open-telemetry/opentelemetry-collector/commit/2583302d78e19c4cf7fda45b664ea55cdf39a735)의 제품 코드 세 파일을 백포트함. `libc6`과 `libc-bin`의 최소 버전은 `2.39-0ubuntu8.13`임. [Ubuntu 보안 공지](https://ubuntu.com/security/notices/USN-9730-1) | AMD64에서 glibc 패키지 버전, 기존 OTel 보완 바이너리 보존, 기존 Alloy 설정 및 샘플 로그 수집을 확인함 |
 | `kube-state-metrics` | 공식 v2.20.0 소스에서 Go 및 HTTP/2·gRPC 의존성을 갱신함 | AMD64 후보 High·Critical 0. ARM64 격리 K3s에서 Node·Pod·Deployment 상태 변경 수집, 메트릭 이름 90개, health·telemetry 확인 |
 | `grafana` | v13.2.7 소스의 OpenFGA를 v1.23.0으로 올려 백엔드를 재빌드함. BusyBox·OpenSSL 및 7개 데이터소스 플러그인을 갱신하며 Grafana Catalog 서명을 유지함 | AMD64 High 탐지 22 → 2, Critical 0. OpenFGA 관련 테스트 및 활성 상태의 같은 시험 SQLite 기동·원복, 플러그인 서명과 대시보드·데이터소스 확인. [OpenFGA 공식 보안 권고](https://github.com/advisories/GHSA-637h-v79h-mvqf) |
 | Local Path Provisioner | 공식 [v0.0.38](https://github.com/rancher/local-path-provisioner/releases/tag/v0.0.38) AMD64 manifest `sha256:0f06f43fe58c1aa24fc9d62efd8f6fffe62afa6204f026e5882313991bcb4af7` 사용 | AMD64 후보 High·Critical 0. ARM64 격리 K3s에서 기존 PVC·PV 귀속과 데이터, 새 PVC, K3s 재기동 및 원복 확인 |
@@ -33,11 +33,17 @@ docker buildx build --builder "$builder" \
 
 Helm 차트 94.5.0에서 Grafana, kube-state-metrics, Prometheus와 Alertmanager 후보를 렌더함. 생성 리소스 112개에서 네 대상의 이미지 참조와 Prometheus Operator CR의 대응 이미지 해시만 바뀜을 대조함. 이 결과는 Mac 렌더링 증거이며 운영 릴리스의 실제 값과 적용 결과는 별도 확인 사항임.
 
-Grafana 후보의 Trivy 원본 High 탐지 2건은 모두 내장 Tempo의 Go 의사 버전에 해당함. 실제 내장 참조 `bcfe9f230c1d`가 두 수정 커밋 `650eb1985a0` 및 `bb8ca663`을 포함함을 대조함. OpenFGA 탐지는 공식 수정 버전 v1.23.0에서 해소됨. [Tempo 공식 보안 권고](https://github.com/advisories/GHSA-p4r4-xvrq-gvmc) · [Tempo S3 수정](https://github.com/grafana/tempo/pull/6711)
+Grafana 실행 이미지 `sha256:b907143fadb311526d87726cc16da808b703c77b65670bbe8009eaa30d541156`의 Trivy 원본 High 2건은 번들 Tempo 데이터소스의 Go 의사 버전에서 탐지됨. 해당 바이너리의 내장 참조 `bcfe9f230c1de0f79cfd2110b38062e0f41c81e9`에서 검색 결과 상한과 S3 SSE-C 키 마스킹 수정이 모두 적용된 것을 대조함. 이 판정은 검증한 이미지 다이제스트에만 적용함. OpenFGA 탐지는 공식 수정 버전 v1.23.0에서 해소됨. [Tempo 검색 결과 상한 수정](https://grafana.com/security/security-advisories/cve-2026-21728/) · [Tempo S3 키 마스킹 수정](https://grafana.com/security/security-advisories/cve-2026-28377/)
 
 Grafana의 Logger 호환 코드는 OpenFGA 진단 계산을 허용하고 기존 Grafana 로그 출력 필터를 유지함. 운영 트래픽의 진단 비용과 실제 권한 정책·데이터소스의 회귀 여부는 운영 적용 전에 대조할 항목임.
 
 Alloy에서 사용한 두 로컬 교체 모듈은 Trivy가 업스트림 배포 버전과 동일한 방식으로 식별하기 어려울 수 있음. 두 건의 제거 근거는 스캔 수치와 함께 체크섬으로 고정된 수정, 링크된 모듈 정보, 스캔한 아카이브와 동일한 실행 바이너리를 대조한 결과임.
+
+Alloy의 OS 보안 패키지만 갱신할 때는 위 빌드 명령에 `--build-context alloy-runtime=oci-layout:///절대경로@sha256:<검증한-AMD64-다이제스트>`를 추가해 기존 Alloy 바이너리를 유지할 수 있음. OCI 레이아웃은 기존 운영 다이제스트와 각 레이어의 체크섬을 대조한 아카이브에서 준비함.
+
+네트워크 없이 빌드할 때는 Ubuntu의 `InRelease`, `Packages.xz`, 두 glibc 패키지를 Ubuntu 미러와 같은 경로에 두고 `--build-context alloy-security-mirror=<미러경로> --build-arg ALLOY_SECURITY_APT_URL=file:/mnt/ubuntu-security --network none`을 전달함. APT는 로컬 미러를 사용할 때도 Ubuntu 서명과 패키지 해시를 검증함.
+
+K3s `v1.36.7+k3s1`의 공식 `mirrored-pause:3.10.2` AMD64 이미지에는 정적 `/pause` 실행 파일이 있음. OS 패키지 목록이 없으므로 스캐너 결과만으로 링크된 C 런타임의 취약점 상태를 판정할 수 없음. [K3s 공식 이미지 목록](https://raw.githubusercontent.com/k3s-io/k3s/v1.36.7%2Bk3s1/scripts/airgap/image-list.txt)
 
 ## 운영 적용 전에 확인할 사항
 

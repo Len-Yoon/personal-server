@@ -72,6 +72,15 @@ apply_manifest() {
 
 apply_lab() {
   preflight
+  # Check imported images before applying any workload or creating the namespace.
+  local local_images image
+  local_images="$(awk '$1 == "image:" && $2 ~ /^docker\.io\/library\/personal-server-/ { print $2 }' "$LAB_MANIFEST")" \
+    || fail 'cannot read local Loki lab image references'
+  while IFS= read -r image; do
+    [[ -z "$image" ]] && continue
+    sudo -n k3s crictl inspecti "$image" >/dev/null 2>&1 \
+      || fail "Loki lab image not imported: $image"
+  done <<< "$local_images"
   # A dry-run Namespace cannot establish a namespace for subsequent namespaced dry-runs.
   # Create only this fixed namespace, then dry-run each complete manifest before applying it.
   local namespace_name

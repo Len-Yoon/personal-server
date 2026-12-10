@@ -149,11 +149,12 @@ class LokiLabManifestTests(unittest.TestCase):
         loki = self.find("Deployment", "loki-lab")["spec"]["template"]["spec"]
         self.assertRegex(loki["containers"][0]["image"], r"^docker\.io/grafana/loki:3\.7\.\d+@sha256:[a-f0-9]{64}$")
         alloy = self.find("Deployment", "loki-lab-alloy")["spec"]["template"]["spec"]
-        self.assertRegex(alloy["containers"][0]["image"], r"^docker\.io/grafana/alloy:v1\.\d+\.\d+@sha256:[a-f0-9]{64}$")
+        self.assertRegex(alloy["containers"][0]["image"], r"^docker\.io/library/personal-server-alloy:v1\.\d+\.\d+-glibc-\d{8}@sha256:[a-f0-9]{64}$")
         self.assertEqual(loki["serviceAccountName"], "default")
         self.assertEqual(loki["volumes"][1]["persistentVolumeClaim"], {"claimName": "loki-lab-data"})
         self.assertEqual(self.find("Deployment", "loki-lab-sample")["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"], "loki-lab-sample")
         sample = self.find("Deployment", "loki-lab-sample")["spec"]["template"]["spec"]["containers"][0]
+        self.assertRegex(sample["image"], r"^docker\.io/library/personal-server-lab-sample:3\.\d+\.\d+-\d{8}@sha256:[a-f0-9]{64}$")
         self.assertEqual(sample["command"], ["/bin/sh", "-c", "while true; do echo 'loki lab sample ready'; sleep 30; done"])
 
 
