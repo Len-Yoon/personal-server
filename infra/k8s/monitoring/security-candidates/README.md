@@ -54,6 +54,22 @@ Alloy의 OS 보안 패키지만 갱신할 때는 위 빌드 명령에 `--build-c
 
 K3s `v1.36.7+k3s1`의 공식 `mirrored-pause:3.10.2` AMD64 이미지에는 정적 `/pause` 실행 파일이 있음. OS 패키지 목록이 없으므로 스캐너 결과만으로 링크된 C 런타임의 취약점 상태를 판정할 수 없음. [K3s 공식 이미지 목록](https://raw.githubusercontent.com/k3s-io/k3s/v1.36.7%2Bk3s1/scripts/airgap/image-list.txt)
 
+## 2026-12-10 Medium 보완
+
+동일한 Trivy DB(2026-12-10 18:47 KST)에서 기존 운영 이미지와 후보를 AMD64 기준으로 비교함. 아래 건수는 이미지별 패키지 탐지 행임.
+
+| 대상 | 변경 및 Mac 격리 검증 | Medium |
+|---|---|---:|
+| Alloy | 운영 Alloy 바이너리를 보존하고 Ubuntu util-linux·OpenSSL·zstd·tar 패키지를 갱신함. 비루트로 기존 설정 검사와 시험 로그 전송 확인. [Ubuntu 보안 공지](https://ubuntu.com/security/CVE-2026-76642) | 58 → 40 |
+| Loki | v3.7.11을 Go 1.26.12로 재빌드함. 실제 배포 설정과 시험 PVC로 로그 수신·조회 확인. [Go 보안 권고](https://pkg.go.dev/vuln/GO-2026-6859) | 1 → 0 |
+| Prometheus Operator·config-reloader | v0.95.2에서 Go 1.26.12와 OTel 보안 수정을 적용함. 차트 94.5.0 CRD로 Prometheus 생성과 리로더 기동 확인. [OTel 보안 권고](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69) | 5 → 0 |
+| Grafana 플러그인 | 기존 Grafana 런타임에 Catalog의 서명된 PostgreSQL 플러그인 14.1.0을 적용함. 시험 DB 접속, Prometheus·Loki 쿼리, 저장 대시보드 및 원복 확인. 나머지 12개 플러그인의 Go 탐지는 수정된 공식 서명 배포본 확인이 필요함. | 16 → 15 |
+
+Alloy의 내장 Loki Ruler API 탐지는 남아 있으며 현재 설정은 Kubernetes 로그 수집과 Loki 전송만 사용함. Grafana 후보는 기존 레이어를 유지하며 위 Tempo 판정에 해당하는 플러그인도 동일함. [Alloy 내장 Loki 관련 권고](https://grafana.com/security/security-advisories/cve-2026-21726/)
+
+- Grafana의 PostgreSQL 플러그인만 갱신할 때는 `--build-context grafana-runtime=oci-layout://<검증된-운영-OCI-레이아웃>@sha256:<검증한-AMD64-다이제스트>`를 추가함.
+- Operator Dockerfile은 `--target operator`와 `--target reloader`로 같은 소스에서 두 이미지를 빌드함. 동일한 Helm 차트에 두 이미지를 함께 설정하고 CRD와 알림 규칙을 보존함.
+
 ## 운영 적용 전에 확인할 사항
 
 - 같은 환경에서 생산 이미지와 후보, 직전 복구 이미지의 다이제스트를 재검사함. 보안 도구 체인의 새 릴리스가 발표되면 빌드 핀과 스캔 DB를 함께 대조함.

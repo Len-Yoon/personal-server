@@ -40,6 +40,8 @@ EXPECTED_SECURITY_CANDIDATE_BASES = {
         "upstream",
         "golang:1.26.11-alpine@sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38",
         "upstream",
+        "upstream",
+        "grafana-runtime",
     ),
     f"{SECURITY_CANDIDATE_DIRECTORY}/kube-state-metrics/Dockerfile": (
         "golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62",
@@ -47,6 +49,15 @@ EXPECTED_SECURITY_CANDIDATE_BASES = {
     ),
     f"{SECURITY_CANDIDATE_DIRECTORY}/local-path-helper/Dockerfile": (
         "alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/loki/Dockerfile": (
+        "golang:1.26.12@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8",
+        "docker.io/grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+    ),
+    f"{SECURITY_CANDIDATE_DIRECTORY}/prometheus-operator/Dockerfile": (
+        "golang:1.26.12@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8",
+        "quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29",
+        "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304",
     ),
     f"{SECURITY_CANDIDATE_DIRECTORY}/prometheus/Dockerfile": (
         "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
@@ -228,7 +239,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 27)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 29)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(

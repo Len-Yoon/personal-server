@@ -17,6 +17,11 @@ defaultRules:
     KubeProxyDown: true
 
 grafana:
+  image:
+    registry: docker.io
+    repository: library/personal-server-grafana
+    tag: "13.2.7-pg14.1.0"
+    sha: 48bfef0e343be804912b1a66db49a500aabc643c55de2ae4c0826c3052d2bd4f
   sidecar:
     datasources:
       enabled: true
@@ -39,6 +44,19 @@ grafana:
     limits:
       cpu: 500m
       memory: 512Mi
+
+prometheusOperator:
+  image:
+    registry: docker.io
+    repository: library/personal-server-prometheus-operator
+    tag: v0.95.2-go12612
+    sha: 580c6ac0216be27ed3782167f6d867ce26f28be3a6e466fc02b0969af3477dca
+  prometheusConfigReloader:
+    image:
+      registry: docker.io
+      repository: library/personal-server-prometheus-config-reloader
+      tag: v0.95.2-go12612
+      sha: 515e2049e75147adf62801bb8572189f68901552957c42cb495f389b7e135471
 
 prometheus:
   prometheusSpec:
