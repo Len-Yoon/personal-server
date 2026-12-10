@@ -71,6 +71,18 @@ Alloy의 내장 Loki Ruler API 탐지는 남아 있으며 현재 설정은 Kuber
 - Alloy·Loki 운영 이미지 원복은 보존된 직전 다이제스트를 해당 Deployment의 이미지 필드에 되돌린 뒤 로그가 들어오는지 확인함. 실습 리소스를 삭제하는 `observability-lab.sh --rollback`은 이미지 원복에 사용하지 않음.
 - Operator Dockerfile은 `--target operator`와 `--target reloader`로 같은 소스에서 두 이미지를 빌드함. 동일한 Helm 차트에 두 이미지를 함께 설정하고 CRD와 알림 규칙을 보존함.
 
+## 2026-12-10 잔여 Medium·Low 보완
+
+기존 운영 범위인 실행 이미지 27개와 PVC 보조 이미지 1개의 동일 Trivy DB 결과를 대조함. 중복 패키지 탐지를 포함한 이미지별 행 기준으로 Medium 114건과 Low 30건을 검토함.
+
+| 대상 | 조치와 Mac 격리 확인 | Medium·Low 후보 결과 |
+|---|---|---|
+| Python 실행 이미지 10개 | 빌드 과정의 pip를 26.3.1로 고정하고 최종 실행 이미지에서 pip와 ensurepip를 제거함. 기존에 setuptools가 있는 이미지에는 84.2.1을 적용함. 기존 앱 코드·런타임 구성·UID, HTTP/메트릭, 시험용 SQLite 읽기·쓰기 확인. [pip 안내](https://pypi.org/project/pip/26.3.1/) | 50·19 → 0·0 |
+| Caddy·CoreDNS·metrics-server·kube-state-metrics | OpenTelemetry 보안 패키지를 갱신함. metrics-server와 kube-state-metrics의 CEL도 같은 호환 버전으로 갱신함. 프록시·DNS 조회·실제 노드 및 Pod 메트릭·`kubectl top`을 각각 확인함. [OpenTelemetry 권고](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-q7gw-24fr-5p69) · [CEL 권고](https://pkg.go.dev/vuln/GO-2026-6094) | 8·6 → 0·0 |
+| Grafana·Docker 소켓 프록시 | Alpine `zlib`을 `1.4-r0`으로 갱신함. 기존 저장 대시보드와 서명된 소스 조회, 합성 Docker API 허용·거부 계약 확인. [Alpine 보안 데이터](https://osv.dev/vulnerability/ALPINE-CVE-2026-4738) | zlib 2·0 → 0·0 |
+| Alloy | Ubuntu Noble 공식 수정 상태와 비루트 실행을 대조함. 패키지 44행에 공식 수정 버전이 없으며, Ruler API 탐지는 링크된 Loki 커밋이 공식 수정 커밋을 이미 포함함을 확인함. 활성 Alloy는 Kubernetes 로그를 Loki에 전송함. [Ubuntu 보안 추적](https://ubuntu.com/security/cves) · [Loki 수정 PR](https://github.com/grafana/loki/pull/20437) | 원본 탐지 40·5 |
+| Grafana의 남은 번들 플러그인 | 조회한 공식 서명 배포본의 Go 표준 라이브러리와 InfluxDB OpenTelemetry를 대조함. Grafana 재기동 검증은 기존 플러그인 볼륨을 모사해 수행함. [Go 보안 권고](https://pkg.go.dev/vuln/GO-2026-6859) | 원본 탐지 14·0 |
+
 ## 운영 적용 전에 확인할 사항
 
 - 같은 환경에서 생산 이미지와 후보, 직전 복구 이미지의 다이제스트를 재검사함. 보안 도구 체인의 새 릴리스가 발표되면 빌드 핀과 스캔 DB를 함께 대조함.

@@ -6,8 +6,10 @@ COPY requirements.txt .
 RUN apk add --no-cache --upgrade 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' 'krb5-libs>=1.22.3-r0' \
         'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
         'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' 'sqlite-libs>=3.54.1-r0' \
-    && pip install --no-cache-dir setuptools==84.0.0 wheel==0.48.0 \
-    && pip install --no-cache-dir -r requirements.txt
+    && python -m pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 wheel==0.48.0 \
+    && python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip uninstall --yes pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip
 
 RUN addgroup -S -g 10001 app \
     && adduser -S -u 10001 -G app app

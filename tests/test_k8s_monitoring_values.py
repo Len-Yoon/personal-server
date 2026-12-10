@@ -32,7 +32,10 @@ class MonitoringValuesContractTests(unittest.TestCase):
     def test_upgrade_overlay_only_changes_reviewed_values(self):
         release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
         release = yaml.safe_load(release_path.read_text())
-        self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator"})
+        self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator", "kube-state-metrics"})
+        state_metrics = release["kube-state-metrics"]
+        self.assertEqual(set(state_metrics), {"image"})
+        self.assert_release_image(state_metrics["image"], "personal-server-kube-state-metrics", r"v\d+\.\d+\.\d+")
         operator = release["prometheusOperator"]
         self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks"})
         self.assertEqual(operator["admissionWebhooks"], {"patch": {"secretType": ""}})

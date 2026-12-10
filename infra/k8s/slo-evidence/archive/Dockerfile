@@ -6,7 +6,9 @@ RUN apk upgrade --no-cache \
         'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
         'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
         'sqlite-libs>=3.54.1-r0' \
-    && pip install --no-cache-dir setuptools==84.0.0 wheel==0.48.0 \
+    && python -m pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 wheel==0.48.0 \
+    && python -m pip uninstall --yes pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip \
     && addgroup -S -g 10001 observations \
     && adduser -S -u 10001 -G observations -H -h /nonexistent observations
 

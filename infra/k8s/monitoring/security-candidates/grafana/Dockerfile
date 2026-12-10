@@ -64,6 +64,7 @@ RUN unzip -q /tmp/grafana-postgresql-datasource.zip -d /plugins \
 
 FROM grafana-runtime
 USER root
-RUN rm -rf /usr/share/grafana/data/plugins-bundled/grafana-postgresql-datasource
+RUN apk add --no-cache --upgrade 'zlib>=1.4-r0' \
+    && rm -rf /usr/share/grafana/data/plugins-bundled/grafana-postgresql-datasource
 COPY --from=postgresql-plugin --chown=472:0 /plugins/grafana-postgresql-datasource/ /usr/share/grafana/data/plugins-bundled/grafana-postgresql-datasource/
 USER 472

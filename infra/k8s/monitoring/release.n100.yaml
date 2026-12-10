@@ -13,7 +13,7 @@ grafana:
     repository: library/personal-server-grafana
     # Keep the Grafana application version label on the existing Helm resources.
     tag: "13.2.7"
-    sha: 48bfef0e343be804912b1a66db49a500aabc643c55de2ae4c0826c3052d2bd4f
+    sha: ead25844c7a18c90ea94fc4f4d0ae566dc35a27f0879f25bbe680a61429d2ea9
   sidecar:
     image:
       registry: docker.io
@@ -57,3 +57,9 @@ prometheusOperator:
     patch:
       # Keep the existing certificate Secret and its legacy keys.
       secretType: ""
+kube-state-metrics:
+  image:
+    registry: docker.io
+    repository: library/personal-server-kube-state-metrics
+    tag: v2.20.0
+    sha: 0c127dba8956acadf966150d6f7c98673222082eb111998e6fd1564b5d79c212

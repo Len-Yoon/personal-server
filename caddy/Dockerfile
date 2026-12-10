@@ -4,6 +4,7 @@ RUN GOTOOLCHAIN=go1.27.4 xcaddy build v2.11.9 \
     --with github.com/caddy-dns/cloudflare@a8737d095ad5a48ca031cea6ab704057dbc2d250 \
     --replace github.com/smallstep/certificates=github.com/smallstep/certificates@v0.30.3-0.20261105213751-6d5a251fbe01 \
     --replace go.step.sm/crypto=go.step.sm/crypto@v0.92.0 \
+    --replace go.opentelemetry.io/otel/sdk/log=go.opentelemetry.io/otel/sdk/log@v1.47.0 \
     --replace golang.org/x/net=golang.org/x/net@v0.62.0
 
 FROM caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b

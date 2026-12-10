@@ -8,7 +8,9 @@ RUN tar -xzf /tmp/source.tar.gz --strip-components=1 && rm /tmp/source.tar.gz
 ENV GOTOOLCHAIN=local GODEBUG=http2client=0
 RUN --mount=type=cache,target=/go/pkg/mod \
     go get golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 \
-    && go mod verify
+      github.com/google/cel-go@v0.29.0 go.opentelemetry.io/otel/trace@v1.47.0 \
+      go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0 \
+    && go mod tidy && go mod verify
 
 ARG TARGETOS
 ARG TARGETARCH
