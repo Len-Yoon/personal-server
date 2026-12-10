@@ -28,6 +28,8 @@ EXPECTED_SECURITY_CANDIDATE_BASES = {
         "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
         "grafana/alloy-build-image:v0.1.37@sha256:716ebb596222e7d046384e7bcc908ad8db8e1eaf5efb89bef3183d8c9fdf6c54",
         "docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
+        "scratch",
+        "alloy-runtime",
     ),
     f"{SECURITY_CANDIDATE_DIRECTORY}/coredns/Dockerfile": (
         "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
@@ -53,6 +55,9 @@ EXPECTED_SECURITY_CANDIDATE_BASES = {
 }
 EXPECTED_DOCKERFILE_BASE_IMAGES = {
     **EXPECTED_SECURITY_CANDIDATE_BASES,
+    "infra/k8s/observability-lab/sample/Dockerfile": (
+        "alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2",
+    ),
     "infra/k8s/monitoring/metrics-server/Dockerfile": (
         "golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62",
         "rancher/mirrored-metrics-server:v0.9.1@sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b",
@@ -116,6 +121,7 @@ ALPINE_APP_SERVICES = frozenset({"portal-web", "book-memo", "youtube-memo", "cra
 DOCKERFILE_DIGEST_TARGETS = frozenset(
     {
         *EXPECTED_SECURITY_CANDIDATE_BASES,
+        "infra/k8s/observability-lab/sample/Dockerfile",
         "infra/k8s/monitoring/metrics-server/Dockerfile",
         "infra/k8s/monitoring/sidecar/Dockerfile",
         "infra/k8s/slo-evidence/archive/Dockerfile",
@@ -222,7 +228,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 26)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 27)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(
@@ -251,6 +257,9 @@ class ComposeConfigTests(unittest.TestCase):
                     self.assertRegex(images[1], r"^rancher/mirrored-metrics-server:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
                     continue
                 self.assertEqual(len(images), 1)
+                if relative_path == "infra/k8s/observability-lab/sample/Dockerfile":
+                    self.assertRegex(images[0], r"^alpine:3\.\d+\.\d+@sha256:[a-f0-9]{64}$")
+                    continue
                 if (relative_path.split('/')[0] in ALPINE_APP_SERVICES
                         or relative_path in {
                             'infra/k8s/backup-automation/Dockerfile',

@@ -47,8 +47,28 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     && grep -F '../../otel-backport/config/configgrpc' /tmp/alloy-modules \
     && grep -F '../../otel-backport/config/confighttp' /tmp/alloy-modules
 
-FROM docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+FROM docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189 AS alloy-runtime
 COPY --from=build --chown=473:473 /src/alloy/build/alloy /usr/bin/alloy
+
+FROM scratch AS alloy-security-mirror
+
+FROM alloy-runtime
+USER root
+# Ubuntu 24.04 fixes CVE-2026-136270 in glibc 2.39-0ubuntu8.13.
+ARG ALLOY_SECURITY_APT_URL=http://security.ubuntu.com/ubuntu
+RUN --mount=from=alloy-security-mirror,target=/mnt/ubuntu-security \
+    set -eu; \
+    printf 'deb [by-hash=no signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s noble-security main\n' "$ALLOY_SECURITY_APT_URL" \
+        > /tmp/alloy-security.list; \
+    apt-get -o Dir::Etc::sourcelist=/tmp/alloy-security.list -o Dir::Etc::sourceparts=- update; \
+    apt-get -o Dir::Etc::sourcelist=/tmp/alloy-security.list -o Dir::Etc::sourceparts=- \
+        install -y --no-install-recommends --only-upgrade libc-bin libc6; \
+    rm /tmp/alloy-security.list; \
+    rm -rf /var/lib/apt/lists/*; \
+    for package in libc-bin libc6; do \
+        installed="$(dpkg-query -W -f='${Version}' "$package")"; \
+        dpkg --compare-versions "$installed" ge 2.39-0ubuntu8.13; \
+    done
 # Use the packaged Alloy account by default. The Loki lab pod still supplies
 # its own UID/GID and writable storage mount for the read-only container.
 USER 473:473

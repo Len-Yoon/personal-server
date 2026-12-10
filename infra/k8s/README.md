@@ -135,7 +135,7 @@ sudo -n k3s kubectl -n personal-server top pods
 
 `observability-lab`의 Loki·Alloy·비민감 샘플 앱과 `monitoring`의 전용 Grafana ConfigMap 2개는 `observability-lab.sh`로만 관리함. 기존 monitoring Helm release와 운영 서비스 로그 수집 범위는 변경하지 않음. 아래 명령은 N100 운영 적용 승인과 정확한 커밋 동기화 이후에만 실행함. `CURRENT_CONTEXT`에는 `sudo k3s kubectl config current-context`의 실제 값을 입력함.
 
-실습 샘플은 `observability-lab/loki-lab.yaml`에 고정한 로컬 OCI 이미지를 사용함. 신규 설치·복구 시 [샘플 빌드 정의](observability-lab/sample/Dockerfile)에 해당하는 검증된 AMD64 아카이브를 확보함. 아카이브의 이미지 다이제스트가 manifest와 일치하는지 확인하고 `sudo -n k3s ctr images import --digests --platform linux/amd64 <아카이브>`로 반입함. 새로 빌드한 이미지의 다이제스트가 다르면 새 이미지로 격리 검증한 뒤 manifest의 참조도 갱신함.
+Alloy와 실습 샘플은 `observability-lab/loki-lab.yaml`에 고정한 로컬 OCI 이미지를 사용함. 신규 설치·복구 시 [Alloy 빌드 정의](monitoring/security-candidates/alloy/Dockerfile)와 [샘플 빌드 정의](observability-lab/sample/Dockerfile)에 해당하는 검증된 AMD64 아카이브를 확보함. 각 아카이브의 이미지 다이제스트가 manifest와 일치하는지 확인하고 `sudo -n k3s ctr images import --digests --platform linux/amd64 <아카이브>`로 반입함. 새로 빌드한 이미지의 다이제스트가 다르면 새 이미지로 격리 검증한 뒤 manifest의 참조도 갱신함.
 
 ```bash
 bash infra/k8s/tools/observability-lab.sh --check --context CURRENT_CONTEXT
