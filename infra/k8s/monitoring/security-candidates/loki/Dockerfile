@@ -15,3 +15,4 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
 
 FROM docker.io/grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e AS loki-runtime
 COPY --from=build /out/loki /usr/bin/loki
+USER 10001
