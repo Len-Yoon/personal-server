@@ -16,6 +16,7 @@ defaultRules:
     KubeSchedulerDown: true
     KubeProxyDown: true
 
+# Image pins shared by installation and upgrades belong in release.n100.yaml.
 grafana:
   sidecar:
     datasources:

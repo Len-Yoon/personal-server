@@ -33,7 +33,10 @@ class MonitoringValuesContractTests(unittest.TestCase):
         release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
         release = yaml.safe_load(release_path.read_text())
         self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator"})
-        self.assertEqual(release["prometheusOperator"], {"admissionWebhooks": {"patch": {"secretType": ""}}})
+        operator = release["prometheusOperator"]
+        self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks"})
+        self.assertEqual(operator["admissionWebhooks"], {"patch": {"secretType": ""}})
+        self.assertEqual(set(operator["prometheusConfigReloader"]), {"image"})
         self.assertEqual(release["prometheus"]["serviceAccount"], {"createTokenSecret": False})
         self.assertEqual(release["prometheus"]["controlPlaneScrapeClass"], {"enabled": True})
         grafana = release["grafana"]
@@ -43,9 +46,13 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
         self.assertEqual(set(grafana["sidecar"]), {"image"})
         image = grafana["image"]
-        self.assertEqual(set(image), {"tag", "sha"})
-        self.assertRegex(image["tag"], r"^\d+\.\d+\.\d+$")
-        self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+        self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+")
+        reloader = operator["prometheusConfigReloader"]["image"]
+        self.assert_release_image(operator["image"], "personal-server-prometheus-operator", r"v\d+\.\d+\.\d+-go\d+")
+        self.assert_release_image(reloader, "personal-server-prometheus-config-reloader", r"v\d+\.\d+\.\d+-go\d+")
+        self.assertEqual(operator["image"]["tag"], reloader["tag"])
+        self.assertNotIn("prometheusOperator", load_values())
+        self.assertNotIn("image", load_values()["grafana"])
         sidecar = grafana["sidecar"]["image"]
         self.assertEqual(set(sidecar), {"registry", "repository", "tag", "sha"})
         self.assertEqual(sidecar["registry"], "docker.io")
@@ -68,6 +75,13 @@ class MonitoringValuesContractTests(unittest.TestCase):
             self.assertEqual(image["repository"], f"prometheus/{component}")
             self.assertEqual(image["tag"], spec["version"] + suffix)
             self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
+
+    def assert_release_image(self, image, repository, tag_pattern):
+        self.assertEqual(set(image), {"registry", "repository", "tag", "sha"})
+        self.assertEqual(image["registry"], "docker.io")
+        self.assertEqual(image["repository"], f"library/{repository}")
+        self.assertRegex(image["tag"], rf"^{tag_pattern}$")
+        self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
 
     def test_values_keep_grafana_internal_and_persistent(self):
         values = load_values()

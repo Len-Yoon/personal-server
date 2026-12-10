@@ -54,7 +54,7 @@ FROM scratch AS alloy-security-mirror
 
 FROM alloy-runtime
 USER root
-# Ubuntu 24.04 fixes CVE-2026-136270 in glibc 2.39-0ubuntu8.13.
+# Apply the Ubuntu 24.04 security fixes as a group for each source package.
 ARG ALLOY_SECURITY_APT_URL=http://security.ubuntu.com/ubuntu
 RUN --mount=from=alloy-security-mirror,target=/mnt/ubuntu-security \
     set -eu; \
@@ -62,12 +62,22 @@ RUN --mount=from=alloy-security-mirror,target=/mnt/ubuntu-security \
         > /tmp/alloy-security.list; \
     apt-get -o Dir::Etc::sourcelist=/tmp/alloy-security.list -o Dir::Etc::sourceparts=- update; \
     apt-get -o Dir::Etc::sourcelist=/tmp/alloy-security.list -o Dir::Etc::sourceparts=- \
-        install -y --no-install-recommends --only-upgrade libc-bin libc6; \
+        install -y --no-install-recommends --only-upgrade \
+        libc-bin libc6 \
+        bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux \
+        libssl3t64 openssl libzstd1 tar; \
     rm /tmp/alloy-security.list; \
     rm -rf /var/lib/apt/lists/*; \
-    for package in libc-bin libc6; do \
-        installed="$(dpkg-query -W -f='${Version}' "$package")"; \
-        dpkg --compare-versions "$installed" ge 2.39-0ubuntu8.13; \
+    for requirement in \
+        libc-bin=2.39-0ubuntu8.13 libc6=2.39-0ubuntu8.13 \
+        bsdutils=1:2.39.3-9ubuntu6.7 libblkid1=2.39.3-9ubuntu6.7 \
+        libmount1=2.39.3-9ubuntu6.7 libsmartcols1=2.39.3-9ubuntu6.7 \
+        libuuid1=2.39.3-9ubuntu6.7 mount=2.39.3-9ubuntu6.7 \
+        util-linux=2.39.3-9ubuntu6.7 libssl3t64=3.0.13-0ubuntu3.18 \
+        openssl=3.0.13-0ubuntu3.18 libzstd1=1.5.5+dfsg2-2ubuntu0.1 \
+        tar=1.35+dfsg-3ubuntu0.5; do \
+        installed="$(dpkg-query -W -f='${Version}' "${requirement%%=*}")"; \
+        dpkg --compare-versions "$installed" ge "${requirement#*=}"; \
     done
 # Use the packaged Alloy account by default. The Loki lab pod still supplies
 # its own UID/GID and writable storage mount for the read-only container.
