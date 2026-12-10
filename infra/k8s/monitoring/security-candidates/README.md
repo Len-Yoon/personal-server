@@ -1,6 +1,15 @@
-# 모니터링·K3s 보안 수정 후보
+# 모니터링·K3s 보안 수정 및 운영 재스캔
 
-운영 이미지의 High 탐지에 대응해 원본 버전과 실행 계약을 유지하는 후보를 검증함. 이 디렉터리는 격리 빌드에 사용함. 운영 Helm 값, K3s AddOn, 예약 작업 및 실습 Deployment에는 후보를 연결하지 않음.
+이 디렉터리의 Dockerfile은 격리 빌드에 사용함. 일부 검증 이미지는 별도 검토 후 N100 운영에 적용함. 아래에 이미지별 검증 및 실제 적용 결과를 기록함.
+
+## N100 운영 적용과 재스캔
+
+| 기준 | 반영 결과 | Trivy 원본 결과 |
+|---|---|---|
+| 2026-12-10 · [PR #757](https://github.com/Len-Yoon/personal-server/pull/757) | SQLite 대상 실행 역할 11개 교체. 거래 수집 감시기는 먼저 검증한 거래 앱 이미지와 다이제스트를 공유함. Grafana 사이드카 2개는 차트 94.5.0의 Helm 리비전 13으로 반영했으며 복구용 9~12를 보존함. | SQLite High 33 → 0건. 실행 이미지 27개와 PVC 보조 이미지 1개에서 전체 High 4건, Critical 0건. |
+| 2026-12-10 · [PR #758](https://github.com/Len-Yoon/personal-server/pull/758) | Alloy의 `libc6`·`libc-bin`을 `2.39-0ubuntu8.13`으로 갱신함. Loki 로그 및 HTTP 시험에 쓰던 BusyBox 샘플 2개를 동일한 보완 이미지로 교체함. 새 Loki 로그와 HTTP 응답을 검증함. | 같은 범위에서 전체 High 2건, Critical 0건. 두 High는 아래 Grafana Tempo 판정에 해당함. SQLite High·Critical 0건. |
+
+샘플은 배포 사양의 AMD64 매니페스트와 컨테이너 런타임이 표시하는 OCI 인덱스를 각각 해시로 확인함. 인덱스가 해당 매니페스트와 이미지 구성을 가리키는 것을 대조한 뒤 동일 이미지로 판정함. [반입 및 다이제스트 등록](../../README.md#loki-로그-관측-실습)
 
 ## 빌드와 판정
 
