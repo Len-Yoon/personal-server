@@ -32,7 +32,7 @@ _HEX64 = re.compile(r'[0-9a-f]{64}\Z')
 _IMAGE = re.compile(r'sha256:[0-9a-f]{64}\Z')
 _NAME = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\.gitkeep)\Z')
 DOCKERFILE_BYTES = (Path(__file__).resolve().parents[1] / 'Dockerfile').read_bytes()
-DOCKERFILE_SHA = 'c9bf9bdbbb39ebcfbfe0a653440556999a24d4dac9a657e6e6585e9e5aa8fb37'
+DOCKERFILE_SHA = 'f00e6d76502537256f2a668312481e50360586ec92358e5321c996238ceb2045'
 ARCHIVE_LIMIT = 1024 * 1024 * 1024
 
 
