@@ -742,6 +742,37 @@ class BookDockerfilePrePushTests(unittest.TestCase):
         self.assertIn('existing hook preserved', failed.stderr)
         self.assertEqual(hook.read_bytes(), previous)
 
+    def test_push_checks_another_services_base_image_pin(self):
+        portal = self.repo / 'portal-web/Dockerfile'
+        portal.parent.mkdir()
+        pins = self.repo / 'tests/dockerfile_base_images.json'
+        pins.parent.mkdir()
+        old = 'python:3.11-alpine@sha256:' + 'a' * 64
+        new = 'python:3.11-alpine@sha256:' + 'b' * 64
+        portal.write_text(f'FROM {old}\nRUN true\n', encoding='utf-8')
+        pins.write_text(json.dumps({'portal-web/Dockerfile': [old]}), encoding='utf-8')
+        self.git('add', 'portal-web', 'tests')
+        self.git('commit', '-qm', 'unchanged base image')
+        self.install()
+        self.git('push', str(self.remote), 'HEAD:refs/heads/check')
+        previous_head = self.git('ls-remote', str(self.remote)).stdout
+
+        portal.write_text(f'FROM {old}\nRUN true\n  FROM {new} AS extra\n', encoding='utf-8')
+        self.git('add', 'portal-web')
+        self.git('commit', '-qm', 'stale Portal base pin')
+        pins.write_text(json.dumps({'portal-web/Dockerfile': [old, new]}), encoding='utf-8')
+        failed = self.git('push', str(self.remote), 'HEAD:refs/heads/check', check=False)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('stale base image pins in tests/dockerfile_base_images.json', failed.stderr)
+        self.assertIn('portal-web/Dockerfile', failed.stderr)
+        self.assertIn(new, failed.stderr)
+        self.assertEqual(self.git('ls-remote', str(self.remote)).stdout, previous_head)
+
+        self.git('add', 'tests')
+        self.git('commit', '-qm', 'update the base image pin')
+        self.git('push', str(self.remote), 'HEAD:refs/heads/check')
+        self.assertIn(self.git('rev-parse', 'HEAD').stdout.strip(), self.git('ls-remote', str(self.remote)).stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
