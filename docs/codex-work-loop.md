@@ -29,6 +29,8 @@
 
 `.superpowers/sdd/`는 Git 제외가 기본임. 이미 추적된 완료 작업의 `*-report.md`만 검증 보고서로 보관할 수 있으며, 임시 메모·초안은 추적하지 않음.
 
+개발 클론에서 `python3 book-memo/tools/check_dockerfile_hash.py --install`을 한 번 실행하면, 브랜치를 올리기 전에 Git이 해당 커밋의 책 Dockerfile과 복원 검증기 해시를 대조함. 불일치하면 push를 중단하고 `DOCKERFILE_SHA`에 넣을 SHA-256을 표시함. Docker 없이 현재 파일을 확인하려면 같은 명령에서 `--install`을 생략함. 기존 pre-push 훅이나 사용자 지정 훅 경로가 있으면 설치를 중단함.
+
 ```text
 요청 확인
 → 범위·성공 기준 확인
