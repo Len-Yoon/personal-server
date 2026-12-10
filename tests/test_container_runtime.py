@@ -684,5 +684,64 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(children[0].stdout.closed)
 
 
+class BookDockerfilePrePushTests(unittest.TestCase):
+    def setUp(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.repo = Path(temp) / 'repo'
+        self.repo.mkdir()
+        self.remote = Path(temp) / 'remote.git'
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Book restore test')
+        self.git('config', 'user.email', 'book-restore@example.test')
+        self.git('init', '-q', '--bare', str(self.remote))
+        self.checker = ROOT / 'book-memo/tools/check_dockerfile_hash.py'
+        self.dockerfile = self.repo / 'book-memo/Dockerfile'
+        self.runtime = self.repo / 'book-memo/tools/container_runtime.py'
+        self.runtime.parent.mkdir(parents=True)
+
+    def git(self, *args, check=True):
+        return subprocess.run(['git', *args], cwd=self.repo, env=self.env, check=check,
+                              capture_output=True, text=True, timeout=15)
+
+    def install(self, check=True):
+        return subprocess.run([sys.executable, str(self.checker), '--install'], cwd=self.repo,
+                              env=self.env, check=check, capture_output=True, text=True, timeout=15)
+
+    def write_pin(self, dockerfile):
+        pin = hashlib.sha256(dockerfile).hexdigest()
+        self.runtime.write_text(f'DOCKERFILE_SHA = {pin!r}\n', encoding='utf-8')
+        return pin
+
+    def test_push_uses_committed_files_and_rejects_a_stale_pin(self):
+        previous = b'FROM scratch\n'
+        candidate = previous + b'LABEL purpose="book-restore-test"\n'
+        self.dockerfile.write_bytes(candidate)
+        self.write_pin(previous)
+        self.git('add', 'book-memo')
+        self.git('commit', '-qm', 'stale restore pin')
+        self.install()
+        expected = self.write_pin(candidate)
+
+        failed = self.git('push', str(self.remote), 'HEAD:refs/heads/check', check=False)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(f"set DOCKERFILE_SHA in book-memo/tools/container_runtime.py to '{expected}'", failed.stderr)
+        self.assertEqual(self.git('ls-remote', str(self.remote)).stdout, '')
+
+        self.git('add', 'book-memo/tools/container_runtime.py')
+        self.git('commit', '-qm', 'update restore pin')
+        self.git('push', str(self.remote), 'HEAD:refs/heads/check')
+        self.assertIn(self.git('rev-parse', 'HEAD').stdout.strip(), self.git('ls-remote', str(self.remote)).stdout)
+
+    def test_install_preserves_an_existing_hook(self):
+        hook = self.repo / '.git/hooks/pre-push'
+        previous = b'#!/bin/sh\nexit 0\n'
+        hook.write_bytes(previous)
+        failed = self.install(check=False)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('existing hook preserved', failed.stderr)
+        self.assertEqual(hook.read_bytes(), previous)
+
+
 if __name__ == '__main__':
     unittest.main()
