@@ -3,6 +3,7 @@ FROM python:3.11-alpine3.24@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c36
 WORKDIR /app
 
 RUN apk upgrade --no-cache \
+    && apk add --no-cache --upgrade 'sqlite-libs>=3.54.1-r0' \
     && pip install --no-cache-dir setuptools==84.0.0 wheel==0.48.0 \
     && addgroup -S -g 10001 relay \
     && adduser -S -u 10001 -G relay -H -h /nonexistent relay
