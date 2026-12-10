@@ -50,7 +50,7 @@ Alloy에서 사용한 두 로컬 교체 모듈은 Trivy가 업스트림 배포 �
 
 Alloy의 OS 보안 패키지만 갱신할 때는 위 빌드 명령에 `--build-context alloy-runtime=oci-layout:///절대경로@sha256:<검증한-AMD64-다이제스트>`를 추가해 기존 Alloy 바이너리를 유지할 수 있음. OCI 레이아웃은 기존 운영 다이제스트와 각 레이어의 체크섬을 대조한 아카이브에서 준비함.
 
-네트워크 없이 빌드할 때는 Ubuntu의 `InRelease`, `Packages.xz`, 두 glibc 패키지를 Ubuntu 미러와 같은 경로에 두고 `--build-context alloy-security-mirror=<미러경로> --build-arg ALLOY_SECURITY_APT_URL=file:/mnt/ubuntu-security --network none`을 전달함. APT는 로컬 미러를 사용할 때도 Ubuntu 서명과 패키지 해시를 검증함.
+네트워크 없이 빌드할 때는 Ubuntu의 `InRelease`, `Packages.xz`, Alloy Dockerfile의 OS 패키지 단계에 나열된 보안 패키지 13개를 Ubuntu 미러와 같은 경로에 두고 `--build-context alloy-security-mirror=<미러경로> --build-arg ALLOY_SECURITY_APT_URL=file:/mnt/ubuntu-security --network none`을 전달함. APT는 로컬 미러를 사용할 때도 Ubuntu 서명과 패키지 해시를 검증함.
 
 K3s `v1.36.7+k3s1`의 공식 `mirrored-pause:3.10.2` AMD64 이미지에는 정적 `/pause` 실행 파일이 있음. OS 패키지 목록이 없으므로 스캐너 결과만으로 링크된 C 런타임의 취약점 상태를 판정할 수 없음. [K3s 공식 이미지 목록](https://raw.githubusercontent.com/k3s-io/k3s/v1.36.7%2Bk3s1/scripts/airgap/image-list.txt)
 
@@ -68,6 +68,7 @@ K3s `v1.36.7+k3s1`의 공식 `mirrored-pause:3.10.2` AMD64 이미지에는 정�
 Alloy의 내장 Loki Ruler API 탐지는 남아 있으며 현재 설정은 Kubernetes 로그 수집과 Loki 전송만 사용함. Grafana 후보는 기존 레이어를 유지하며 위 Tempo 판정에 해당하는 플러그인도 동일함. [Alloy 내장 Loki 관련 권고](https://grafana.com/security/security-advisories/cve-2026-21726/)
 
 - Grafana의 PostgreSQL 플러그인만 갱신할 때는 `--build-context grafana-runtime=oci-layout://<검증된-운영-OCI-레이아웃>@sha256:<검증한-AMD64-다이제스트>`를 추가함.
+- Alloy·Loki 운영 이미지 원복은 보존된 직전 다이제스트를 해당 Deployment의 이미지 필드에 되돌린 뒤 로그가 들어오는지 확인함. 실습 리소스를 삭제하는 `observability-lab.sh --rollback`은 이미지 원복에 사용하지 않음.
 - Operator Dockerfile은 `--target operator`와 `--target reloader`로 같은 소스에서 두 이미지를 빌드함. 동일한 Helm 차트에 두 이미지를 함께 설정하고 CRD와 알림 규칙을 보존함.
 
 ## 운영 적용 전에 확인할 사항
