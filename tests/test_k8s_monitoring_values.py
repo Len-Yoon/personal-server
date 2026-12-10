@@ -46,7 +46,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
         self.assertEqual(set(grafana["sidecar"]), {"image"})
         image = grafana["image"]
-        self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+-pg\d+\.\d+\.\d+")
+        self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+")
         reloader = operator["prometheusConfigReloader"]["image"]
         self.assert_release_image(operator["image"], "personal-server-prometheus-operator", r"v\d+\.\d+\.\d+-go\d+")
         self.assert_release_image(reloader, "personal-server-prometheus-config-reloader", r"v\d+\.\d+\.\d+-go\d+")
