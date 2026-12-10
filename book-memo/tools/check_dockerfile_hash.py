@@ -18,7 +18,7 @@ PIN = "DOCKERFILE_SHA"
 BASE_IMAGES = "tests/dockerfile_base_images.json"
 PREVIOUS_HOOK_SHA256 = "568654ce48c3d6d7f5e4e0af6e460d0c8c9b93ade64c8eb8bcc0d765fbf6eead"
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
-FROM = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$", re.I)
+FROM = re.compile(r"^[ \t]*FROM\s+(?:--platform=\S+\s+)?(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$", re.I)
 DOCKERFILE_PATH = re.compile(r"(?:[a-zA-Z0-9_-]+/)+Dockerfile\Z")
 
 

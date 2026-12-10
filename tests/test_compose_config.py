@@ -55,7 +55,7 @@ DOCKERFILE_DIGEST_TARGETS = frozenset(
 )
 DOCKERFILE_DIGEST_POLICY_EXCLUSIONS = frozenset({"caddy/Dockerfile"})
 DOCKERFILE_FROM_PATTERN = re.compile(
-    r"^FROM\s+(?:--platform=\S+\s+)?(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$",
+    r"^[ \t]*FROM\s+(?:--platform=\S+\s+)?(?P<image>\S+)(?:\s+AS\s+\S+)?\s*$",
     re.MULTILINE | re.IGNORECASE,
 )
 PYTHON_SLIM_IMAGE_DIGEST_PATTERN = re.compile(

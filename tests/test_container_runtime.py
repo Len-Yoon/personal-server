@@ -757,10 +757,10 @@ class BookDockerfilePrePushTests(unittest.TestCase):
         self.git('push', str(self.remote), 'HEAD:refs/heads/check')
         previous_head = self.git('ls-remote', str(self.remote)).stdout
 
-        portal.write_text(f'FROM {new}\nRUN true\n', encoding='utf-8')
+        portal.write_text(f'FROM {old}\nRUN true\n  FROM {new} AS extra\n', encoding='utf-8')
         self.git('add', 'portal-web')
         self.git('commit', '-qm', 'stale Portal base pin')
-        pins.write_text(json.dumps({'portal-web/Dockerfile': [new]}), encoding='utf-8')
+        pins.write_text(json.dumps({'portal-web/Dockerfile': [old, new]}), encoding='utf-8')
         failed = self.git('push', str(self.remote), 'HEAD:refs/heads/check', check=False)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn('stale base image pins in tests/dockerfile_base_images.json', failed.stderr)
