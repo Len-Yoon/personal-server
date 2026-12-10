@@ -1,4 +1,4 @@
-# Rebuild the exact CoreDNS v1.15.0 source against the fixed HTTP/2 dependency.
+# Rebuild the exact CoreDNS v1.15.0 source against fixed HTTP/2 and tracing dependencies.
 FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
 
 WORKDIR /src
@@ -7,7 +7,8 @@ RUN tar -xzf /tmp/source.tar.gz --strip-components=1 && rm /tmp/source.tar.gz
 
 ENV GOTOOLCHAIN=local GODEBUG=http2client=0
 RUN --mount=type=cache,target=/go/pkg/mod \
-    go get golang.org/x/net@v0.62.0 && go mod verify
+    go get golang.org/x/net@v0.62.0 go.opentelemetry.io/otel/trace@v1.47.0 \
+    && go mod tidy && go mod verify
 
 ARG TARGETARCH
 ARG TARGETOS

@@ -10,7 +10,9 @@ ENV GOTOOLCHAIN=local GODEBUG=http2client=0
 # x/net also selects the fixed x/crypto and x/text versions through its go.mod.
 RUN --mount=type=cache,target=/go/pkg/mod \
     go get golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 \
-    && go mod verify
+      github.com/google/cel-go@v0.29.0 go.opentelemetry.io/otel/trace@v1.47.0 \
+      go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0 \
+    && go mod tidy && go mod verify
 
 ARG TARGETARCH
 ARG TARGETOS

@@ -4,7 +4,9 @@ WORKDIR /app
 
 RUN apk upgrade --no-cache \
     && apk add --no-cache --upgrade 'sqlite-libs>=3.54.1-r0' \
-    && pip install --no-cache-dir setuptools==84.0.0 wheel==0.48.0 \
+    && python -m pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 wheel==0.48.0 \
+    && python -m pip uninstall --yes pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip \
     && addgroup -S -g 10001 relay \
     && adduser -S -u 10001 -G relay -H -h /nonexistent relay
 COPY --chown=10001:10001 app ./app
