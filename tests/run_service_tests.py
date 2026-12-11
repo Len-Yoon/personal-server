@@ -9,6 +9,7 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,12 @@ _SCOPE_LIST_FIELDS = (
     "changed_files", "services", "documentation_files", "automation_files",
     "infrastructure_files", "blocked_files", "unclassified_files", "required_checks",
 )
+BROWSER_REQUIREMENTS = {
+    "portal": "portal-web/requirements.txt",
+    "book-memo": "book-memo/requirements.txt",
+    "youtube-memo": "youtube-memo/requirements.txt",
+    "trade-results": "trade-results/requirements.txt",
+}
 
 
 def load_matrix() -> list[dict[str, object]]:
@@ -259,11 +266,12 @@ def select_ci_suites(
     return full
 
 
-def select_auxiliary_checks(mode: str, selected: list[str], matrix: list[dict[str, object]]) -> dict[str, object]:
+def select_auxiliary_checks(mode: str, selected: list[str], matrix: list[dict[str, object]],
+                            changed_paths: Sequence[str] = ()) -> dict[str, object]:
     """Keep browser/quality scope aligned with the validated Python suite selection."""
     all_names = [str(entry["name"]) for entry in matrix]
     if mode == "full" and selected == all_names:
-        services = {"portal", "book-memo", "youtube-memo", "trade-results"}
+        services = set(BROWSER_REQUIREMENTS)
         quality = True
     elif mode == "documentation" and selected == ["documentation"]:
         services = set()
@@ -273,13 +281,25 @@ def select_auxiliary_checks(mode: str, selected: list[str], matrix: list[dict[st
           and len(set(selected) & set(SERVICE_PREFIXES.values())) == 1):
         services = set(selected) & {"portal", "book-memo", "youtube-memo"}
         quality = "portal" in services
-        # Trade app tests share Portal's Python suite and dependency environment.
+        # Trade shares the Python suite, but its browser fixture boots its own app.
         if "portal" in services:
-            services.add("trade-results")
+            if changed_paths and all(path.startswith("trade-results/app/") for path in changed_paths):
+                services = {"trade-results"}
+                quality = False
+            elif not changed_paths or not all(path.startswith("portal-web/app/") for path in changed_paths):
+                services.add("trade-results")
     else:
         raise ValueError("auxiliary checks require a valid CI selection")
     return {"quality_required": quality,
-            "browser_services": [name for name in ("portal", "book-memo", "youtube-memo", "trade-results") if name in services]}
+            "browser_services": [name for name in BROWSER_REQUIREMENTS if name in services]}
+
+
+def browser_requirements(services: object) -> list[str]:
+    if (not isinstance(services, list) or not services
+            or any(not isinstance(name, str) or name not in BROWSER_REQUIREMENTS for name in services)
+            or len(services) != len(set(services))):
+        raise ValueError("invalid browser service selection")
+    return ["tests/browser/requirements.browser.txt", *(BROWSER_REQUIREMENTS[name] for name in services)]
 
 
 def parse_args(matrix: list[dict[str, object]]) -> argparse.Namespace:
@@ -374,6 +394,7 @@ def main() -> int:
             "include": include,
             "selected_checks": selected,
             "mode": mode,
+            **select_auxiliary_checks(mode, selected, matrix, evidence["changed_files"]),
         }, separators=(",", ":")))
         return 0
     if args.list:

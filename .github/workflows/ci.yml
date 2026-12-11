@@ -75,20 +75,21 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           from pathlib import Path
-          from tests.run_service_tests import load_matrix, select_auxiliary_checks
-
           selection = json.loads(Path("ci-selection.json").read_text(encoding="utf-8"))
           include = selection["include"]
           selected = selection["selected_checks"]
           if not include or [entry["name"] for entry in include] != selected:
               raise SystemExit("CI selection is empty or inconsistent")
-          auxiliary = select_auxiliary_checks(selection["mode"], selected, load_matrix())
+          browsers = selection["browser_services"]
+          quality = selection["quality_required"]
+          if not isinstance(browsers, list) or type(quality) is not bool:
+              raise SystemExit("CI auxiliary selection is invalid")
           print("include=" + json.dumps({"include": include}, separators=(",", ":")))
           print("selected_checks=" + json.dumps(selected, separators=(",", ":")))
           print("mode=" + selection["mode"])
-          print("quality_required=" + json.dumps(auxiliary["quality_required"]))
-          print("browser_required=" + json.dumps(bool(auxiliary["browser_services"])))
-          print("browser_services=" + json.dumps(auxiliary["browser_services"], separators=(",", ":")))
+          print("quality_required=" + json.dumps(quality))
+          print("browser_required=" + json.dumps(bool(browsers)))
+          print("browser_services=" + json.dumps(browsers, separators=(",", ":")))
           PY
 
   test:
@@ -204,11 +205,23 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install isolated browser dependencies
+        env:
+          BROWSER_SERVICES: ${{ needs.scope.outputs.browser_services }}
         run: |
           # The fixture server deliberately drops LD_LIBRARY_PATH.
           ldconfig "$pythonLocation/lib"
           env -i "$(command -v python3)" -c "import ssl"
-          python3 -m pip install -r portal-web/requirements.txt -r book-memo/requirements.txt -r youtube-memo/requirements.txt -r trade-results/requirements.txt -r tests/browser/requirements.browser.txt
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from tests.run_service_tests import browser_requirements
+
+          requirements = browser_requirements(json.loads(os.environ["BROWSER_SERVICES"]))
+          arguments = [item for path in requirements for item in ("-r", path)]
+          subprocess.run([sys.executable, "-m", "pip", "install", *arguments], check=True)
+          PY
       - name: Run Portal browser regression
         if: contains(fromJSON(needs.scope.outputs.browser_services), 'portal')
         run: python3 tests/browser/run_smoke.py --artifacts browser-artifacts/portal
@@ -261,6 +274,7 @@ jobs:
         shell: bash
         env:
           CI_SELECTED_CHECKS_JSON: ${{ needs.scope.outputs.selected_checks }}
+          CI_TEST_RESULT: ${{ needs.test.result }}
         run: |
           set +e
           check_results=()
@@ -287,15 +301,6 @@ jobs:
               check_results+=(--check-result "$check=success")
             done
           fi
-          python3 scripts/verify_change_scope.py \
-            --input changed-files.nul \
-            --input-format git-name-status-z \
-            --test-result "${{ needs.test.result }}" \
-            --executed-checks "${executed_checks[@]}" \
-            > agent-loop-evidence.json
-          policy_status=$?
-          echo "policy_status=$policy_status" >> "$GITHUB_OUTPUT"
-
           python3 scripts/run_change_harness.py \
             --input changed-files.nul \
             --input-format git-name-status-z \
@@ -306,10 +311,13 @@ jobs:
 
           python3 - <<'PY' > agent-loop-harness-context.md
           import json
+          import os
           from pathlib import Path
           from scripts.run_change_harness import format_agent_context
 
           evidence = json.loads(Path("agent-loop-harness.json").read_text(encoding="utf-8"))
+          policy = dict(evidence["policy_evidence"], test_result=os.environ["CI_TEST_RESULT"])
+          Path("agent-loop-evidence.json").write_text(json.dumps(policy, ensure_ascii=False) + "\n", encoding="utf-8")
           print(format_agent_context(evidence))
           PY
           context_status=$?
@@ -323,7 +331,6 @@ jobs:
           {
             echo "## Agent Loop Evidence"
             echo
-            echo "- Policy status: \`${{ steps.evidence.outputs.policy_status }}\`"
             echo "- Service test result: \`${{ needs.test.result }}\`"
             echo "- Verification quality result: \`${{ needs.quality.result }}\`"
             echo "- Selected CI mode: \`${{ needs.scope.outputs.mode }}\`"
@@ -348,7 +355,6 @@ jobs:
       - name: Enforce policy and service test results
         shell: bash
         run: |
-          test "${{ steps.evidence.outputs.policy_status }}" -eq 0
           test "${{ steps.evidence.outputs.harness_status }}" -eq 0
           test "${{ steps.evidence.outputs.context_status }}" -eq 0
           test "${{ needs.scope.result }}" = "success"

@@ -57,8 +57,10 @@ class ServiceTestRunnerTests(unittest.TestCase):
     def test_auxiliary_checks_follow_service_scope_and_keep_uncertainty_full(self):
         matrix = runner.load_matrix()
         examples = [
-            (["portal-web/app/main.py"], True, ["portal", "trade-results"]),
-            (["trade-results/app/main.py"], True, ["portal", "trade-results"]),
+            (["portal-web/app/main.py"], True, ["portal"]),
+            (["trade-results/app/main.py"], False, ["trade-results"]),
+            (["portal-web/app/main.py", "trade-results/app/main.py"], True, ["portal", "trade-results"]),
+            (["trade-results/app/main.py", "tests/test_trade_results.py"], True, ["portal", "trade-results"]),
             (["book-memo/app/main.py"], False, ["book-memo"]),
             (["youtube-memo/app/main.py"], False, ["youtube-memo"]),
             (["crawler-worker/app/main.py"], False, []),
@@ -70,7 +72,7 @@ class ServiceTestRunnerTests(unittest.TestCase):
         for paths, quality, browsers in examples:
             with self.subTest(paths=paths):
                 mode, selected = runner.select_ci_suites(classify_paths(paths), matrix)
-                self.assertEqual(runner.select_auxiliary_checks(mode, selected, matrix),
+                self.assertEqual(runner.select_auxiliary_checks(mode, selected, matrix, paths),
                                  {"quality_required": quality, "browser_services": browsers})
         for paths in (["infra/k8s/tools/k3s-app-upgrade.sh"], ["unknown-area/file"],
                       ["portal-web/app/main.py", "book-memo/app/main.py"],
@@ -94,6 +96,15 @@ class ServiceTestRunnerTests(unittest.TestCase):
                                ("documentation", ["portal"])):
             with self.subTest(mode=mode, selected=selected), self.assertRaises(ValueError):
                 runner.select_auxiliary_checks(mode, selected, runner.load_matrix())
+
+    def test_browser_requirements_follow_selected_services_and_reject_invalid_inputs(self):
+        common = "tests/browser/requirements.browser.txt"
+        self.assertEqual(runner.browser_requirements(["book-memo"]), [common, "book-memo/requirements.txt"])
+        self.assertEqual(runner.browser_requirements(["portal", "trade-results"]),
+                         [common, "portal-web/requirements.txt", "trade-results/requirements.txt"])
+        for services in ([], "portal", ["portal", "portal"], ["../unknown"], [[]]):
+            with self.subTest(services=services), self.assertRaises(ValueError):
+                runner.browser_requirements(services)
 
     def test_ci_selection_rejects_misclassified_service_file(self):
         evidence = classify_paths(["portal-web/app/main.py"])
@@ -135,6 +146,8 @@ class ServiceTestRunnerTests(unittest.TestCase):
         self.assertEqual([entry["name"] for entry in selection["include"]], ["documentation"])
         self.assertEqual(selection["include"][0]["test_command"], runner.DOCUMENTATION_COMMAND)
         self.assertIn("PyYAML", selection["include"][0]["extra_packages"])
+        self.assertEqual(selection["browser_services"], [])
+        self.assertIs(selection["quality_required"], False)
         for module in (
             "tests.test_deploy_n100", "tests.test_token_measurements",
             "tests.test_n100_remote_dev", "tests.test_n100_safe_deployment",

@@ -2,6 +2,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -562,8 +563,7 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertIn("matrix: ${{ fromJSON(needs.scope.outputs.include) }}", workflow)
         self.assertIn('json.dumps({"include": include}, separators=(",", ":"))', workflow)
         self.assertIn("  summary:\n    needs: [scope, test, browser, quality]\n    if: always()", workflow)
-        self.assertIn("--test-result \"${{ needs.test.result }}\"", workflow)
-        self.assertIn("--executed-checks", workflow)
+        self.assertIn("CI_TEST_RESULT: ${{ needs.test.result }}", workflow)
         self.assertIn("mapfile -t executed_checks < selected-checks.txt", workflow)
         self.assertIn("Missing checks", workflow)
         self.assertIn("scripts/run_change_harness.py", workflow)
@@ -614,7 +614,8 @@ class ComposeConfigTests(unittest.TestCase):
                          rf"^mcr\.microsoft\.com/playwright/python:v{re.escape(version.group(1))}-noble@sha256:[0-9a-f]{{64}}$")
         dependencies = next(step["run"] for step in browser["steps"]
                             if step["name"] == "Install isolated browser dependencies")
-        self.assertIn("tests/browser/requirements.browser.txt", dependencies)
+        self.assertIn('browser_requirements(json.loads(os.environ["BROWSER_SERVICES"]))', dependencies)
+        self.assertNotIn("portal-web/requirements.txt", requirements)
         self.assertNotIn("--with-deps", dependencies)
 
     def test_ci_enforces_strict_test_results_and_verification_quality(self):
@@ -700,6 +701,8 @@ class ComposeConfigTests(unittest.TestCase):
             "include": [{"name": "documentation"}],
             "selected_checks": ["documentation"],
             "mode": "documentation",
+            "browser_services": [],
+            "quality_required": False,
         }
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "github-output"
@@ -727,16 +730,14 @@ class ComposeConfigTests(unittest.TestCase):
                 self.assertEqual(output.read_text(), "")
 
     def test_ci_matrix_outputs_match_required_auxiliary_jobs(self):
-        from tests import run_service_tests as runner
         from scripts.verify_change_scope import classify_paths
 
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         step = next(s for s in jobs["scope"]["steps"] if s["name"] == "Generate CI test matrix")
-        matrix = runner.load_matrix()
         for path, quality, browsers in (
             ("README.md", False, []),
-            ("portal-web/app/main.py", True, ["portal", "trade-results"]),
-            ("trade-results/app/main.py", True, ["portal", "trade-results"]),
+            ("portal-web/app/main.py", True, ["portal"]),
+            ("trade-results/app/main.py", False, ["trade-results"]),
             ("book-memo/app/main.py", False, ["book-memo"]),
             ("youtube-memo/app/main.py", False, ["youtube-memo"]),
             ("crawler-worker/app/main.py", False, []),
@@ -745,10 +746,12 @@ class ComposeConfigTests(unittest.TestCase):
             ("unclassified-file", True, ["portal", "book-memo", "youtube-memo", "trade-results"]),
         ):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
-                mode, selected = runner.select_ci_suites(classify_paths([path]), matrix)
-                selection = {"mode": mode, "selected_checks": selected,
-                             "include": [{"name": name} for name in selected]}
                 base = Path(directory)
+                scope = base / "scope.json"
+                scope.write_text(json.dumps(classify_paths([path])))
+                selection = json.loads(subprocess.check_output(
+                    [sys.executable, str(ROOT / "tests/run_service_tests.py"), "--github-matrix",
+                     "--scope-evidence", str(scope)], cwd=ROOT, text=True))
                 (base / "ci-selection.json").write_text(json.dumps(selection))
                 output = base / "output"
                 result = subprocess.run(["bash", "-e"], input=step["run"], text=True,
@@ -764,17 +767,21 @@ class ComposeConfigTests(unittest.TestCase):
         from scripts.run_change_harness import format_agent_context, run_harness
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         build = next(s["run"] for s in jobs["summary"]["steps"] if s["name"] == "Build agent-loop evidence")
+        self.assertNotIn("scripts/verify_change_scope.py", build)
         renderer = build[build.index("python3 - <<'PY' > agent-loop-harness-context.md"):]
         for _, evidence in (run_harness(["README.md"]), run_harness(["unknown-file.xyz"])):
             with self.subTest(status=evidence["work_status"]), tempfile.TemporaryDirectory() as directory:
                 base = Path(directory)
                 (base / "agent-loop-harness.json").write_text(json.dumps(evidence))
-                env = {**os.environ, "PYTHONPATH": str(ROOT), "GITHUB_OUTPUT": str(base / "output")}
+                env = {**os.environ, "PYTHONPATH": str(ROOT), "GITHUB_OUTPUT": str(base / "output"),
+                       "CI_TEST_RESULT": "success"}
                 result = subprocess.run(["bash", "-e"], input=renderer, text=True,
                                         capture_output=True, cwd=base, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((base / "agent-loop-harness-context.md").read_text(),
                                  format_agent_context(evidence) + "\n")
+                self.assertEqual(json.loads((base / "agent-loop-evidence.json").read_text()),
+                                 {**evidence["policy_evidence"], "test_result": "success"})
                 self.assertIn("context_status=0", (base / "output").read_text())
         for broken_output in (False, True):
             with self.subTest(broken_output=broken_output), tempfile.TemporaryDirectory() as directory:
@@ -792,7 +799,7 @@ class ComposeConfigTests(unittest.TestCase):
     def test_ci_final_gate_rejects_dependency_and_artifact_failures(self):
         jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
         script = next(s["run"] for s in jobs["summary"]["steps"] if s["name"] == "Enforce policy and service test results")
-        healthy = {"steps.evidence.outputs.policy_status": "0", "steps.evidence.outputs.harness_status": "0",
+        healthy = {"steps.evidence.outputs.harness_status": "0",
                    "steps.evidence.outputs.context_status": "0", "needs.scope.result": "success",
                    "needs.test.result": "success", "needs.scope.outputs.browser_required": "true",
                    "needs.scope.outputs.quality_required": "true",
