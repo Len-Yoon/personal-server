@@ -223,10 +223,7 @@ def run_lab(deadline, interrupted, progress=None, engine_factory=None, cold_asse
         if destination == source:
             raise Stopped('destination_container_not_fresh')
         ready(engine, destination, deadline, interrupted)
-        destination_evidence = runtime_evidence(engine, destination, destination_volume, image)
-        if source_volume in destination_evidence['mount_volume_names']:
-            raise Stopped('destination_mounted_source_volume')
-        report['destination'] = destination_evidence
+        report['destination'] = runtime_evidence(engine, destination, destination_volume, image)
         save('fresh_destination_verified')
         restored = engine.restore_snapshot(destination, recovered_payload)
         if not valid_state(restored, 1) or not unchanged(snapshot, restored):

@@ -99,9 +99,26 @@ jobs:
           docker --context default buildx create --name "$BUILDER_NAME" --driver docker-container \
             --driver-opt image=moby/buildkit:buildx-stable-1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea --use unix:///var/run/docker.sock
       - name: Restore synthetic Book data into a fresh volume and container
+        env:
+          BOOK_RESTORE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
+          # Skip only when the comparison proves every change is Portal/SLO-only.
+          if [[ "$BOOK_RESTORE_BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             git merge-base --is-ancestor "$BOOK_RESTORE_BASE" "$SOURCE_SHA" &&
+             git diff --quiet --no-ext-diff "$BOOK_RESTORE_BASE" "$SOURCE_SHA" -- . \
+               ':(exclude)portal-web/' \
+               ':(exclude)infra/k8s/tools/slo-observation-archive.py' \
+               ':(exclude)infra/k8s/tools/slo-sample-summary.py' \
+               ':(exclude)infra/k8s/slo-evidence/archive/' \
+               ':(exclude)infra/k8s/backup-automation/Dockerfile' \
+               ':(exclude)infra/k8s/tools/portal-online-snapshot.py' \
+               ':(exclude)infra/k8s/tools/portal-online-backup-runtime-lab.py' \
+               ':(exclude)infra/k8s/tools/portal-pvc-backup-verify.sh'; then
+            printf '%s\n' 'Book restore lab skipped: no changes outside Portal/SLO inputs.'
+            exit 0
+          fi
           python3 -B book-memo/tools/independent_restore_lab.py --run --deadline 600 \
             --output "$RUNNER_TEMP/reliability/restore.json" \
             --jsonl "$RUNNER_TEMP/reliability/restore.jsonl" \
