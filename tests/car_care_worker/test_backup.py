@@ -391,13 +391,19 @@ class CarCareBackupTests(unittest.TestCase):
 
     def test_retention_single_last_copy_never_deleted(self):
         self.execute()
+        initial_calls = list(self.calls)
         plan = self.retain()
         self.assertEqual(plan['delete'], [])
         result = self.retain(delete=True, expected_plan_sha256=plan['plan_sha256'],
                              confirm_remote=BACKUP.REMOTE, runner=self.retention_runner)
         self.assertEqual(result['deleted'], [])
         self.assertEqual(len(self.remote), 1)
-        self.assertFalse(any('deletefile' in args for args in self.calls))
+        self.assertEqual(self.calls, initial_calls)
+        records = BACKUP.POLICY.read_records(self.evidence)
+        retained = [record for record in records if record.get('operation') == 'retention']
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(retained[0]['status'], 'no_op')
+        self.assertEqual(retained[0]['reclaimed_bytes'], 0)
 
     def test_malformed_local_deletion_tombstone_is_rejected(self):
         first = self.execute()
@@ -962,22 +968,6 @@ class CarBackupOperationsTests(unittest.TestCase):
         run.assert_not_called()
         execute.assert_not_called()
         api.create.assert_not_called()
-
-    def test_no_op_retention_contacts_no_remote(self):
-        # This class uses pure fixture state; execute via the original helper tests.
-        original = CarCareBackupTests('test_retention_single_last_copy_never_deleted')
-        original.setUp()
-        self.addCleanup(original.doCleanups)
-        original.execute()
-        count = len(original.calls)
-        plan = original.retain()
-        result = original.retain(delete=True,expected_plan_sha256=plan['plan_sha256'],confirm_remote=BACKUP.REMOTE,runner=original.retention_runner)
-        self.assertEqual(result['deleted'],[])
-        self.assertEqual(len(original.calls),count)
-        records = BACKUP.POLICY.read_records(original.evidence)
-        retained = [r for r in records if r.get('operation')=='retention']
-        self.assertEqual(retained[0]['status'],'no_op')
-        self.assertEqual(retained[0]['reclaimed_bytes'], 0)
 
     def old_pair(self):
         self.ready()

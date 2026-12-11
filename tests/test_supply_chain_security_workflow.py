@@ -1,6 +1,11 @@
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 WORKFLOW_PATH = Path(__file__).parents[1] / ".github" / "workflows" / "trivy-security.yml"
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -44,6 +49,63 @@ class SupplyChainSecurityWorkflowTest(unittest.TestCase):
         self.assertTrue(all(re.search(r'(?m)^          severity: CRITICAL,HIGH$', step) for step in self.trivy_steps))
         self.assertTrue(all(re.search(r'(?m)^          exit-code: "1"$', step) for step in self.trivy_steps))
         self.assertTrue(all(re.search(r"(?m)^          format: table$", step) for step in self.trivy_steps))
+
+
+class ReliabilityBackupWorkflowTest(unittest.TestCase):
+    def test_book_restore_skips_only_known_unrelated_changes(self):
+        workflow = yaml.safe_load(WORKFLOW_PATH.with_name("reliability-validation.yml").read_text())
+        steps = workflow["jobs"]["isolated-release-validation"]["steps"]
+        restore = next(step for step in steps if step["name"].startswith("Restore synthetic Book data"))
+        self.assertEqual(restore["env"]["BOOK_RESTORE_BASE"], "${{ github.event.pull_request.base.sha || github.event.before }}")
+        script = "python3() { printf 'restore invoked: %s\\n' \"$2\"; }\n" + restore["run"]
+        cases = (
+            (("portal-web/app/main.py",), None, False),
+            (("infra/k8s/tools/slo-observation-archive.py",), None, False),
+            (("book-memo/requirements.txt", "portal-web/app/main.py"), None, True),
+            (("book-memo/tools/independent_restore_lab.py",), None, True),
+            ((".github/workflows/reliability-validation.yml",), None, True),
+            (("infra/k8s/tools/pvc_backup_retention.py",), None, True),
+            (("portal-web/app/main.py",), "", True),
+            (("portal-web/app/main.py",), "0" * 40, True),
+            (("portal-web/app/main.py",), "remove-book-source", True),
+        )
+        for changed_paths, base_override, should_restore in cases:
+            with self.subTest(changed_paths=changed_paths, base=base_override), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "reliability").mkdir()
+
+                def git(*args):
+                    return subprocess.check_output(
+                        ["git", "-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture",
+                         "-c", "commit.gpgsign=false", *args], cwd=root, text=True
+                    ).strip()
+
+                git("init", "--quiet")
+                book_source = root / "book-memo/app/main.py"
+                book_source.parent.mkdir(parents=True)
+                book_source.write_text("seed")
+                git("add", ".")
+                git("commit", "--quiet", "-m", "base")
+                base = git("rev-parse", "HEAD")
+                for relative in changed_paths:
+                    target = root / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("change")
+                if base_override == "remove-book-source":
+                    book_source.unlink()
+                elif base_override is not None:
+                    base = base_override
+                git("add", "-A")
+                git("commit", "--quiet", "-m", "change")
+                result = subprocess.run(
+                    ["bash", "-c", script], cwd=root, text=True, capture_output=True, check=True,
+                    env={**os.environ, "BOOK_RESTORE_BASE": base, "SOURCE_SHA": git("rev-parse", "HEAD"), "RUNNER_TEMP": temp},
+                )
+                if should_restore:
+                    self.assertIn("restore invoked: book-memo/tools/independent_restore_lab.py", (root / "reliability/restore.log").read_text())
+                else:
+                    self.assertIn("Book restore lab skipped", result.stdout)
+                    self.assertFalse((root / "reliability/restore.log").exists())
 
 
 if __name__ == "__main__":
