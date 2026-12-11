@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run explicit isolated Chromium smoke: login, upload, move, trash, search retry.
 
-Setup: pip install -r tests/browser/requirements.browser.txt
+Setup: pip install -r tests/browser/requirements.browser.txt -r portal-web/requirements.txt
        python -m playwright install chromium
 Run:   python tests/browser/run_smoke.py
 No URL option exists: the runner owns a loopback server and disposable state.
