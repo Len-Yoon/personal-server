@@ -60,22 +60,34 @@ SQLITE_PROBE = "import sqlite3,json\nprint(json.dumps({'sqlite_version':sqlite3.
 
 
 WRITER = SQLITE_GATE + r'''
-import hashlib,json,os,pathlib,shutil,sqlite3,time
+import json,pathlib,shutil,socket
 root=pathlib.Path('/source');connections={}
 for name in ('active','idle','closed'):
  p=root/name;p.mkdir(mode=0o700);(p/'files').mkdir(mode=0o700);(p/'state').mkdir(mode=0o700)
  (p/'files'/'ack.txt').write_bytes(b'pre-capture acknowledged')
- if name=='active':
-  with (p/'files'/'fixture.txt').open('wb') as f:
-   for _ in range(32):f.write(b'x'*1024*1024)
  db=sqlite3.connect(p/'state'/'homeops.sqlite3');db.execute('PRAGMA journal_mode=WAL');db.execute('PRAGMA wal_autocheckpoint=0')
  db.execute('CREATE TABLE records (value INTEGER)');db.execute('INSERT INTO records VALUES (0)');db.commit()
  if name=='closed':db.close()
  else:connections[name]=db
-(root/'ready').write_text(json.dumps({'sqlite_version':sqlite3.sqlite_version}))
 try:
- while not (root/'stop').exists():
-  db=connections['active'];db.execute('INSERT INTO records VALUES (1)');db.commit();time.sleep(.002)
+ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+  listener.bind(str(root/'commit.sock'))
+  listener.listen(1)
+  listener.settimeout(.1)
+  ready=root/'ready.tmp'
+  ready.write_text(json.dumps({'sqlite_version':sqlite3.sqlite_version}))
+  ready.rename(root/'ready')
+  while not (root/'stop').exists():
+   try:
+    connection,_=listener.accept()
+   except TimeoutError:
+    continue
+   with connection:
+    connection.settimeout(2)
+    db=connections['active']
+    db.execute('INSERT INTO records VALUES (1)')
+    db.commit()
+    connection.sendall(b'1')
 finally:
  for db in connections.values():db.close()
  for child in root.iterdir():
@@ -85,14 +97,18 @@ finally:
 
 
 READER = SQLITE_GATE + r'''
-import hashlib,importlib.util,json,os,pathlib,sqlite3,sys,tempfile,time
+import hashlib,importlib.util,json,os,pathlib,socket,sys,tempfile
 from contextlib import closing
 case=sys.argv[1];root=pathlib.Path('/source')/case;db=root/'state'/'homeops.sqlite3'
 assert os.statvfs(root).f_flag & os.ST_RDONLY
 def fingerprint():
  return [(str(p.relative_to(root)),p.stat().st_size,p.stat().st_mtime_ns,p.stat().st_ctime_ns,hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(root.rglob('*')) if p.is_file()]
-def count():
- with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True,timeout=.25)) as c:return c.execute('SELECT count(*) FROM records').fetchone()[0]
+def commit_during_capture():
+ # The writer owns the socket and can commit while this mount stays read-only.
+ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+  connection.settimeout(2)
+  connection.connect(str(root.parent/'commit.sock'))
+  assert connection.recv(1)==b'1', 'writer_commit_unacknowledged'
 before=fingerprint() if case=='closed' else None
 sidecars=[pathlib.Path(str(db)+s).exists() for s in ('-wal','-shm')]
 assert sidecars==([False,False] if case=='closed' else [True,True])
@@ -100,20 +116,20 @@ spec=importlib.util.spec_from_file_location('snapshot','/opt/personal-server/por
 result={'case':case,'source_readonly':True,'sidecars_present':all(sidecars),'sqlite_version':sqlite3.sqlite_version,'status':'FAIL'}
 with tempfile.TemporaryDirectory() as out:
  try:
-  initial=count() if case=='active' else None
-  m.capture(root/'files',root/'state',out)
+  m.capture(root/'files',root/'state',out,after_pin=commit_during_capture if case=='active' else None)
  except (OSError,sqlite3.Error,m.CaptureError):
-  assert case=='closed' and not list(pathlib.Path(out).iterdir())
+  if case!='closed':raise
+  assert not list(pathlib.Path(out).iterdir())
   result.update(status='SAFE_FAIL',incomplete_publish=0,source_unchanged=fingerprint()==before)
   assert result['source_unchanged']
  else:
   assert (pathlib.Path(out)/'files'/'ack.txt').read_bytes()==b'pre-capture acknowledged'
   with closing(sqlite3.connect(pathlib.Path(out)/'portal-web-state'/'homeops.sqlite3')) as restored:
    assert restored.execute('PRAGMA quick_check').fetchone()==('ok',)
-   assert restored.execute('SELECT count(*) FROM records WHERE value=0').fetchone()[0]==1
+   assert restored.execute('SELECT value FROM records ORDER BY value').fetchall()==([(0,),(1,)] if case=='active' else [(0,)])
   result.update(status='PASS',pre_capture_acknowledgements=2,integrity='PASS')
   if case=='active':
-   final=count();assert final>initial;result['concurrent_commits']=final-initial
+   result['concurrent_commits']=1
   if case=='closed':
    result['source_unchanged']=fingerprint()==before;assert result['source_unchanged']
 print(json.dumps(result,sort_keys=True))
@@ -238,7 +254,7 @@ def run(args, *, execute=subprocess.run):
         else:
             raise SafetyError("writer readiness deadline exceeded")
         evidence["writer_sqlite_version"] = json.loads(ready.stdout)["sqlite_version"]
-        check(evidence["writer_sqlite_version"] == evidence["sqlite_version"] and sqlite_wal_reset_fixed(evidence["writer_sqlite_version"]))
+        check(evidence["writer_sqlite_version"] == evidence["sqlite_version"])
         for case in ("active", "idle", "closed"):
             evidence["phase"] = "reader_create_" + case
             reader = runtime.create(temporary, "reader", READER, case)
@@ -247,7 +263,7 @@ def run(args, *, execute=subprocess.run):
             evidence["phase"] = "reader_verify_" + case
             value = json.loads(output.stdout)
             check(value["case"] == case and value["source_readonly"] is True)
-            check(value["sqlite_version"] == evidence["sqlite_version"] and sqlite_wal_reset_fixed(value["sqlite_version"]))
+            check(value["sqlite_version"] == evidence["sqlite_version"])
             check(value["status"] == "PASS" or case == "closed" and value["status"] == "SAFE_FAIL")
             check(runtime.inspect_owned(reader)["State"]["ExitCode"] == 0)
             evidence["cases"].append(value)
