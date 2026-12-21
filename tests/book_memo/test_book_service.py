@@ -31,6 +31,26 @@ class BookMemoServiceTests(unittest.TestCase):
             self.assertEqual(service.list_home(1, status="읽는 중")[1], 26)
             self.assertEqual(service.list_home(1)[1], 26)
 
+    def test_library_status_filter_matches_computed_progress_and_no_chapter_status(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            service = self.reload_book_service(tempdir)
+            finished = service.create_or_get_book({"isbn": "finished", "title": "완료 책"})["id"]
+            reading = service.create_or_get_book({"isbn": "reading", "title": "읽는 책"})["id"]
+            planned = service.create_or_get_book({"isbn": "planned", "title": "예정 책"})["id"]
+            held = service.create_or_get_book({"isbn": "held", "title": "보류 책"})["id"]
+            with service._connect() as connection:
+                connection.execute("UPDATE books SET reading_status = '보류'")
+                for book_id, done_values in ((finished, [1]), (reading, [1, 0]), (planned, [0])):
+                    connection.executemany(
+                        "INSERT INTO book_chapters (book_id, title, position, is_done) VALUES (?, ?, ?, ?)",
+                        [(book_id, str(number), number, done) for number, done in enumerate(done_values, 1)],
+                    )
+            for status, expected in (("완료", finished), ("읽는 중", reading), ("읽을 예정", planned), ("보류", held)):
+                with self.subTest(status=status):
+                    items, total, current, _, _ = service.list_home(9, status=status)
+                    self.assertEqual((total, current), (1, 1))
+                    self.assertEqual([(item["id"], item["reading_status"]) for item in items], [(expected, status)])
+
     def test_existing_database_gains_tags_without_losing_memos(self):
         with tempfile.TemporaryDirectory() as tempdir:
             service = self.reload_book_service(tempdir)

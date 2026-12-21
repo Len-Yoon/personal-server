@@ -125,6 +125,9 @@
             <button type="submit">필터 적용</button>
         </form>
         <p class="library-preference-note" data-library-message role="status">즐겨찾기와 상단 고정은 이 브라우저에 저장됩니다.</p>
+        {% if favorite_ids or pinned_ids %}
+            <button class="library-preference-reset" type="button" data-library-reset="youtube">즐겨찾기·고정 초기화</button>
+        {% endif %}
 
         <div class="video-grid">
             {% for video in videos %}

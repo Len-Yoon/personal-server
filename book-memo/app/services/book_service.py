@@ -243,7 +243,15 @@ def _list_books_page(
         )""")
         parameters.append(tag.strip().casefold())
     if status:
-        conditions.append("reading_status = ?")
+        conditions.append("""(
+            SELECT CASE
+                WHEN COUNT(*) = 0 THEN books.reading_status
+                WHEN SUM(is_done) = COUNT(*) THEN '완료'
+                WHEN COALESCE(SUM(is_done), 0) <> 0 THEN '읽는 중'
+                ELSE '읽을 예정'
+            END
+            FROM book_chapters WHERE book_chapters.book_id = books.id
+        ) = ?""")
         parameters.append(status)
     if favorite_ids is not None:
         conditions.append("id IN (" + ",".join("?" for _ in favorite_ids) + ")" if favorite_ids else "1 = 0")

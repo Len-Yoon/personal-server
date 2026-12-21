@@ -1066,3 +1066,8 @@ textarea:focus {
     opacity: .8;
     margin: .5rem 0;
 }
+.library-preference-reset {
+    margin: 0 0 .75rem;
+    background: transparent;
+    border: 1px solid currentColor;
+}

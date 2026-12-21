@@ -10,6 +10,29 @@
         return [...new Set(entries.filter(validId))];
     }
 
+    const reset = document.querySelector("[data-library-reset]");
+    if (reset) {
+        reset.addEventListener("click", () => {
+            if (!confirm("이 브라우저의 즐겨찾기와 상단 고정 설정을 초기화할까요? 저장한 책이나 영상, 메모는 유지됩니다.")) return;
+            const prefix = reset.dataset.libraryReset;
+            const message = document.querySelector("[data-library-message]");
+            try {
+                const secure = location.protocol === "https:" ? "; Secure" : "";
+                for (const preference of ["favorites", "pins"]) {
+                    const name = prefix + "_library_" + preference;
+                    document.cookie = name + "=; Path=/; Max-Age=0; SameSite=Lax" + secure;
+                    if (readIds(name).length) throw new Error("reset failed");
+                }
+                const destination = new URL(location.href);
+                destination.searchParams.delete("page");
+                destination.searchParams.delete("favorites");
+                location.assign(destination.href);
+            } catch {
+                message.textContent = "브라우저 환경설정을 초기화할 수 없습니다.";
+            }
+        });
+    }
+
     document.querySelectorAll("[data-library-preference]").forEach(button => {
         button.addEventListener("click", () => {
             const id = button.closest("[data-library-id]").dataset.libraryId;
