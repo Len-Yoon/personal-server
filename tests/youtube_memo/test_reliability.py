@@ -11,6 +11,33 @@ from tests.youtube_memo import test_ui_contract
 
 
 class YoutubeReliabilityTests(unittest.TestCase):
+    def test_library_preferences_apply_before_pagination_without_changes_to_videos(self):
+        with tempfile.TemporaryDirectory() as tmp, test_ui_contract.YoutubeMemoUiContractTests().loaded_app(tmp) as app:
+            from app.services import memo_service as service
+            from app.services.library_preferences import read_ids
+            videos = [
+                service.create_or_get_video(f"fixture{n:04}", title_fetcher=lambda _, n=n: f"영상 {n:02}")
+                for n in range(26)
+            ]
+            first, last = videos[0]["id"], videos[-1]["id"]
+            pins = read_ids({"pins": f"{last}.bad.{last}.9223372036854775808"}, "pins")
+            self.assertEqual(pins, (last,))
+            self.assertEqual(read_ids({"pins": "1." * 101}, "pins"), ())
+            page, total, _, _ = service.list_home(1, sort="title", pinned_ids=pins)
+            self.assertEqual((total, page[0]["id"], page[1]["id"]), (26, last, first))
+            favorites, total, _, _ = service.list_home(2, sort="title", favorite_ids=(first, last), pinned_ids=pins)
+            self.assertEqual((total, [row["id"] for row in favorites]), (2, [last, first]))
+            self.assertEqual(service.list_home(1, favorite_ids=())[1], 0)
+            with TestClient(app, base_url="https://memo.len.pe.kr") as client:
+                client.cookies.set("youtube_library_favorites", str(last))
+                client.cookies.set("youtube_library_pins", str(last))
+                response = client.get("/?favorites=true&sort=title")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.text.count('class="video-card"'), 1)
+                self.assertIn(f'data-library-id="{last}"', response.text)
+                self.assertIn("private, no-store", response.headers["cache-control"])
+            self.assertEqual(service.list_home(1)[1], 26)
+
     def test_all_url_forms_validate_ids_before_fetch_and_export_remains_importable(self):
         import json
         from unittest.mock import Mock

@@ -1026,3 +1026,43 @@ textarea:focus {
         width: 100%;
     }
 }
+
+/* Browser-local library list options */
+.library-controls {
+    align-items: center;
+}
+.library-controls select {
+    max-width: 100%;
+    min-width: 0;
+}
+.library-controls .favorite-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+}
+.library-controls .favorite-filter input {
+    width: auto;
+    min-width: 0;
+}
+.library-preferences {
+    display: flex;
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+.library-preferences button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: .35rem .6rem;
+    background: transparent;
+    border: 1px solid currentColor;
+}
+.library-preferences button[aria-pressed="true"] {
+    background: rgba(56, 189, 248, .14);
+    color: #a5ddff;
+}
+.library-preference-note {
+    color: inherit;
+    font-size: .9rem;
+    opacity: .8;
+    margin: .5rem 0;
+}

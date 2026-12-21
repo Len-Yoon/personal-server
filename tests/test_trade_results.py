@@ -644,8 +644,33 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertEqual(str(december["win_rate"]), "33.3")
             self.assertEqual(december["calendar"][0]["cumulative"], 5)
             self.assertEqual(december["calendar"][1]["cumulative"], 4)
+            analytics = december["analytics"]
+            self.assertEqual(str(analytics["profit_factor"]), "5.00")
+            self.assertEqual(analytics["average_net"], "1.33333333")
+            self.assertEqual(dict(analytics["weekdays"])["화요일"]["net"], 5)
+            self.assertEqual(dict(analytics["hours"])["00:00–00:59"]["count"], 1)
             self.assertIsNone(december["collection"])
             self.assertEqual(ledger.report(None, date(2026, 11, 1))["monthly_net"], 5)
+
+    def test_performance_metrics_empty_flat_and_loss_only(self):
+        from app import ledger
+        from datetime import datetime
+        from decimal import Decimal
+
+        for amounts, expected_average, expected_factor in (
+            ([], None, None),
+            (["0"], "0", None),
+            (["-3", "-1"], "-2", Decimal("0.00")),
+            (["2", "4"], "3", None),
+        ):
+            with self.subTest(amounts=amounts):
+                items = [dict(ticket=str(index), symbol="TEST", side="BUY", net=Decimal(amount),
+                              closed_kst=datetime(2026, 12, 1, 9, tzinfo=ledger.KST))
+                         for index, amount in enumerate(amounts, 1)]
+                analytics = ledger._analytics(items)
+                self.assertEqual(analytics["average_net"], expected_average)
+                self.assertEqual(analytics["profit_factor"], expected_factor)
+                self.assertEqual(sum(item["count"] for _, item in analytics["hours"]), len(items))
 
     def test_month_filters_risk_and_authenticated_csv(self):
         import os
@@ -681,6 +706,8 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(str(report["analytics"]["payoff_ratio"]), "3.00")
                 self.assertEqual(report["analytics"]["average_profit"], "7")
                 self.assertEqual(report["analytics"]["average_loss"], "-2.33333333")
+                self.assertEqual(str(report["analytics"]["profit_factor"]), "1.00")
+                self.assertEqual(report["analytics"]["average_net"], "0")
                 months = dict(report["comparison"])
                 self.assertEqual(months[date(2026, 11, 1)]["net"], 99)
                 self.assertEqual(months[month]["drawdown"], 7)
@@ -698,6 +725,10 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 client.post(str(page.url), headers={"Origin": origin}, data={"password": env["TRADE_RESULTS_PASSWORD"]})
                 page = client.get("/?month=2026-12-01&symbol=%2BTEST")
                 self.assertIn("종목별 성과", page.text)
+                self.assertIn("요일별 성과", page.text)
+                self.assertIn("시간대별 성과", page.text)
+                self.assertIn("Profit Factor", page.text)
+                self.assertIn("거래당 평균 순손익", page.text)
                 self.assertIn("필터 해제", page.text)
                 self.assertIn("1건 · 순손익 -4 USD", page.text)
                 self.assertIn('href="' + csv_url + '&amp;include_review=true">복기 포함 CSV 다운로드', page.text)

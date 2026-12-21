@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>{{ title }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261013-import-layout-1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261013-import-layout-1-library-1">
 </head>
 <body class="home-page" data-draft-service="book-memo" data-write-authenticated="{{ 'true' if write_authenticated else 'false' }}">
 <div class="background-orb orb-one"></div>
@@ -165,23 +165,36 @@
             </div>
         </div>
 
-        {% if available_tags or active_tag %}
-            <form class="tag-filter" action="/" method="get">
-                {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
-                <label for="book-tag-filter">메모 태그</label>
-                <select id="book-tag-filter" name="tag">
-                    <option value="">전체 책</option>
-                    {% for tag in available_tags %}
-                        <option value="{{ tag }}" {% if tag == active_tag %}selected{% endif %}>{{ tag }}</option>
-                    {% endfor %}
-                </select>
-                <button type="submit">필터 적용</button>
-            </form>
-        {% endif %}
+        <form class="tag-filter library-controls" action="/" method="get">
+            {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+            <label for="book-tag-filter">메모 태그</label>
+            <select id="book-tag-filter" name="tag">
+                <option value="">전체 태그</option>
+                {% for tag in available_tags %}
+                    <option value="{{ tag }}" {% if tag == active_tag %}selected{% endif %}>{{ tag }}</option>
+                {% endfor %}
+            </select>
+            <label for="library-status">독서 상태</label>
+            <select id="library-status" name="status">
+                <option value="">전체 상태</option>
+                {% for status in statuses %}
+                    <option value="{{ status }}"{% if status == status_filter %} selected{% endif %}>{{ status }}</option>
+                {% endfor %}
+            </select>
+            <label for="library-sort">정렬</label>
+            <select id="library-sort" name="sort">
+                {% for value, label in [('default', '독서 상태순'), ('recent', '최근 수정순'), ('oldest', '등록 오래된순'), ('title', '제목순')] %}
+                    <option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <label class="favorite-filter"><input type="checkbox" name="favorites" value="true"{% if favorites_only %} checked{% endif %}> 즐겨찾기만</label>
+            <button type="submit">필터 적용</button>
+        </form>
+        <p class="library-preference-note" data-library-message role="status">즐겨찾기와 상단 고정은 이 브라우저에 저장됩니다.</p>
 
         <div class="library-grid">
             {% for book in books %}
-                <article class="library-card">
+                <article class="library-card" data-library-id="{{ book.id }}">
                     {% if write_authenticated %}
                         <label class="export-select-label">
                             <input class="export-select-checkbox" type="checkbox" value="{{ book.id }}">
@@ -203,6 +216,10 @@
                             <p>{{ book.done_chapter_count }}/{{ book.chapter_count }} 목차 완료 · {{ book.memo_count }}개 메모</p>
                         </div>
                     </a>
+                    <div class="library-preferences" data-library-prefix="book">
+                        <button type="button" data-library-preference="favorites" aria-pressed="{{ 'true' if book.id in favorite_ids else 'false' }}">{{ '★ 즐겨찾기' if book.id in favorite_ids else '☆ 즐겨찾기' }}</button>
+                        <button type="button" data-library-preference="pins" aria-pressed="{{ 'true' if book.id in pinned_ids else 'false' }}">{{ '고정 해제' if book.id in pinned_ids else '상단 고정' }}</button>
+                    </div>
                     {% set chapters = chapters_by_book.get(book.id, []) %}
                     {% if chapters %}
                         <details class="library-chapters" open>
@@ -278,16 +295,21 @@
                 </article>
             {% else %}
                 <article class="empty-card">
-                    <h3>아직 저장한 책이 없습니다.</h3>
-                    <p>책을 검색해서 내 책장에 추가해보세요.</p>
+                    {% if favorites_only or active_tag or status_filter %}
+                        <h3>선택한 조건에 맞는 책이 없습니다.</h3>
+                        <p>필터를 바꾸거나 다른 책을 즐겨찾기에 추가해보세요.</p>
+                    {% else %}
+                        <h3>아직 저장한 책이 없습니다.</h3>
+                        <p>책을 검색해서 내 책장에 추가해보세요.</p>
+                    {% endif %}
                 </article>
             {% endfor %}
         </div>
         {% if total_pages > 1 %}
             <nav class="list-pagination" aria-label="내 책장 페이지">
-                {% if current_page > 1 %}<a href="/?page={{ current_page - 1 }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if active_tag %}&amp;tag={{ active_tag|urlencode }}{% endif %}">이전</a>{% endif %}
+                {% if current_page > 1 %}<a href="/?page={{ current_page - 1 }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if active_tag %}&amp;tag={{ active_tag|urlencode }}{% endif %}{% if sort != "default" %}&amp;sort={{ sort }}{% endif %}{% if status_filter %}&amp;status={{ status_filter|urlencode }}{% endif %}{% if favorites_only %}&amp;favorites=true{% endif %}">이전</a>{% endif %}
                 <span>{{ current_page }} / {{ total_pages }} 페이지</span>
-                {% if current_page < total_pages %}<a href="/?page={{ current_page + 1 }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if active_tag %}&amp;tag={{ active_tag|urlencode }}{% endif %}">다음</a>{% endif %}
+                {% if current_page < total_pages %}<a href="/?page={{ current_page + 1 }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if active_tag %}&amp;tag={{ active_tag|urlencode }}{% endif %}{% if sort != "default" %}&amp;sort={{ sort }}{% endif %}{% if status_filter %}&amp;status={{ status_filter|urlencode }}{% endif %}{% if favorites_only %}&amp;favorites=true{% endif %}">다음</a>{% endif %}
             </nav>
         {% endif %}
     </section>
@@ -297,6 +319,7 @@
     <span>book-memo</span>
     <span>Len Private Workspace</span>
 </footer>
+<script src="/static/js/library-preferences.js?v=1" defer></script>
 <script src="/static/js/form-drafts.js?v=20261006-write-reliability-1"></script>
 <script>
 const redirectToWriteLogin = () => {

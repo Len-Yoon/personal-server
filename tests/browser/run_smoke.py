@@ -36,6 +36,7 @@ def completed_write(page, url, action):
 
 
 def smoke(page, base, scratch, expect):
+    assert page.request.get(base + '/files/analysis').status == 401
     page.goto(base + '/files')
     expect(page.locator('#file-manager-password')).to_be_visible()
     page.locator('#file-manager-password').fill('wrong-smoke-password')
@@ -107,6 +108,22 @@ def smoke(page, base, scratch, expect):
     assert len(entries) == 1, f'expected one trash entry, found {len(entries)}'
     assert json.loads(entries[0].read_text())['path'] == 'archive/renamed.txt', 'trash metadata path mismatch'
     assert (entries[0].parent / 'item').read_bytes() == b'isolated browser fixture', 'trashed file content mismatch'
+    (scratch / 'files/duplicate.txt').write_bytes(b'keep existing file')
+    page.goto(base + '/files')
+    page.get_by_role('link', name='용량 분석', exact=True).click()
+    expect(page.locator('.file-analysis-summary')).to_contain_text('36 B')
+    duplicates = page.locator('.file-analysis article')
+    expect(duplicates).to_have_count(1)
+    expect(duplicates.get_by_role('link', name='archive/conflict.txt')).to_be_visible()
+    expect(duplicates.get_by_role('link', name='duplicate.txt')).to_be_visible()
+    page.get_by_role('link', name='archive', exact=True).click()
+    expect(page.locator('.file-analysis-summary')).to_contain_text('18 B')
+    expect(page.get_by_text('중복 파일이 없습니다.', exact=True)).to_be_visible()
+    viewport = page.viewport_size
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'analysis layout overflows mobile viewport'
+    if viewport:
+        page.set_viewport_size(viewport)
     page.goto(base + '/files')
     page.locator('#descendant-search').fill('conflict.txt')
     page.get_by_role('search', name='하위 폴더 포함 검색').get_by_role('button', name='검색').click()
@@ -190,7 +207,7 @@ def main(argv=None):
                         raise
                 finally:
                     browser.close()
-            print('portal_browser_smoke=PASS login=PASS upload=PASS move=PASS trash=PASS search_retry=PASS isolated=true')
+            print('portal_browser_smoke=PASS login=PASS upload=PASS move=PASS trash=PASS analysis=PASS search_retry=PASS isolated=true')
             return 0
         except Exception as error:
             print(f'portal_browser_smoke=FAIL type={type(error).__name__} reason={error}')
