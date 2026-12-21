@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "file_workspace_header.html" %}
+<section class="hero compact-hero">
+    <h1>파일함 용량 분석</h1>
+    <p>분석 위치 <strong>{{ analysis_path or '파일함 전체' }}</strong></p>
+</section>
+{% set workspace_page = "analysis" %}
+{% include "file_workspace_nav.html" %}
+
+<section class="file-section file-tools file-analysis" aria-label="용량 분석 결과">
+    <a class="up-link" href="/files{% if analysis_path %}?{{ {'path': analysis_path}|urlencode }}{% endif %}">폴더로 돌아가기</a>
+    <a class="up-link" href="/files/analysis?{{ {'path': analysis_path}|urlencode }}">다시 분석</a>
+    <p>파일의 논리적 용량을 계산합니다. 휴지통, 숨김 항목, 심볼릭 링크 및 특수 파일은 제외합니다.</p>
+    {% if error %}
+        <p class="file-tools-error" role="alert">분석 미완료 · {{ error }}</p>
+    {% elif analysis %}
+        <dl class="file-analysis-summary">
+            <div><dt>전체 파일 용량</dt><dd>{{ analysis.total_size|filesize }}</dd></div>
+            <div><dt>파일</dt><dd>{{ analysis.file_count }}개</dd></div>
+            <div><dt>하위 폴더</dt><dd>{{ analysis.folder_count }}개</dd></div>
+        </dl>
+
+        <h2>폴더별 용량</h2>
+        {% if analysis.direct_folder_count > analysis.limit %}<p>전체 {{ analysis.direct_folder_count }}개 중 상위 {{ analysis.limit }}개를 표시합니다.</p>{% endif %}
+        {% if analysis.folders %}
+            <ul class="file-analysis-list">
+                {% for path, size in analysis.folders %}
+                    <li><a href="/files/analysis?{{ {'path': path}|urlencode }}">{{ path }}</a><strong>{{ size|filesize }}</strong></li>
+                {% endfor %}
+            </ul>
+        {% else %}<p>하위 폴더가 없습니다.</p>{% endif %}
+
+        <h2>대용량 파일</h2>
+        {% if analysis.file_count > analysis.limit %}<p>전체 {{ analysis.file_count }}개 중 상위 {{ analysis.limit }}개를 표시합니다.</p>{% endif %}
+        {% if analysis.largest_files %}
+            <ol class="file-analysis-list">
+                {% for item in analysis.largest_files %}
+                    <li><a href="/files?{{ {'path': item.path.rpartition('/')[0]}|urlencode }}">{{ item.path }}</a><strong>{{ item.size|filesize }}</strong></li>
+                {% endfor %}
+            </ol>
+        {% else %}<p>파일이 없습니다.</p>{% endif %}
+
+        <h2>중복 파일</h2>
+        <p>크기와 SHA-256 내용 해시가 일치하는 파일을 찾습니다. {% if analysis.ha_namespace %}저장 시 확인한 내용 해시를 사용합니다. {% endif %}파일을 자동 삭제하지 않습니다.</p>
+        {% if not analysis.duplicate_complete %}
+            <p class="file-tools-error" role="status">중복 검사 미완료 · 해시 읽기 한도를 초과했습니다. 하위 폴더에서 다시 시도해주세요.</p>
+        {% elif analysis.duplicate_groups %}
+            <p>{{ analysis.duplicate_group_count }}개 중복 그룹{% if analysis.duplicate_group_count > analysis.limit %} 중 상위 {{ analysis.limit }}개를 표시합니다{% endif %}</p>
+            {% for group in analysis.duplicate_groups %}
+                <article>
+                    <h3>{{ group.size|filesize }} · {{ group.count }}개 파일</h3>
+                    <ul class="file-analysis-list">
+                        {% for path in group.paths %}
+                            <li><a href="/files?{{ {'path': path.rpartition('/')[0]}|urlencode }}">{{ path }}</a></li>
+                        {% endfor %}
+                    </ul>
+                    {% if group.count > analysis.limit %}<p>상위 {{ analysis.limit }}개 경로를 표시합니다.</p>{% endif %}
+                </article>
+            {% endfor %}
+        {% else %}<p>중복 파일이 없습니다.</p>{% endif %}
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,8 +1,10 @@
 from uuid import uuid4
+from typing import Literal
 import json
 import hashlib
 from contextvars import ContextVar
 from app.services import ha_backend
+from app.services.library_preferences import read_ids
 import os
 import re
 import secrets
@@ -143,7 +145,12 @@ async def home(
     q: str = Query(default=""),
     page: int = Query(default=1, ge=1),
     tag: str = Query(default=""),
+    sort: Literal["default", "recent", "oldest", "title"] = "default",
+    status: Literal["", "읽을 예정", "읽는 중", "완료", "보류"] = "",
+    favorites: bool = False,
 ):
+    favorite_ids = read_ids(request.cookies, "book_library_favorites")
+    pinned_ids = read_ids(request.cookies, "book_library_pins")
     results = []
     error = ""
 
@@ -153,17 +160,26 @@ async def home(
         except Exception as exc:
             error = str(exc)
 
-    books, total_books, current_page, available_tags, chapters_by_book = list_home(page, tag=tag)
+    books, total_books, current_page, available_tags, chapters_by_book = list_home(
+        page, tag=tag, sort=sort, status=status,
+        favorite_ids=favorite_ids if favorites else None, pinned_ids=pinned_ids,
+    )
     active_tag = next((item for item in available_tags if item.casefold() == tag.strip().casefold()), tag.strip())
     total_pages = max(1, (total_books + 23) // 24)
 
     return templates.TemplateResponse(
         request=request, name="home.html",
+        headers={"Cache-Control": "private, no-store"},
         context={
             "request": request,
             "title": "책 메모장",
             "query": q,
             "active_tag": active_tag,
+            "sort": sort,
+            "status_filter": status,
+            "favorites_only": favorites,
+            "favorite_ids": favorite_ids,
+            "pinned_ids": pinned_ids,
             "available_tags": available_tags,
             "results": results,
             "books": books,

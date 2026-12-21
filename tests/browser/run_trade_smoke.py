@@ -51,6 +51,10 @@ def smoke(page, base, context, expect):
         assert_layout(page, ('input[name="password"]', 'button[type="submit"]'))
     login(page, expect)
     expect(page.locator('.monthly-panel')).to_contain_text('2건')
+    expect(page.get_by_role('region', name='요일별 성과')).to_contain_text('토요일')
+    expect(page.get_by_role('region', name='시간대별 성과')).to_contain_text('09:00–09:59')
+    expect(page.get_by_text('Profit Factor', exact=True).locator('..')).to_contain_text('1.73배')
+    expect(page.get_by_text('거래당 평균 순손익', exact=True).locator('..')).to_contain_text('0.4 USD')
     for width in (390, 1440):
         page.set_viewport_size({'width': width, 'height': 900})
         assert_layout(page)

@@ -48,6 +48,23 @@ def assert_book_library_layout(page, base, expect):
 
 
 def smoke(page, base, scratch, expect):
+    # Preferences belong to the browser, even before write authentication.
+    page.goto(base + '/')
+    card = page.locator("[data-library-id]").first
+    original_id = card.get_attribute("data-library-id")
+    favorite = card.locator('[data-library-preference="favorites"]')
+    pin = card.locator('[data-library-preference="pins"]')
+    expect(page.get_by_role("link", name="쓰기 로그인", exact=True).first).to_be_visible()
+    favorite.click()
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    page.reload()
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    page.goto(base + '/?favorites=true&sort=title')
+    expect(page.locator('[data-library-id]')).to_have_count(1)
+    expect(card).to_have_attribute("data-library-id", original_id)
     page.goto(base + '/import')
     expect(page.locator('input[name="password"]')).to_be_visible()
     assert urlsplit(page.url).path == '/auth/login'
@@ -93,6 +110,31 @@ def smoke(page, base, scratch, expect):
     expect(page.locator('#import-status')).to_contain_text('가져오기 완료: 1개 저장')
     expect(commit).to_be_hidden()
     expect(commit).to_be_disabled()
+    page.goto(base + '/?sort=title')
+    expect(page.locator("[data-library-id]")).to_have_count(2)
+    expect(card).to_have_attribute("data-library-id", original_id)
+    pin.click()
+    expect(page.locator(f'[data-library-id="{original_id}"] [data-library-preference="pins"]')).to_have_attribute("aria-pressed", "false")
+    expect(card).not_to_have_attribute("data-library-id", original_id)
+    page.goto(base + '/?favorites=true&sort=title')
+    expect(page.locator("[data-library-id]")).to_have_count(1)
+    expect(card).to_have_attribute("data-library-id", original_id)
+    favorite.click()
+    expect(page.locator("[data-library-id]")).to_have_count(0)
+    page.goto(base + '/?sort=title')
+    favorite.click()
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+    pin.click()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    reset = page.get_by_role("button", name="즐겨찾기·고정 초기화")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    reset.click()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    page.once("dialog", lambda dialog: dialog.accept())
+    reset.click()
+    expect(page.locator("[data-library-id]")).to_have_count(2)
+    expect(page.locator('[data-library-preference][aria-pressed="true"]')).to_have_count(0)
+    expect(reset).to_have_count(0)
     detail_path = (scratch / 'detail-path.txt').read_text(encoding='utf-8')
     page.goto(base + detail_path)
     trash = page.locator('#memo-trash')
@@ -171,7 +213,7 @@ def run_service(service, artifacts=None):
                         raise
                 finally:
                     browser.close()
-            print(f'{service}_browser_smoke=PASS login=PASS import=PASS reset=PASS hidden=PASS layout=PASS trash_cancel=PASS isolated=true')
+            print(f'{service}_browser_smoke=PASS login=PASS import=PASS reset=PASS hidden=PASS layout=PASS trash_cancel=PASS library_preferences=PASS isolated=true')
             return 0
         except Exception as error:
             print(f'{service}_browser_smoke=FAIL type={type(error).__name__} reason={error}')

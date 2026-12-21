@@ -20,6 +20,7 @@
     <div class="section-header">
         <div>
             <h2>저장소</h2>
+            <a href="/files/analysis?{{ {'path': directory.current_path}|urlencode }}">현재 폴더 용량 분석</a>
             {% if directory.current_path %}<a href="/files/continue?pin={{ directory.current_path|urlencode }}">이 폴더 고정 관리</a>{% endif %}
             {% if directory.breadcrumbs %}
                 <p>

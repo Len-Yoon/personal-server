@@ -1740,6 +1740,13 @@ textarea:focus {
 .file-move-dialog .command-actions button { flex-basis: auto; }
 .file-tools article { margin-top: 24px; border-top: 1px solid var(--card-border); padding-top: 12px; }
 .file-tools :is(li, p) { overflow-wrap: anywhere; }
+.file-analysis-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 24px 0; }
+.file-analysis-summary div { border: 1px solid var(--card-border); border-radius: 12px; padding: 14px; }
+.file-analysis-summary dt { color: var(--text-secondary); font-size: 0.9rem; }
+.file-analysis-summary dd { margin: 8px 0 0; font-size: 1.25rem; font-weight: 700; }
+.file-analysis-list { padding-left: 1.4rem; }
+.file-analysis-list li { padding: 10px 0; border-bottom: 1px solid var(--card-border); }
+.file-analysis-list li strong { margin-left: 12px; white-space: nowrap; }
 .file-preview .section-header { flex-wrap: wrap; gap: 12px; }
 .file-preview h1 { overflow-wrap: anywhere; }
 .file-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

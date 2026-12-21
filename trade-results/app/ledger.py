@@ -433,24 +433,37 @@ def _risk(trades):
 def _analytics(trades):
     symbols = defaultdict(list)
     directions = defaultdict(list)
+    weekdays = defaultdict(list)
+    hours = defaultdict(list)
     profits = []
     losses = []
     for trade in trades:
         net = trade["net"]
         symbols[trade["symbol"]].append(trade)
         directions[trade["side"]].append(trade)
+        closed = trade["closed_kst"]
+        weekdays[closed.weekday()].append(trade)
+        hours[closed.hour].append(trade)
         if net > 0:
             profits.append(net)
         elif net < 0:
             losses.append(net)
-    average_profit = sum(profits) / len(profits) if profits else None
-    average_loss = sum(losses) / len(losses) if losses else None
+    gross_profit = sum(profits, Decimal(0))
+    gross_loss = sum(losses, Decimal(0))
+    average_profit = gross_profit / len(profits) if profits else None
+    average_loss = gross_loss / len(losses) if losses else None
+    average_net = (gross_profit + gross_loss) / len(trades) if trades else None
+    weekday_names = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
     return {
         "symbols": [(name, _summary(symbols[name])) for name in sorted(symbols)],
         "directions": [(name, _summary(directions[name])) for name in ("BUY", "SELL") if name in directions],
+        "weekdays": [(weekday_names[day], _summary(weekdays[day])) for day in sorted(weekdays)],
+        "hours": [(f"{hour:02d}:00–{hour:02d}:59", _summary(hours[hour])) for hour in sorted(hours)],
         "average_profit": format(round(average_profit, 8).normalize(), "f") if average_profit is not None else None,
         "average_loss": format(round(average_loss, 8).normalize(), "f") if average_loss is not None else None,
         "payoff_ratio": round(average_profit / abs(average_loss), 2) if profits and losses else None,
+        "profit_factor": round(gross_profit / abs(gross_loss), 2) if losses else None,
+        "average_net": format(round(average_net, 8).normalize(), "f") if average_net is not None else None,
         **_risk(trades),
     }
 

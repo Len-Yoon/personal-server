@@ -1,5 +1,6 @@
 import os
 import secrets
+import sqlite3
 import tempfile
 import zipfile
 from pathlib import Path
@@ -204,6 +205,32 @@ def search_files(request: Request, path: str = "", q: str = ""):
             "results": results,
             "error": error,
             "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
+        },
+    )
+
+
+@router.get('/analysis')
+def file_analysis_page(request: Request, path: Annotated[str, Query(max_length=4096)] = ''):
+    _require_file_access(request)
+    from app.services import file_analysis
+
+    result, error, status = None, '', 200
+    try:
+        result = file_analysis.analyze(path)
+    except (FileNotFoundError, NotADirectoryError):
+        error, status = '분석할 폴더를 찾을 수 없습니다.', 404
+    except file_analysis.AnalysisIncomplete as exc:
+        error, status = str(exc), 503
+    except ValueError:
+        error, status = '허용되지 않는 분석 경로입니다.', 400
+    except (OSError, sqlite3.OperationalError):
+        error, status = '분석을 완료하지 못했습니다. 파일함 상태를 확인하고 다시 시도해주세요.', 503
+    return templates.TemplateResponse(
+        request=request, name='file_analysis.html', status_code=status,
+        headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'},
+        context={
+            'title': '파일함 용량 분석', 'analysis_path': path, 'analysis': result, 'error': error,
+            'portal_home_url': portal_home_url(request_host_from_headers(request.headers)),
         },
     )
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>{{ title }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261013-import-layout-1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261013-import-layout-1-library-1">
 </head>
 <body class="home-page" data-draft-service="youtube-memo" data-write-authenticated="{{ 'true' if write_authenticated else 'false' }}">
 <div class="background-orb orb-one"></div>
@@ -107,15 +107,31 @@
         </div>
         {% if available_tags %}
             <nav class="tag-filter" aria-label="태그 필터">
-                <a href="/" {% if not selected_tag %}aria-current="page"{% endif %}>전체</a>
+                <a href="/{% if sort != "recent" or favorites_only %}?sort={{ sort }}{% if favorites_only %}&amp;favorites=true{% endif %}{% endif %}" {% if not selected_tag %}aria-current="page"{% endif %}>전체</a>
                 {% for item in available_tags %}
-                    <a href="/?tag={{ item.tag|urlencode }}" {% if selected_tag_key == item.tag_key %}aria-current="page"{% endif %}>#{{ item.tag }} ({{ item.video_count }})</a>
+                    <a href="/?tag={{ item.tag|urlencode }}{% if sort != "recent" %}&amp;sort={{ sort }}{% endif %}{% if favorites_only %}&amp;favorites=true{% endif %}" {% if selected_tag_key == item.tag_key %}aria-current="page"{% endif %}>#{{ item.tag }} ({{ item.video_count }})</a>
                 {% endfor %}
             </nav>
         {% endif %}
+        <form class="tag-filter library-controls" action="/" method="get">
+            {% if selected_tag %}<input type="hidden" name="tag" value="{{ selected_tag }}">{% endif %}
+            <label for="library-sort">정렬</label>
+            <select id="library-sort" name="sort">
+                {% for value, label in [('recent', '최근 수정순'), ('oldest', '등록 오래된순'), ('title', '제목순')] %}
+                    <option value="{{ value }}"{% if sort == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <label class="favorite-filter"><input type="checkbox" name="favorites" value="true"{% if favorites_only %} checked{% endif %}> 즐겨찾기만</label>
+            <button type="submit">필터 적용</button>
+        </form>
+        <p class="library-preference-note" data-library-message role="status">즐겨찾기와 상단 고정은 이 브라우저에 저장됩니다.</p>
+        {% if favorite_ids or pinned_ids %}
+            <button class="library-preference-reset" type="button" data-library-reset="youtube">즐겨찾기·고정 초기화</button>
+        {% endif %}
+
         <div class="video-grid">
             {% for video in videos %}
-                <article class="video-card">
+                <article class="video-card" data-library-id="{{ video.id }}">
                     {% if write_authenticated %}
                     <label class="video-card-selection">
                         <input type="checkbox" data-export-video-id="{{ video.id }}">
@@ -136,6 +152,10 @@
                             <p>{{ video.url }}</p>
                         </div>
                     </a>
+                    <div class="library-preferences" data-library-prefix="youtube">
+                        <button type="button" data-library-preference="favorites" aria-pressed="{{ 'true' if video.id in favorite_ids else 'false' }}">{{ '★ 즐겨찾기' if video.id in favorite_ids else '☆ 즐겨찾기' }}</button>
+                        <button type="button" data-library-preference="pins" aria-pressed="{{ 'true' if video.id in pinned_ids else 'false' }}">{{ '고정 해제' if video.id in pinned_ids else '상단 고정' }}</button>
+                    </div>
                     <form
                         class="protected-delete-form video-card-delete-form"
                         action="/videos/{{ video.id }}/delete"
@@ -155,16 +175,16 @@
                 </article>
             {% else %}
                 <article class="empty-card">
-                    <h3>{% if selected_tag %}이 태그의 영상이 없습니다.{% else %}아직 저장한 영상이 없습니다.{% endif %}</h3>
-                    <p>{% if selected_tag %}다른 태그를 선택하거나 전체 목록을 확인하세요.{% else %}위 입력창에 YouTube 링크를 넣어 첫 메모장을 열어보세요.{% endif %}</p>
+                    <h3>{% if favorites_only %}조건에 맞는 즐겨찾기 영상이 없습니다.{% elif selected_tag %}이 태그의 영상이 없습니다.{% else %}아직 저장한 영상이 없습니다.{% endif %}</h3>
+                    <p>{% if favorites_only %}즐겨찾기 필터를 해제하고 영상을 선택해보세요.{% elif selected_tag %}다른 태그를 선택하거나 전체 목록을 확인하세요.{% else %}위 입력창에 YouTube 링크를 넣어 첫 메모장을 열어보세요.{% endif %}</p>
                 </article>
             {% endfor %}
         </div>
         {% if total_pages > 1 %}
             <nav class="list-pagination" aria-label="저장한 영상 페이지">
-                {% if current_page > 1 %}<a href="/?page={{ current_page - 1 }}{% if selected_tag %}&amp;tag={{ selected_tag|urlencode }}{% endif %}">이전</a>{% endif %}
+                {% if current_page > 1 %}<a href="/?page={{ current_page - 1 }}{% if selected_tag %}&amp;tag={{ selected_tag|urlencode }}{% endif %}{% if sort != "recent" %}&amp;sort={{ sort }}{% endif %}{% if favorites_only %}&amp;favorites=true{% endif %}">이전</a>{% endif %}
                 <span>{{ current_page }} / {{ total_pages }} 페이지</span>
-                {% if current_page < total_pages %}<a href="/?page={{ current_page + 1 }}{% if selected_tag %}&amp;tag={{ selected_tag|urlencode }}{% endif %}">다음</a>{% endif %}
+                {% if current_page < total_pages %}<a href="/?page={{ current_page + 1 }}{% if selected_tag %}&amp;tag={{ selected_tag|urlencode }}{% endif %}{% if sort != "recent" %}&amp;sort={{ sort }}{% endif %}{% if favorites_only %}&amp;favorites=true{% endif %}">다음</a>{% endif %}
             </nav>
         {% endif %}
     </section>
@@ -174,6 +194,7 @@
     <span>youtube-memo</span>
     <span>Len Private Workspace</span>
 </footer>
+<script src="/static/js/library-preferences.js?v=1" defer></script>
 <script src="/static/js/form-drafts.js?v=20261006-write-reliability-1"></script>
 <script>
 const exportSelectionKey = "youtube-memo-selected-video-ids";

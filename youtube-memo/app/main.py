@@ -1,9 +1,11 @@
 from uuid import uuid4
+from typing import Literal
 import json
 import hashlib
 import re
 from contextvars import ContextVar
 from app.services import ha_backend
+from app.services.library_preferences import read_ids
 import os
 import secrets
 import sqlite3
@@ -133,11 +135,19 @@ def home(
     request: Request,
     page: int = Query(default=1, ge=1),
     tag: str = "",
+    sort: Literal["recent", "oldest", "title"] = "recent",
+    favorites: bool = False,
 ):
+    favorite_ids = read_ids(request.cookies, "youtube_library_favorites")
+    pinned_ids = read_ids(request.cookies, "youtube_library_pins")
     selected_tag = tag.strip()
-    videos, total_videos, current_page, available_tags = list_home(page, tag=selected_tag)
+    videos, total_videos, current_page, available_tags = list_home(
+        page, tag=selected_tag, sort=sort, favorite_ids=favorite_ids if favorites else None,
+        pinned_ids=pinned_ids,
+    )
     return templates.TemplateResponse(
         request=request, name="home.html",
+        headers={"Cache-Control": "private, no-store"},
         context={
             "request": request,
             "title": "유튜브 메모장",
@@ -147,6 +157,10 @@ def home(
             "total_pages": max(1, (total_videos + 23) // 24),
             "available_tags": available_tags,
             "selected_tag": selected_tag,
+            "sort": sort,
+            "favorites_only": favorites,
+            "favorite_ids": favorite_ids,
+            "pinned_ids": pinned_ids,
             "selected_tag_key": selected_tag.casefold(),
             "portal_home_url": portal_home_url(request_host_from_headers(request.headers)),
             "write_authenticated": _has_write_session(request),

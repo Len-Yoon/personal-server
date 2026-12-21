@@ -226,38 +226,58 @@ def list_videos_page(page: int, page_size: int = 24, tag: str = "") -> tuple[lis
         return _list_videos_page(connection, page, page_size, tag)
 
 
-def list_home(page: int, tag: str = "") -> tuple[list[dict[str, Any]], int, int, list[dict[str, Any]]]:
+def list_home(
+    page: int, tag: str = "", *, sort: str = "recent",
+    favorite_ids: tuple[int, ...] | None = None, pinned_ids: tuple[int, ...] = (),
+) -> tuple[list[dict[str, Any]], int, int, list[dict[str, Any]]]:
     init_db()
     with _connect() as connection:
         connection.execute("BEGIN")
-        videos, total, current_page = _list_videos_page(connection, page, 24, tag)
+        videos, total, current_page = _list_videos_page(
+            connection, page, 24, tag, sort=sort, favorite_ids=favorite_ids, pinned_ids=pinned_ids,
+        )
         return videos, total, current_page, _list_available_tags(connection)
 
 
 def _list_videos_page(
-    connection: sqlite3.Connection, page: int, page_size: int, tag: str
+    connection: sqlite3.Connection, page: int, page_size: int, tag: str,
+    *, sort: str = "recent", favorite_ids: tuple[int, ...] | None = None,
+    pinned_ids: tuple[int, ...] = (),
 ) -> tuple[list[dict[str, Any]], int, int]:
+    conditions = []
+    parameters: list[Any] = []
     tag_key = tag.strip().casefold()
-    where = "WHERE EXISTS (SELECT 1 FROM memos JOIN memo_tags ON memo_tags.memo_id = memos.id WHERE memos.video_id = videos.id AND memo_tags.tag_key = ?)" if tag_key else ""
-    parameters: tuple[Any, ...] = (tag_key,) if tag_key else ()
-    count_query = f"SELECT COUNT(*) FROM videos {where}" if tag_key else "SELECT COUNT(*) FROM videos"
-    total = connection.execute(count_query, parameters).fetchone()[0]
+    if tag_key:
+        conditions.append("EXISTS (SELECT 1 FROM memos JOIN memo_tags ON memo_tags.memo_id = memos.id WHERE memos.video_id = videos.id AND memo_tags.tag_key = ?)")
+        parameters.append(tag_key)
+    if favorite_ids is not None:
+        conditions.append("id IN (" + ",".join("?" for _ in favorite_ids) + ")" if favorite_ids else "1 = 0")
+        parameters.extend(favorite_ids)
+    where = "WHERE " + " AND ".join(conditions) if conditions else ""
+    order = {
+        "recent": "updated_at DESC, id DESC",
+        "oldest": "created_at ASC, id ASC",
+        "title": "LOWER(title) ASC, id ASC",
+    }[sort]
+    if pinned_ids:
+        order = "CASE WHEN id IN (" + ",".join("?" for _ in pinned_ids) + ") THEN 0 ELSE 1 END, " + order
+    total = connection.execute(f"SELECT COUNT(*) FROM videos {where}".strip(), parameters).fetchone()[0]
     last_page = max(1, (total + page_size - 1) // page_size)
     page = min(max(1, page), last_page)
     rows = connection.execute(
-        """
+        f"""
         WITH selected AS (
             SELECT * FROM videos
             {where}
-            ORDER BY updated_at DESC, id DESC
+            ORDER BY {order}
             LIMIT ? OFFSET ?
         )
         SELECT selected.*,
             (SELECT COUNT(*) FROM memos WHERE video_id = selected.id) AS memo_count
         FROM selected
-        ORDER BY selected.updated_at DESC, selected.id DESC
-        """.replace("{where}", where),
-        (*parameters, page_size, (page - 1) * page_size),
+        ORDER BY {order}
+        """,
+        (*parameters, *pinned_ids, page_size, (page - 1) * page_size, *pinned_ids),
     ).fetchall()
 
     return [_row_to_dict(row) for row in rows], total, page

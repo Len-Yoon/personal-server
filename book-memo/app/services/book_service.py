@@ -211,44 +211,77 @@ def list_books_page(page: int, page_size: int = 24, tag: str = "") -> tuple[list
         return _list_books_page(connection, page, page_size, tag)
 
 
-def list_home(page: int, tag: str = "") -> tuple[
+def list_home(
+    page: int, tag: str = "", *, sort: str = "default", status: str = "",
+    favorite_ids: tuple[int, ...] | None = None, pinned_ids: tuple[int, ...] = (),
+) -> tuple[
     list[dict[str, Any]], int, int, list[str], dict[int, list[dict[str, Any]]]
 ]:
     init_db()
     with _connect() as connection:
         connection.execute("BEGIN")
-        books, total, current_page = _list_books_page(connection, page, 24, tag)
+        books, total, current_page = _list_books_page(
+            connection, page, 24, tag, sort=sort, status=status,
+            favorite_ids=favorite_ids, pinned_ids=pinned_ids,
+        )
         chapters = _list_chapters_by_book(connection, [book["id"] for book in books])
         return books, total, current_page, _list_available_tags(connection), chapters
 
 
 def _list_books_page(
-    connection: sqlite3.Connection, page: int, page_size: int, tag: str
+    connection: sqlite3.Connection, page: int, page_size: int, tag: str,
+    *, sort: str = "default", status: str = "",
+    favorite_ids: tuple[int, ...] | None = None, pinned_ids: tuple[int, ...] = (),
 ) -> tuple[list[dict[str, Any]], int, int]:
-    tag = tag.strip()
-    tag_filter = """WHERE EXISTS (
-        SELECT 1 FROM book_memos AS tagged_memos
-        JOIN memo_tags ON memo_tags.memo_id = tagged_memos.id
-        WHERE tagged_memos.book_id = books.id AND memo_tags.tag_key = ?
-    )""" if tag else ""
-    parameters: tuple[Any, ...] = (tag.casefold(),) if tag else ()
-    total = connection.execute(f"SELECT COUNT(*) FROM books {tag_filter}".strip(), parameters).fetchone()[0]
+    conditions = []
+    parameters: list[Any] = []
+    if tag.strip():
+        conditions.append("""EXISTS (
+            SELECT 1 FROM book_memos AS tagged_memos
+            JOIN memo_tags ON memo_tags.memo_id = tagged_memos.id
+            WHERE tagged_memos.book_id = books.id AND memo_tags.tag_key = ?
+        )""")
+        parameters.append(tag.strip().casefold())
+    if status:
+        conditions.append("""(
+            SELECT CASE
+                WHEN COUNT(*) = 0 THEN books.reading_status
+                WHEN SUM(is_done) = COUNT(*) THEN '완료'
+                WHEN COALESCE(SUM(is_done), 0) <> 0 THEN '읽는 중'
+                ELSE '읽을 예정'
+            END
+            FROM book_chapters WHERE book_chapters.book_id = books.id
+        ) = ?""")
+        parameters.append(status)
+    if favorite_ids is not None:
+        conditions.append("id IN (" + ",".join("?" for _ in favorite_ids) + ")" if favorite_ids else "1 = 0")
+        parameters.extend(favorite_ids)
+    where = "WHERE " + " AND ".join(conditions) if conditions else ""
+    default_order = """CASE
+        WHEN reading_status = '읽는 중' THEN 0
+        WHEN reading_status = '읽을 예정' THEN 1
+        WHEN progress_percent >= 100 OR reading_status = '완료' THEN 2
+        ELSE 3
+    END, updated_at DESC, id DESC"""
+    order = {
+        "default": default_order,
+        "recent": "updated_at DESC, id DESC",
+        "oldest": "created_at ASC, id ASC",
+        "title": "LOWER(title) ASC, id ASC",
+    }[sort]
+    pin_order = ""
+    if pinned_ids:
+        pin_order = "CASE WHEN id IN (" + ",".join("?" for _ in pinned_ids) + ") THEN 0 ELSE 1 END, "
+    order = pin_order + order
+    total = connection.execute(f"SELECT COUNT(*) FROM books {where}".strip(), parameters).fetchone()[0]
     last_page = max(1, (total + page_size - 1) // page_size)
     page = min(max(1, page), last_page)
     rows = connection.execute(
         f"""
         WITH selected AS (
             SELECT * FROM books
-            {tag_filter}
-            ORDER BY
-                CASE
-                    WHEN reading_status = '읽는 중' THEN 0
-                    WHEN reading_status = '읽을 예정' THEN 1
-                    WHEN progress_percent >= 100 OR reading_status = '완료' THEN 2
-                    ELSE 3
-                END,
-                updated_at DESC,
-                id DESC
+            {where}
+            ORDER BY {order}
             LIMIT ? OFFSET ?
         )
         SELECT
@@ -257,17 +290,9 @@ def _list_books_page(
             (SELECT COUNT(*) FROM book_chapters WHERE book_id = selected.id) AS chapter_count,
             (SELECT COALESCE(SUM(is_done), 0) FROM book_chapters WHERE book_id = selected.id) AS done_chapter_count
         FROM selected
-        ORDER BY
-            CASE
-                WHEN reading_status = '읽는 중' THEN 0
-                WHEN reading_status = '읽을 예정' THEN 1
-                WHEN progress_percent >= 100 OR reading_status = '완료' THEN 2
-                ELSE 3
-            END,
-            updated_at DESC,
-            id DESC
+        ORDER BY {order}
         """,
-        (*parameters, page_size, (page - 1) * page_size),
+        (*parameters, *pinned_ids, page_size, (page - 1) * page_size, *pinned_ids),
     ).fetchall()
 
     return [_with_computed_progress(_row_to_dict(row)) for row in rows], total, page

@@ -46,6 +46,94 @@ class FileManagementTests(unittest.TestCase):
         result = self.manage.search('deep')
         self.assertEqual([i['path'] for i in result['items']], ['folder/deep.txt'])
 
+    def test_file_analysis_measures_logical_sizes_and_content_duplicates(self):
+        analysis = importlib.import_module('app.services.file_analysis')
+        (self.root/'folder'/'copy.txt').write_text('preserved')
+        (self.root/'folder'/'other.txt').write_text('different')
+        (self.root/'folder'/'deep').mkdir()
+        (self.root/'folder'/'deep'/'largest.txt').write_bytes(b'x'*40)
+        (self.root/'.hidden').write_text('not visible')
+        (self.root/'link').symlink_to(self.root/'memo.txt')
+        os.mkfifo(self.root/'pipe')
+        result = analysis.analyze()
+        self.assertEqual(result['total_size'], 67)
+        self.assertEqual(result['file_count'], 4)
+        self.assertEqual(result['folder_count'], 2)
+        self.assertEqual(result['folders'], [('folder', 58)])
+        self.assertEqual(result['largest_files'][0], {'path': 'folder/deep/largest.txt', 'size': 40})
+        self.assertTrue(result['duplicate_complete'])
+        self.assertEqual(result['duplicate_groups'], [{'size': 9, 'count': 2, 'paths': ['folder/copy.txt', 'memo.txt']}])
+        scoped = analysis.analyze('folder')
+        self.assertEqual(scoped['total_size'], 58)
+        self.assertEqual(scoped['folders'], [('folder/deep', 40)])
+        self.assertEqual(scoped['duplicate_groups'], [])
+
+    def test_analysis_limits_and_changed_file_fail_closed(self):
+        analysis = importlib.import_module('app.services.file_analysis')
+        copy = self.root/'folder'/'copy.txt'
+        copy.write_text('preserved')
+        with patch.object(analysis, 'MAX_HASH_BYTES', 1):
+            result = analysis.analyze()
+            self.assertEqual(result['total_size'], 18)
+            self.assertFalse(result['duplicate_complete'])
+            self.assertEqual(result['duplicate_groups'], [])
+        with patch.object(analysis, 'MAX_ENTRIES', 1):
+            with self.assertRaises(analysis.AnalysisIncomplete):
+                analysis.analyze()
+        original_read = os.read
+
+        def changed_read(fd, length):
+            value = original_read(fd, length)
+            if value:
+                copy.write_text('different')
+            return value
+
+        with patch.object(analysis.os, 'read', changed_read):
+            with self.assertRaises(analysis.AnalysisIncomplete):
+                analysis.analyze()
+
+    def test_analysis_uses_ha_namespace_without_reading_local_files(self):
+        from contextlib import nullcontext
+        analysis = importlib.import_module('app.services.file_analysis')
+        folder = {'type': 'folder'}
+        one = {'type': 'file', 'size': 123, 'sha256': 'a'*64}
+        other = {'type': 'file', 'size': 123, 'sha256': 'b'*64}
+        state = {'entries': {'test': folder, 'test/one.txt': one, 'test/two.txt': one,
+                             'test/other.txt': other, 'outside.txt': one}}
+        with patch.object(analysis.ha_files, 'enabled', return_value=True), \
+             patch.object(analysis.ha_files, '_state', return_value=nullcontext(state)), \
+             patch.object(analysis.file_store, '_open_storage_item', side_effect=AssertionError('local storage read')):
+            result = analysis.analyze('test')
+        self.assertTrue(result['ha_namespace'])
+        self.assertEqual(result['total_size'], 369)
+        self.assertEqual(result['duplicate_groups'], [{'size': 123, 'count': 2, 'paths': ['test/one.txt', 'test/two.txt']}])
+
+    def test_analysis_route_auth_scoped_links_and_incomplete_status(self):
+        from fastapi.testclient import TestClient
+        analysis = importlib.import_module('app.services.file_analysis')
+        folder = self.root/'folder'/'한글 & 공백'
+        folder.mkdir()
+        (folder/'copy.txt').write_text('preserved')
+        (self.root/'link').symlink_to(folder)
+        with TestClient(importlib.import_module('app.main').app) as client:
+            self.assertEqual(client.get('/files/analysis').status_code, 401)
+            client.post('/files/login', data={'password': 'fixture-password'}, headers={'Origin': 'http://testserver'})
+            scoped_path = 'folder/한글 & 공백'
+            result = client.get('/files/analysis', params={'path': 'folder'})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.headers['cache-control'], 'no-store')
+            self.assertIn(f'href="/files/analysis?{urlencode({"path": scoped_path})}"', result.text)
+            self.assertIn('용량 분석', result.text)
+            self.assertNotIn('memo.txt', result.text)
+            for unsafe in ('../folder', 'folder/.hidden', 'link'):
+                self.assertEqual(client.get('/files/analysis', params={'path': unsafe}).status_code, 400)
+            self.assertEqual(client.get('/files/analysis', params={'path': 'memo.txt'}).status_code, 404)
+            with patch.object(analysis, 'MAX_ENTRIES', 1):
+                result = client.get('/files/analysis')
+                self.assertEqual(result.status_code, 503)
+                self.assertIn('분석 미완료', result.text)
+                self.assertNotIn('중복 파일이 없습니다.', result.text)
+
     def test_scoped_search_skips_hidden_and_link_entries_and_respects_search_budgets(self):
         folder = self.root / 'folder'
         deep = folder / 'deep'
