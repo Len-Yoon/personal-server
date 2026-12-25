@@ -125,8 +125,8 @@
       "key": "portal-http-observability.json",
       "dashboard_uid": "portal-http-observability",
       "helm_owned": false,
-      "source_sha256": "aa17e120202d14d5ecf7dd5643a1b61bbcc3d310d685ba75a1c085f067304694",
-      "after_sha256": "0f28ffe0adb0b5c9855ff39c424fa40a240b234c473a3d2e7ce6b38de013a50a"
+      "source_sha256": "3e53b3569255c2551104a8e41076974b71b1c2ea599887bb1c3cedd89eb23c6b",
+      "after_sha256": "2bbd288c61874c4455da9f196f239d620753e910773c5e8c800f72bf11bcc145"
     },
     "portal-search-observability": {
       "key": "portal-search-observability.json",

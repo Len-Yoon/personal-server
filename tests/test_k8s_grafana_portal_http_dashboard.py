@@ -31,13 +31,87 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
         panels = {panel["title"]: panel for panel in dashboard["panels"]}
         self.assertEqual(
             set(panels),
-            {"최근 5분 요청 수", "상태 코드별 요청 수", "5xx 오류 비율", "p95 응답 시간", "검색 p95 응답 시간", "데이터가 비어 있을 때"},
+            {"최근 5분 요청 수", "상태 코드별 요청 수", "5xx 오류 비율", "p95 응답 시간", "검색 p95 응답 시간", "데이터가 비어 있을 때",
+             "7일 검색 요청 수", "7일 Portal 5xx 비율", "7일 Portal HTTP 관측률", "7일 배포별 정상 관측",
+             "7일 배포별 가용 복제본 0", "7일 배포별 관측률", "7일 뉴스 수집 정상 관측", "7일 뉴스 수집 관측률",
+             "7일 결과 읽는 법"},
         )
         self.assertEqual(panels["최근 5분 요청 수"]["targets"][0]["expr"], "sum(increase(portal_http_requests_total[5m]))")
         self.assertEqual(panels["상태 코드별 요청 수"]["targets"][0]["expr"], "sum by (status_code) (increase(portal_http_requests_total[5m]))")
-        self.assertEqual(panels["5xx 오류 비율"]["targets"][0]["expr"], "(sum(rate(portal_http_requests_total{status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(portal_http_requests_total[5m])), 1)) or vector(0)")
         self.assertEqual(panels["p95 응답 시간"]["targets"][0]["expr"], "histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket[5m])))")
         self.assertEqual(panels["검색 p95 응답 시간"]["targets"][0]["expr"], "histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket{method=\"GET\",route=\"/search\"}[5m])))")
+
+    def test_dashboard_queries_with_gaps_and_low_traffic(self):
+        promtool = os.environ.get("PROMTOOL") or shutil.which("promtool")
+        self.assertIsNotNone(promtool)
+        manifest = yaml.safe_load(DASHBOARD.read_text())
+        dashboard = json.loads(manifest["data"]["portal-http-observability.json"])
+        panels = {p["id"]: p for p in dashboard["panels"]}
+        expressions = {}
+        for i, panel in panels.items():
+            if panel["type"] != "stat":
+                continue
+            target = panel["targets"][0]
+            self.assertIs(target["instant"], True)
+            self.assertIs(target["range"], False)
+            self.assertEqual(panel["options"]["reduceOptions"]["calcs"], ["last"])
+            if panel["fieldConfig"]["defaults"]["unit"] == "percentunit":
+                self.assertGreaterEqual(panel["fieldConfig"]["defaults"]["decimals"], 2)
+            expr = target["expr"]
+            if i >= 6:
+                self.assertIn("[7d", expr)
+            # promtool limits fixture queries to 10,000 samples. Scale the window and
+            # denominator together, keeping the real one-minute step and alert thresholds.
+            expressions[i] = expr.replace("[7d", "[4h").replace("/ 10080", "/ 240")
+
+        def sample(i, value=None, labels="{}"):
+            expected = [] if value is None else [{"labels": labels, "value": value}]
+            return {"expr": expressions[i], "eval_time": "4h", "exp_samples": expected}
+
+        def series(name, values):
+            return {"series": name, "values": values}
+
+        available = 'kube_deployment_status_replicas_available{namespace="personal-server",deployment="portal-web"}'
+        label = '{deployment="portal-web"}'
+        health = 'portal_http_requests_total{method="GET",route="/health",status_code="200"}'
+        search = 'portal_http_requests_total{method="GET",route="/search",status_code="200"}'
+        errors = 'portal_http_requests_total{method="GET",route="/search",status_code="500"}'
+        cases = [
+            {"input_series": [], "promql_expr_test": [sample(i) for i in (3, *range(6, 14))]},
+            {"input_series": [
+                series(available, "1x119 0x59 _x60 1"),
+                series(health, "0+1x240"),
+                series(search, "0+1x240"),
+                series(errors, "0+1x240"),
+                series("crawler_news_collection_initialized", "1x240"),
+                series("crawler_news_collection_last_success_timestamp_seconds", "0+60x240"),
+                series("crawler_news_collection_consecutive_failures", "0x120 3x119"),
+            ], "promql_expr_test": [
+                sample(3, 1 / 3), sample(6, 480), sample(7, 1 / 3), sample(8, 1),
+                sample(9, .5, label), sample(10, .25, label), sample(11, .75, label),
+                sample(12, .5), sample(13, 1),
+            ]},
+            {"input_series": [series(health, "1x240")],
+             "promql_expr_test": [sample(3), sample(7), sample(8, 1)]},
+            {"input_series": [series(health, "0+1x240"), series("crawler_news_collection_initialized", "1x240")],
+             "promql_expr_test": [sample(3, 0), sample(7, 0), sample(12), sample(13)]},
+            {"input_series": [series(health, "0+1x240"), series(errors, "_x240 1")],
+             "promql_expr_test": [sample(3), sample(7)]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            rules = Path(directory) / "dashboard.rules.yaml"
+            rules.write_text(yaml.safe_dump({"groups": [{"name": "dashboard", "rules": [
+                {"record": f"portal_http_test_{i}", "expr": panels[i]["targets"][0]["expr"]}
+                for i in expressions
+            ]}]}))
+            checked = subprocess.run([promtool, "check", "rules", str(rules)],
+                                     capture_output=True, text=True, check=False)
+            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+            fixture = Path(directory) / "dashboard.test.yaml"
+            fixture.write_text(yaml.safe_dump({"evaluation_interval": "1m", "tests": cases}))
+            result = subprocess.run([promtool, "test", "rules", str(fixture)],
+                                    capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class PortalSearchObservationTests(unittest.TestCase):
@@ -316,6 +390,16 @@ class N100DashboardDataStateTests(unittest.TestCase):
             cms.append({"kind": "ConfigMap", "metadata": metadata,
                         "data": {target["key"]: raw, "unrelated": "keep-exactly"}})
         return targets, cms
+
+    def test_portal_http_source_matches_reviewed_policy(self):
+        m = self.module
+        manifest = yaml.safe_load(DASHBOARD.read_text())
+        target = m.TARGETS[manifest["metadata"]["name"]]
+        raw = manifest["data"][target["key"]]
+        document = json.loads(raw)
+        self.assertEqual(m.sha(raw), target["source_sha256"])
+        self.assertEqual(m.document_sha(document), target["after_sha256"])
+        self.assertEqual(m.transform_dashboard(document), document)
 
     def test_plan_preserves_identity_metadata_other_keys_and_is_idempotent(self):
         m = self.module

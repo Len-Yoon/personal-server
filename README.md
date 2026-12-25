@@ -16,7 +16,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 | WSL · 사용자 서비스 | Cloudflare Tunnel 커넥터, 새벽 백업 순서 제어 |
 | WSL · Docker | 공용 Caddy, 차량관리, System Agent, HomeOps 실행기와 Docker API 프록시 |
 | WSL · Kubernetes | Portal(서비스 허브·파일함·관리자), 뉴스 허브와 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, MT4 예약 업로더, Prometheus·Alertmanager·Grafana와 SRE 알림 릴레이 |
-| 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. 재구축 설정과 인증 자료는 Mac에 암호화 보관 |
+| 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. Windows 개발 노트북에는 암호화된 이전 자료가 있으며 별도 복구 사본은 확인 필요 |
 
 공개 웹 요청은 **Cloudflare Tunnel → Caddy → 각 앱**으로 전달됩니다. 거래 결과지도 같은 Caddy를 사용합니다. MT4 청산 내역은 2분 간격의 예약 업로더가 K3s 내부에서 거래 서비스로 보냅니다. 차량 OAuth 콜백은 별도의 비공개 경로를 사용합니다. [공개 경로 상세](docs/cloudflare-tunnel.md)
 
@@ -158,7 +158,7 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 | 공개 서비스·터널 상태 | 공개 서비스의 장애·복구 전환. HetrixTools, GitHub Actions, N100 터널 감시기가 각각 알리므로 같은 장애의 알림이 겹칠 수 있습니다. |
 | 내부 서비스·수집 상태 | 뉴스 수집 지연과 관측 원본 검증 지연. 거래 결과지는 MT4 원본 갱신 지연과 서버 반영 지연을 구분합니다. |
 | 정기 백업·복원 검증 | 백업 완료, 예정 시각 이후 미실행, 백업·복원 검증 실패 등 실행 결과를 확인합니다. |
-| 월간 SRE 점검 | 백업 증적, 격리 복구 훈련, 30일 관측 자료를 모아 월간 운영 상태를 확인합니다. |
+| 월간 SRE 점검 | 백업 증적, 격리 복구 훈련, 30일 관측 자료의 충족 여부를 확인합니다. 7일 대시보드만으로 월간 목표를 판정하지 않습니다. |
 
 2026-12-02 수신한 관측 원본 알림에서는 **[장애 감지] 관측 원본 검증 실패 또는 지연**이 표시됐고, 5분 뒤 같은 대상에 **[복구 확인]**이 도착했습니다. [공개 상태와 알림 전달 확인 절차](docs/public-uptime-monitor.md)
 
@@ -194,6 +194,12 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 ## 🔎 빠른 상태 확인
 
 **Portal 상시 감시** — [HetrixTools](docs/public-uptime-monitor.md#hetrixtools-portal-감시)가 도쿄·싱가포르·샌프란시스코에서 1분마다 `https://len.pe.kr/health`를 확인합니다. GitHub Actions 실행이 늦어져도 Portal 장애와 복구를 Telegram으로 알립니다.
+
+**개발 환경**은 [Windows 노트북의 WSL에서 열기](docs/n100-remote-development.md)에서 확인하세요. 운영은 N100에서 계속됩니다.
+
+**최근 7일 상태**는 [SLO 기준](docs/slo-baseline.md)에 따라 Grafana에서 확인합니다. N100의 Prometheus는 7일 또는 3GB 한도 중 먼저 도달한 기준으로 보관합니다. 관측이 끊긴 시간은 정상으로 간주하지 않습니다. 외부 접속은 HetrixTools의 Portal 기록과 함께 확인하세요.
+
+**알림 묶음**은 Alertmanager에서 받은 경고를 발생과 복구로 나누고 같은 식별자의 중복을 제거합니다. 한 메시지에 최대 4건을 담고 전송에 성공한 묶음부터 기록합니다. 전송 직후 상태 저장이 실패하면 재시도 때 일부 알림이 중복될 수 있습니다. 서로 독립적인 감시 도구의 알림도 겹칠 수 있습니다.
 
 **외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`를 점검합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
 

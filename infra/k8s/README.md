@@ -156,6 +156,10 @@ bash infra/k8s/tools/observability-lab.sh --rollback --delete-data --context CUR
 
 ## Portal HTTP Grafana 대시보드
 
+[7일 운영 점검](../../docs/slo-baseline.md#7일-운영-점검)은 기존 대시보드 하단에서 확인함. 조회 종료 시각 기준으로 배포별 가용 복제본 유무와 관측률, 뉴스 수집 상태, Portal HTTP 5xx 비율과 검색 요청 수를 구분함. 누락 여부부터 확인하고 관측률이 100% 미만이면 정상 판정을 보류함. Prometheus 보존 설정과 일일 증적은 유지함.
+
+적용 전에 기존 ConfigMap과 Git 리비전을 보존하고 예상한 원본과 일치하는지 확인함. 변경 승인 후 아래 전용 도구로 HTTP 대시보드를 먼저 적용한 뒤 `dashboard-data-states.json`의 새 검토 해시와 일치하는지 확인함. 이전 버전으로 복원할 때는 원래 리비전의 전용 도구와 대시보드 파일을 함께 사용함. `--rollback`은 삭제용임.
+
 Portal HTTP 관측성 대시보드는 `monitoring` namespace의 `portal-http-observability` ConfigMap으로 관리함. 대시보드에는 요청 수, HTTP 상태 코드별 요청 수, 5xx 비율, p95 응답 시간이 포함됨.
 
 적용 전에는 운영자가 Prometheus에서 `portal_http_requests_total`과 `portal_http_request_duration_seconds` 수집 여부를 수동 확인 필요함. 전용 도구는 Grafana Deployment와 고정 dashboard manifest만 검증하며, datasource·메트릭 존재 여부를 자동으로 확인하지 않음. 적용·상태 확인·롤백은 아래 전용 도구만 사용함.

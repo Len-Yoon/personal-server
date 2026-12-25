@@ -7,12 +7,30 @@
 | 문서명 | N100 원격 개발 환경 운영 절차 |
 | 작성일 | 2026-09-04 |
 | 기준 자료 | `scripts/n100-remote-dev.sh`, `scripts/n100-remote-dev-remote.sh` |
-| 목적 | Mac에서 N100 WSL의 지속형 Codex 작업을 안전하게 시작·확인함 |
+| 목적 | Windows 노트북에서 개발하고 N100의 운영 환경을 구분함 |
 | 비고 | 서버 기동·스케줄러·K3s·Compose·Caddy·터널 변경은 범위에서 제외함 |
 
-## 핵심 요약
+## 현재 개발 환경
 
-Mac 제어 명령은 SSH alias `n100-codex`를 사용함. 현재 Mac의 `~/.ssh/id_ed25519_n100` 키는 해당 alias로 이미 인증되는 상태이므로, 정상 연결 시 `keygen` 또는 Windows 키 재등록은 수행하지 않음. 직접 IP를 지정하면 SSH config의 alias 설정이 적용되지 않을 수 있으므로 기본 alias를 유지함. SSH는 지정 개인키만 시도하며, 개인키와 공개키 경로의 심볼릭 링크는 허용하지 않음.
+Windows 11 노트북의 Ubuntu WSL에서 작업합니다. 아래 명령은 PowerShell에서 시작해 첫 줄 이후 Ubuntu 셸에서 실행합니다.
+
+```sh
+wsl.exe
+cd ~/projects/personal-server
+git status -sb
+gh auth status
+explorer.exe .
+```
+
+탐색기에서 열린 위치가 현재 개발 저장소입니다. 이전을 위해 받은 압축 파일이나 N100 운영 폴더에서 개발하지 않습니다. 편집기는 WSL에 연결하고 서비스별 의존성과 검사는 저장소 루트에서 `python3 tests/run_service_tests.py`로 확인합니다. GitHub 인증 상태와 출력은 외부에 공유하지 않습니다.
+
+N100 연결 확인이 필요할 때만 WSL에서 `ssh n100-codex 'wsl.exe -e date -u'`로 원격 UTC 시각을 확인합니다. 노트북을 절전해도 N100의 서비스와 Google Drive 정기 백업은 계속됩니다. 이전 Mac의 복구 실습 기록만으로 현재 별도 사본과 키의 보관 여부를 판단할 수 없습니다.
+
+## 기존 Mac 전용 원격 실행 절차
+
+아래는 과거 Mac 제어 환경의 참고 절차입니다. 현재 노트북을 설정하기 위해 키를 새로 등록하거나 아래 원격 실행기를 시작할 필요는 없습니다.
+
+Mac 제어 명령은 SSH alias `n100-codex`를 사용함. 직접 IP를 지정하면 SSH config의 alias 설정이 적용되지 않을 수 있으므로 기본 alias를 유지함. SSH는 지정 개인키만 시도하며, 개인키와 공개키 경로의 심볼릭 링크는 허용하지 않음.
 
 원격 실행기는 WSL의 고정 tmux 세션 `personal-server-codex-dev`에서 동작함. 작업 시작 시 전용 WSL worktree를 생성하며, 기존 worktree는 clean 상태이고 이전 상태 기록이 `completed`일 때만 재사용함. 상태 기록이 없거나 실행 중·비정상 상태이면 재사용하지 않음. 원본 `/mnt/c/personal-server`의 dirty source tree는 수정하지 않음.
 

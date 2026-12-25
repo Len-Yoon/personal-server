@@ -947,16 +947,22 @@ class RelayService:
             return 401, "unauthorized"
 
         status = payload.get("status")
-        if status not in {"firing", "resolved"}:
+        if status not in ("firing", "resolved"):
             return 400, "unsupported alert status"
 
         alerts = payload.get("alerts")
         if not isinstance(alerts, list):
             return 400, "invalid alert payload"
 
+        from .alert_batches import plan_batches
+
+        if any(isinstance(item, dict) and item.get("status", status) not in ("firing", "resolved")
+               for item in alerts):
+            return 400, "unsupported alert status"
+
         with self._alert_state_lock:
             try:
-                deliverable_alerts, state_records = self._new_alerts(status, alerts)
+                batches = plan_batches(status, alerts, self._alert_state_store, time.time(), MAX_ALERT_ITEMS)
             except Exception as exc:
                 self.mark_unhealthy()
                 LOGGER.warning(
@@ -965,55 +971,41 @@ class RelayService:
                 )
                 return 503, "delivery failed"
 
-            if any(isinstance(alert, dict) for alert in alerts) and not deliverable_alerts:
+            if not batches:
                 return 200, "duplicate suppressed"
 
-            reply = self._format_alert(status, deliverable_alerts or alerts)
-            if self._alert_callback is not None:
+            for state, items, fingerprints in batches:
+                reply = self._format_alert(state, items)
+                if self._alert_callback is not None:
+                    try:
+                        delivered = self._alert_callback(reply)
+                    except Exception as exc:
+                        self.mark_unhealthy()
+                        LOGGER.warning(
+                            "alert_delivery_failed error_type=%s",
+                            type(exc).__name__,
+                        )
+                        return 503, "delivery failed"
+                    if not delivered:
+                        self.mark_unhealthy()
+                        LOGGER.warning("alert_delivery_failed reason=callback_rejected")
+                        return 503, "delivery failed"
+
                 try:
-                    delivered = self._alert_callback(reply)
+                    for fingerprint in fingerprints:
+                        self._alert_state_store.save(
+                            fingerprint,
+                            state,
+                            time.time() + ALERT_STATE_TTL_SECONDS,
+                        )
                 except Exception as exc:
                     self.mark_unhealthy()
                     LOGGER.warning(
-                        "alert_delivery_failed error_type=%s",
+                        "alert_state_write_failed error_type=%s",
                         type(exc).__name__,
                     )
                     return 503, "delivery failed"
-                if not delivered:
-                    self.mark_unhealthy()
-                    LOGGER.warning("alert_delivery_failed reason=callback_rejected")
-                    return 503, "delivery failed"
-
-            try:
-                for fingerprint, state in state_records:
-                    self._alert_state_store.save(
-                        fingerprint,
-                        state,
-                        time.time() + ALERT_STATE_TTL_SECONDS,
-                    )
-            except Exception as exc:
-                self.mark_unhealthy()
-                LOGGER.warning(
-                    "alert_state_write_failed error_type=%s",
-                    type(exc).__name__,
-                )
-                return 503, "delivery failed"
             return 200, reply
-
-    def _new_alerts(self, status: str, alerts: list[Any]) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-        deliverable: list[dict[str, Any]] = []
-        state_records: list[tuple[str, str]] = []
-        now = time.time()
-        for alert in alerts:
-            if not isinstance(alert, dict):
-                continue
-            fingerprint = _alert_fingerprint(alert)
-            previous = self._alert_state_store.load(fingerprint)
-            if previous is not None and previous[0] == status and previous[1] > now:
-                continue
-            deliverable.append(alert)
-            state_records.append((fingerprint, status))
-        return deliverable, state_records
 
     def _format_alert(self, status: str, alerts: list[Any]) -> str:
         heading = "[장애 감지]" if status == "firing" else "[복구 확인]"
@@ -2027,15 +2019,6 @@ def _is_utc_timestamp(value: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def _alert_fingerprint(alert: dict[str, Any]) -> str:
-    fingerprint = alert.get("fingerprint")
-    if isinstance(fingerprint, str) and fingerprint:
-        return fingerprint
-    identity = alert.get("labels") if isinstance(alert.get("labels"), dict) else alert
-    digest_input = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    return f"derived:{hashlib.sha256(digest_input).hexdigest()}"
 
 
 def _alert_state_key(fingerprint: str) -> str:

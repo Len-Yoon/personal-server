@@ -23,25 +23,81 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+
+          check() {
+            local endpoint="$1" expected_code="$2" response status_code redirect_url
+            local label="${endpoint:-home}"
+            if ! response=$(curl --disable --silent --proto '=https' \
+                --connect-timeout 5 --max-time 10 --max-filesize 16384 \
+                --header 'Cache-Control: no-cache' --output "$body" \
+                --write-out '%{http_code} %{redirect_url}' "$PROBE_ORIGIN/$endpoint"); then
+              health_http_failed=1
+              printf '%s %s transport_failed\n' "$PROBE_SERVICE" "$label" >&2
+              return 1
+            fi
+            read -r status_code redirect_url <<< "$response"
+            if [[ "$status_code" != "$expected_code" ]]; then
+              health_http_failed=1
+              printf '%s %s unexpected_http_status\n' "$PROBE_SERVICE" "$label" >&2
+              return 1
+            fi
+            if ! check_response "$endpoint" "$redirect_url"; then
+              printf '%s %s unexpected_response\n' "$PROBE_SERVICE" "$label" >&2
+              return 1
+            fi
+            printf '%s %s passed\n' "$PROBE_SERVICE" "$label"
+          }
+
+          check_response() {
+            local endpoint="$1" redirect_url="$2" expected_status
+            case "$endpoint" in
+              health|ready)
+                expected_status=ok
+                [[ "$endpoint" != ready ]] || expected_status=ready
+                jq -es --arg service "$PROBE_SERVICE" --arg status "$expected_status" \
+                  'length == 1 and (.[0] | type == "object" and .service == $service and .status == $status)' \
+                  "$body" >/dev/null 2>&1
+                ;;
+              admin/status|auth/login)
+                grep -Eq "<form[^>]*[[:space:]]action=\"/$endpoint\"([[:space:]]|>)" "$body" \
+                  && grep -Eq '<input[^>]*[[:space:]]type="password"([[:space:]]|>)' "$body"
+                ;;
+              '') [[ "$redirect_url" == "$PROBE_ORIGIN/auth/login" ]] ;;
+              *) return 1 ;;
+            esac
+          }
+
           failed_services=()
+          unreachable=0
           check_health() {
-            local service="$1"
-            local url="$2"
-            local status
-            if ! status="$(curl --disable --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")" || [[ "$status" != 200 ]]; then
+            local service="$1" PROBE_ORIGIN="${2%/health}" PROBE_SERVICE="$3"
+            local health_http_failed=0 failed=0
+            if ! check health 200; then
+              unreachable=$((unreachable + health_http_failed))
+              failed=1
+            else
+              case "$service" in
+                portal) check admin/status 200 || failed=1 ;;
+                trades) check '' 303 && check auth/login 200 || failed=1 ;;
+                *) check ready 200 || failed=1 ;;
+              esac
+            fi
+            if ((failed)); then
               failed_services+=("$service")
-              printf 'Public health check failed: %s\n' "$service" >&2
             fi
           }
 
-          check_health "portal" "https://len.pe.kr/health"
-          check_health "news" "https://news.len.pe.kr/health"
-          check_health "youtube_memo" "https://memo.len.pe.kr/health"
-          check_health "book_memo" "https://books.len.pe.kr/health"
-          check_health "trades" "https://trades.len.pe.kr/health"
+          check_health "portal" "https://len.pe.kr/health" "portal-web"
+          check_health "news" "https://news.len.pe.kr/health" "crawler-worker"
+          check_health "youtube_memo" "https://memo.len.pe.kr/health" "youtube-memo"
+          check_health "book_memo" "https://books.len.pe.kr/health" "book-memo"
+          check_health "trades" "https://trades.len.pe.kr/health" "trade-results"
 
           if ((${#failed_services[@]} > 0)); then
-            if ((${#failed_services[@]} == 5)); then
+            if ((unreachable == 5)); then
               printf 'all_unreachable=true\n' >> "$GITHUB_OUTPUT"
             fi
             (IFS=,; printf 'failed_services=%s\n' "${failed_services[*]}") >> "$GITHUB_OUTPUT"
@@ -50,7 +106,7 @@ jobs:
 
       - id: incident
         name: Find a pending health-state transition
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const incidentTitle = "[SRE] len.pe.kr 공개 상태 장애";
@@ -201,7 +257,7 @@ jobs:
             down)
               message="$(printf '%s\n%s\n%s\n%s\n%s' \
                 '[외부 장애]' \
-                '문제: 공개 서비스 접속 실패' \
+                '문제: 공개 서비스 상태 또는 기능 점검 실패' \
                 '영향: 해당 서비스의 웹 기능을 사용할 수 없을 수 있음' \
                 "대상: ${affected_services}" \
                 '상태: 다음 외부 점검에서 복구 여부를 확인합니다.')"
@@ -215,7 +271,7 @@ jobs:
                 "$heading" \
                 '문제: 공개 서비스 접속이 정상으로 돌아왔습니다.' \
                 "대상: ${affected_services}" \
-                '상태: 외부 health 응답을 확인했습니다.')"
+                '상태: 외부 상태와 기능 점검을 통과했습니다.')"
               ;;
             *)
               printf '%s\n' 'Unknown uptime notification state.' >&2
@@ -268,7 +324,7 @@ jobs:
 
       - name: Confirm Telegram delivery before committing transition
         if: always() && steps.incident.outputs.notification != ''
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const notification = "${{ steps.incident.outputs.notification }}";

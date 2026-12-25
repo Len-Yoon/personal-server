@@ -299,12 +299,25 @@ class PublicUptimeMonitorTests(unittest.TestCase):
         curl = textwrap.dedent('''\
             curl() {
               [[ "${!#}" != "$FAILED_URL" ]] || { printf 302; return; }
-              printf '%s' "$DEFAULT_CODE"
+              if [[ "$DEFAULT_CODE" == 530 ]]; then printf 530; return; fi
+              case "${!#}" in
+                */health|*/ready)
+                  state=ok
+                  [[ "${!#}" != */ready ]] || state=ready
+                  [[ "$DEFAULT_CODE" != bad ]] || state=wrong
+                  printf '{"service":"%s","status":"%s"}' "$PROBE_SERVICE" "$state" > "$body" ;;
+                */) printf '303 %s/auth/login' "$PROBE_ORIGIN"; return ;;
+                *) printf '<form action="/%s"><input type="password">' "${!#}" | sed "s|/$PROBE_ORIGIN/|/|" > "$body" ;;
+              esac
+              printf '200'
             }
         ''')
         for failed_url, code, expected in (
             ("", "200", {}),
             (SCHEDULED_HEALTH_TARGETS["trades"], "200", {"failed_services": "trades"}),
+            ("https://books.len.pe.kr/ready", "200", {"failed_services": "book_memo"}),
+            ("https://len.pe.kr/admin/status", "200", {"failed_services": "portal"}),
+            ("", "bad", {"failed_services": ",".join(SCHEDULED_HEALTH_TARGETS)}),
             ("", "530", {
                 "all_unreachable": "true",
                 "failed_services": ",".join(SCHEDULED_HEALTH_TARGETS),
@@ -393,7 +406,7 @@ class PublicUptimeMonitorTests(unittest.TestCase):
 
         self.assertIn("timeout-minutes: 5", workflow)
         self.assertIn(
-            "actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b",
+            "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
             workflow,
         )
 

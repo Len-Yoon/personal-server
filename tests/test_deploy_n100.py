@@ -100,7 +100,7 @@ class DeployN100Tests(unittest.TestCase):
         self.assertIn("context.payload.before", changes_job)
         self.assertIn("github.sha", changes_job)
         self.assertIn("classify-n100-safe-deployment.py", changes_job)
-        self.assertIn("actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7", changes_job)
+        self.assertIn("actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9", changes_job)
         self.assertIn("listWorkflowRuns", changes_job)
         self.assertIn("workflow_id: 'ci.yml'", changes_job)
         self.assertIn("core.setOutput('ci_sha'", changes_job)
