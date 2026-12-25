@@ -1,0 +1,8 @@
+[Unit]
+Description=Observe trade and HomeOps backup completion receipts
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO_ROOT@
+ExecStart=/usr/bin/python3 -IB @REPO_ROOT@/infra/k8s/tools/backup-tail-observer.py --publish
+TimeoutStartSec=90

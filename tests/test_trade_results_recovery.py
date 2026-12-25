@@ -216,3 +216,67 @@ class TradeResultsRecoveryTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stderr, "trade_results_recovery=FAIL\n")
                 self.assertFalse((self.root / "outside").exists())
+
+
+class BackupTailObserverTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("backup_tail", TOOL.with_name("backup-tail-observer.py"))
+        self.observer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.observer)
+        self.now = self.observer.datetime.fromisoformat("2026-12-25T00:01:00+00:00")
+        self.history = [{"__REALTIME_TIMESTAMP": str(int(self.now.timestamp() - 36000) * 1000000)}]
+
+    def row(self, message):
+        return {"__REALTIME_TIMESTAMP": str(int(self.now.timestamp() - 3600) * 1000000), "MESSAGE": message}
+
+    def observe(self, history, trade, homeops):
+        with patch.object(self.observer, "journal", side_effect=[history, trade, homeops]) as read:
+            state = self.observer.observe(self.now)
+        self.assertIn("_SYSTEMD_USER_UNIT=personal-server-trade-results-backup.service", read.call_args_list[1].args)
+        self.assertIn("_SYSTEMD_USER_UNIT=personal-server-homeops-ledger-backup.service", read.call_args_list[2].args)
+        return state
+
+    def test_existing_and_uploaded_are_verified_only_with_exact_current_receipts(self):
+        for mode in ("existing", "uploaded"):
+            trade = self.row("trade_backup_handoff=PASS date=2026-12-25")
+            ledger = self.row("homeops_ledger_backup=PASS date=2026-12-25 "
+                              f"mode={mode} inflight=0 completed=3 expired=0")
+            self.assertEqual(self.observe([], [trade], [ledger]), dict(
+                day="2026-12-25", observed_at=self.now.isoformat(), trade="verified", homeops="verified"))
+
+    def test_old_or_partial_receipts_do_not_hide_missing_runs(self):
+        rows = [self.row("trade_backup_handoff=PASS date=2026-12-24"),
+                self.row("trade_backup_handoff=PASS date=2026-12-25 extra")]
+        state = self.observe(self.history, rows, [])
+        self.assertEqual((state["trade"], state["homeops"]), ("missing", "missing"))
+
+    def test_incomplete_journal_is_unknown_and_does_not_block_other_receipts(self):
+        good = [self.row("trade_backup_handoff=PASS date=2026-12-25")]
+        for result in (OSError(), subprocess.TimeoutExpired("journalctl", 12),
+                       [{}], [self.row("other")] * 100):
+            state = self.observe(self.history, good, result)
+            self.assertEqual((state["trade"], state["homeops"]), ("verified", "unknown"))
+        self.assertEqual(self.observe([], [], [])["trade"], "unknown")
+        self.assertEqual(self.observe(ValueError(), good, [])["homeops"], "unknown")
+
+    def test_kst_day_and_only_one_key_published_with_explicit_flag(self):
+        now = self.observer.datetime.fromisoformat("2026-12-24T15:01:00+00:00")
+        with patch.object(self.observer, "journal", return_value=[]):
+            state = self.observer.observe(now)
+        self.assertEqual(state["day"], "2026-12-25")
+        with patch.object(self.observer, "observe", return_value=state), \
+                patch.object(subprocess, "run") as run, patch("builtins.print"):
+            for args in ([], ["--check"]):
+                with patch.object(sys, "argv", ["observer", *args]):
+                    self.assertEqual(self.observer.main(), 0)
+            run.assert_not_called()
+            with patch.object(sys, "argv", ["observer", "--publish"]):
+                self.assertEqual(self.observer.main(), 0)
+                run.assert_called_once()
+                args = run.call_args.args[0]
+                self.assertEqual(args[-8:-1], ["-n", "monitoring", "patch", "configmap",
+                                              "sre-telegram-relay-state", "--type=merge", "-p"])
+                self.assertEqual(json.loads(args[-1]), {"data": {
+                    "backup_tail_v1": json.dumps(state, separators=(",", ":"))}})
+                run.side_effect = subprocess.CalledProcessError(1, "kubectl")
+                self.assertEqual(self.observer.main(), 1)
