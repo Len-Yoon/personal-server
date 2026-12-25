@@ -345,7 +345,7 @@ class BookMemoServiceTests(unittest.TestCase):
                 memo_plan = " ".join(row[3] for row in connection.execute(
                     "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM book_memos WHERE book_id = 1"
                 ))
-            self.assertIn("USING INDEX idx_books_home_order", sort_plan)
+            self.assertRegex(sort_plan, r"USING (?:COVERING )?INDEX idx_books_home_order\b")
             self.assertNotIn("TEMP B-TREE", sort_plan)
             self.assertIn("USING COVERING INDEX idx_book_chapters_book", chapter_plan)
             self.assertIn("USING COVERING INDEX idx_book_memos_book", memo_plan)

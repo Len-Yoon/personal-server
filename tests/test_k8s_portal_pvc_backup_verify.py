@@ -264,6 +264,20 @@ exit 0
             path.write_text(text, encoding="utf-8")
             path.chmod(0o755)
 
+        # WSL can resync its clock backwards between shell date and Python
+        # validation. Give the fake backup and remote inventory one past instant.
+        # Keep the validators on real UTC, including future-evidence rejection.
+        snapshot = (datetime.now(timezone.utc) - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if os.uname().sysname == "Linux":
+            write("date", f"""#!/bin/sh
+set -eu
+case "$*" in
+  "-u -d "*) exec /bin/date -u -d "{snapshot} $3" "$4" ;;
+  "-u +"*) exec /bin/date -u -d "{snapshot}" "$2" ;;
+  *) exec /bin/date "$@" ;;
+esac
+""")
+
         write(
             "sudo",
             f"#!/bin/sh\nprintf '%s\\n' \"sudo $*\" >> '{calls}'\nif [ \"${{1:-}}\" = -n ]; then shift; fi\nif [ \"${{1:-}}\" = -v ]; then exit 0; fi\nexec \"$@\"\n",
@@ -406,9 +420,8 @@ if [ "$operation" = lsjson ]; then
   python3 - '{remote}' <<'INVENTORY'
 import json, sys
 from pathlib import Path
-from datetime import datetime, timezone
 print(json.dumps([dict(Name=p.name, Path=p.name, ID=p.name, Size=p.stat().st_size,
-                      IsDir=False, ModTime=datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).isoformat())
+                      IsDir=False, ModTime='{snapshot}')
                   for p in Path(sys.argv[1]).rglob('portal-*.tar.age')]))
 INVENTORY
   exit 0

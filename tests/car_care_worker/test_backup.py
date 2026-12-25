@@ -958,6 +958,7 @@ class CarBackupOperationsTests(unittest.TestCase):
         import sys
         api = unittest.mock.Mock()
         with patch.object(sys,'argv',['monitor.py','--go']), \
+             patch.object(MONITOR,'legacy_admission',return_value=nullcontext()), \
              patch.object(MONITOR.SCHEDULE,'state_directory',return_value=self.state), \
              patch.object(MONITOR.SCHEDULE,'Kubernetes',return_value=api), \
              patch.object(MONITOR.SCHEDULE.SEQUENCE,'local_lock',return_value=nullcontext()), \
@@ -1065,17 +1066,19 @@ class CarBackupNewOperationBoundariesTests(unittest.TestCase):
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         fixture.ready()
-        from contextlib import contextmanager
+        from contextlib import contextmanager, nullcontext
         import sys
         @contextmanager
         def busy(): raise BlockingIOError('fixture'); yield
         with patch.object(sys,'argv',['monitor.py','--go']), \
+             patch.object(MONITOR,'legacy_admission',return_value=nullcontext()), \
              patch.object(MONITOR.SCHEDULE,'state_directory',return_value=fixture.state), \
              patch.object(MONITOR.SCHEDULE,'Kubernetes') as api, \
-             patch.object(MONITOR.SCHEDULE.SEQUENCE,'local_lock',side_effect=busy), \
+             patch.object(MONITOR.SCHEDULE.SEQUENCE,'local_lock',side_effect=busy) as local_lock, \
              patch.object(MONITOR,'publish') as publish,patch.object(MONITOR,'snapshot') as snapshot, \
              patch('builtins.print'):
             self.assertEqual(MONITOR.main(),0)
+        local_lock.assert_called_once_with()
         snapshot.assert_not_called()
         publish.assert_not_called()
         api.return_value.notify.assert_not_called()

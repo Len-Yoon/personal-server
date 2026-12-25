@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import shutil
 from pathlib import Path
+from tests.n100_fixture import copy_runtime_scripts
 from tests.test_homeops_auth_bootstrap import secret_reader_fixture
 
 
@@ -24,7 +25,7 @@ class DeployN100Tests(unittest.TestCase):
     REVISION = "a" * 40
 
     def prepare_deploy(self, root, fake_bin):
-        shutil.copytree(ROOT / "scripts", root / "scripts")
+        copy_runtime_scripts(root)
         contract = root / "infra" / "k8s" / "tools"
         contract.mkdir(parents=True)
         shutil.copy2(ROOT / "infra" / "k8s" / "tools" / "homeops-auth-contract.py", contract)
@@ -40,10 +41,10 @@ class DeployN100Tests(unittest.TestCase):
     def test_manual_deploy_guards_preserve_real_git_and_files_before_docker(self):
         for scenario in ("missing", "malformed", "wrong_revision", "branch", "detached",
                          "remote", "staged", "unstaged", "untracked", "mixed_checkout",
-                         "missing_env", "missing_data", "ready"):
+                         "missing_env", "missing_data", "wrong_wsl_root", "ready"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
-                shutil.copytree(ROOT / "scripts", root / "scripts")
+                copy_runtime_scripts(root, wsl=scenario == "wrong_wsl_root")
                 (root / ".gitignore").write_text(".env\ndata/\nbin/\ncalls\n")
                 (root / ".env").write_text("fixture=true\n")
                 (root / "data").mkdir()
@@ -85,6 +86,8 @@ class DeployN100Tests(unittest.TestCase):
                          "CALLS": str(calls), "DOCKER_WAIT_ATTEMPTS": "1", "DOCKER_WAIT_SECONDS": "0"})
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls.exists(), scenario == "ready", result.stderr)
+                if scenario == "wrong_wsl_root":
+                    self.assertIn("n100_legacy_deploy_admission_closed", result.stderr)
                 if scenario == "ready": self.assertEqual(calls.read_text(), "info\n")
                 self.assertEqual(before, (git("rev-parse", "HEAD"), git("status", "--porcelain"), (root / "sentinel").read_bytes()))
                 if scenario == "untracked": self.assertEqual((root / "untracked").read_text(), "preserve this file\n")
