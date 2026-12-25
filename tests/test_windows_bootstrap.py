@@ -11,6 +11,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from pathlib import Path
+from tests.n100_fixture import bootstrap_fixture
 from unittest.mock import patch
 from tests.test_homeops_auth_bootstrap import secret_reader_fixture
 
@@ -124,14 +125,25 @@ SCRIPT_DIR=.
             (state / 'ha-controller-owner.json').symlink_to('missing-owner')
             self.assertEqual(subprocess.run(command, timeout=5).returncode, 1)
 
-    def test_wsl_direct_bootstrap_refuses_owned_or_locked_runtime(self):
+    def test_wsl_bootstrap_rejects_unexpected_root_before_creating_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                ["bash", str(bootstrap_fixture(root, wsl=True)), str(root)],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("legacy_bootstrap_root_rejected", result.stderr)
+            self.assertFalse((root / "data").exists())
+
+    def test_direct_bootstrap_refuses_owned_or_locked_runtime(self):
         import fcntl
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data = root / 'data'
             data.mkdir()
-            command = ['bash', str(ROOT / 'scripts' / 'windows-bootstrap.sh'), str(root)]
+            command = ['bash', str(bootstrap_fixture(root)), str(root)]
             marker = data / 'ha-controller-owner.json'
             marker.symlink_to(data / 'missing-owner')
             denied = subprocess.run(command, capture_output=True, text=True, timeout=5)
@@ -1463,7 +1475,7 @@ foreach ($case in $cases) {
                 tool.chmod(0o755)
 
             result = subprocess.run(
-                ["bash", str(ROOT / "scripts" / "windows-bootstrap.sh"), str(root)],
+                ["bash", str(bootstrap_fixture(root)), str(root)],
                 env={**os.environ, "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"], "HOME": str(root)},
                 capture_output=True,
                 text=True,
@@ -1520,7 +1532,7 @@ foreach ($case in $cases) {
                 tool.chmod(0o755)
 
             result = subprocess.run(
-                ["bash", str(ROOT / "scripts" / "windows-bootstrap.sh"), str(root)],
+                ["bash", str(bootstrap_fixture(root)), str(root)],
                 env={**os.environ, "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"], "HOME": str(root)},
                 capture_output=True,
                 text=True,

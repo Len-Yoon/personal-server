@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests.n100_fixture import bootstrap_fixture
 
 import yaml
 
@@ -339,7 +340,8 @@ class CrawlerRuntimeCaddyTests(unittest.TestCase):
                 command = ["bash", str(root / "scripts" / script), str(root), DeployN100Tests.REVISION]
             else:
                 (fake_bin / "git").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-                command = ["bash", str(ROOT / "scripts" / script), str(root)]
+                self.assertEqual(script, "windows-bootstrap.sh")
+                command = ["bash", str(bootstrap_fixture(root)), str(root)]
             (fake_bin / "python3").write_text(
                 "#!/bin/sh\n"
                 "case \"$1\" in\n"

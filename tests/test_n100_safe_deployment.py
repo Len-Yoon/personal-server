@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+from tests.n100_fixture import copy_runtime_scripts
 
 
 MODULE_PATH = Path(__file__).parents[1] / "scripts" / "classify-n100-safe-deployment.py"
@@ -259,6 +260,7 @@ class N100SafeDeploymentScriptTests(unittest.TestCase):
     def run_safe_deploy(
         self,
         *,
+        wsl: bool = False,
         expected_sha: str = NEW_SHA,
         services: tuple[str, ...] = ("crawler-worker",),
         services_csv: str | None = None,
@@ -294,16 +296,7 @@ class N100SafeDeploymentScriptTests(unittest.TestCase):
             root = Path(directory) / "project"
             root.mkdir()
             (root / ".git").mkdir()
-            runtime_scripts = root / "scripts"
-            runtime_scripts.mkdir()
-            for runtime_script in (
-                "runtime-service-state.sh",
-                "runtime-service-state-reader.py",
-            ):
-                (runtime_scripts / runtime_script).write_text(
-                    (ROOT / "scripts" / runtime_script).read_text(encoding="utf-8"),
-                    encoding="utf-8",
-                )
+            runtime_scripts = copy_runtime_scripts(root, wsl=wsl)
             for compose_file in ("docker-compose.yml", "docker-compose.n100.yml", ".env"):
                 (root / compose_file).write_text("services: {}\n", encoding="utf-8")
             (root / "data").mkdir()
@@ -511,7 +504,7 @@ class N100SafeDeploymentScriptTests(unittest.TestCase):
                 "FAKE_ORIGIN_MAIN_SHA": origin_main_sha or expected_sha,
                 "FAKE_RELEASE_SOURCE": str(source),
                 "FAKE_HEALTH_SCRIPT": str(SAFE_HEALTH_SCRIPT),
-                "FAKE_RUNTIME_STATE_HELPER": str(ROOT / "scripts" / "runtime-service-state.sh"),
+                "FAKE_RUNTIME_STATE_HELPER": str(runtime_scripts / "runtime-service-state.sh"),
                 "FAKE_RUNTIME_STATE_READER": str(ROOT / "scripts" / "runtime-service-state-reader.py"),
                 "FAKE_COMPOSE_OVERRIDE_COPY": str(compose_override_copy),
                 "FAKE_RUNTIME_STATE_DIRECTORY": str(runtime_state_directory),
@@ -526,7 +519,7 @@ class N100SafeDeploymentScriptTests(unittest.TestCase):
             result = subprocess.run(
                 [
                     "bash",
-                    str(SAFE_DEPLOY_SCRIPT),
+                    str(runtime_scripts / SAFE_DEPLOY_SCRIPT.name),
                     expected_sha,
                     services_csv if services_csv is not None else ",".join(services),
                 ],
@@ -565,6 +558,13 @@ class N100SafeDeploymentScriptTests(unittest.TestCase):
                 saved_state.read_text(encoding="ascii") if saved_state.exists() else None
             )
             return result, recorded_calls, saved_content
+
+    def test_wsl_safe_deploy_rejects_unexpected_root_before_docker(self):
+        result, calls, saved = self.run_safe_deploy(wsl=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("n100_legacy_deploy_admission_closed", result.stderr)
+        self.assertNotIn("docker ", calls)
+        self.assertIsNone(saved)
 
     def test_deploy_refuses_revision_that_is_not_an_origin_main_ancestor(self):
         result, calls, _ = self.run_safe_deploy(expected_sha="f" * 40, rejected_sha="f" * 40)
