@@ -21,10 +21,16 @@ cleanup_port_forward() {
 verify_resources() {
   local pvc_status service_type dashboard
   pvc_status=$(sudo k3s kubectl -n "$NAMESPACE" get pvc --no-headers) || return 1
-  [ "$(printf '%s\n' "$pvc_status" | awk 'NF {count++} END {print count+0}')" -eq 2 ] || return 1
-  printf '%s\n' "$pvc_status" | awk 'NF && $2 != "Bound" {bad=1} END {exit bad}' || return 1
-  sudo k3s kubectl -n "$NAMESPACE" get pods >/dev/null || return 1
-  sudo k3s kubectl -n "$NAMESPACE" wait --for=condition=Ready pod --all --timeout=120s >/dev/null || return 1
+  awk '
+    $2 != "Bound" { bad=1 }
+    $1 == "personal-server-monitoring-grafana" { grafana++ }
+    $1 == "prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0" { prometheus++ }
+    $1 == "slo-observation-archive" { archive++ }
+    END { exit (bad || grafana != 1 || prometheus != 1 || archive > 1 || NR != 2 + archive) }
+  ' <<< "$pvc_status" || return 1
+  # Job history is checked separately. Pending service pods must still block readiness.
+  sudo k3s kubectl -n "$NAMESPACE" wait --for=condition=Ready pod \
+    -l '!batch.kubernetes.io/job-name,!job-name' --timeout=120s >/dev/null || return 1
   service_type=$(sudo k3s kubectl -n "$NAMESPACE" get service "$GRAFANA_SERVICE" -o jsonpath='{.spec.type}') || return 1
   [ "$service_type" = "ClusterIP" ] || return 1
   dashboard=$(sudo k3s kubectl -n "$NAMESPACE" get configmap -l grafana_dashboard=1 -o name) || return 1

@@ -807,14 +807,38 @@ class MonitoringToolsTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls, "")
 
+    def test_verify_separates_optional_archive_and_job_history_from_service_readiness(self):
+        grafana = "personal-server-monitoring-grafana Bound"
+        prometheus = "prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound"
+        archive = "slo-observation-archive Bound"
+        for claims, wait, success in (
+            ([grafana, prometheus, archive], 0, True),
+            ([grafana, prometheus, archive], 1, False),
+            ([grafana, archive], 0, False),
+            ([prometheus, archive], 0, False),
+            ([grafana, prometheus, "slo-observation-archive Pending"], 0, False),
+            ([grafana, prometheus, "unknown Bound"], 0, False),
+        ):
+            with self.subTest(claims=claims, wait=wait):
+                result, _ = self.run_tool("monitoring-verify.sh", stubs={"sudo": (
+                    "#!/bin/sh\ncase \"$*\" in\n"
+                    "  *'get pvc'*) echo '" + "\n".join(claims) + "';;\n"
+                    "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) "
+                    f"exit {wait};;\n"
+                    "  *'get service personal-server-monitoring-grafana'*) echo ClusterIP;;\n"
+                    "  *'get configmap'*) echo configmap/grafana-dashboard;;\n"
+                    "  *) exit 1;;\nesac\n"
+                )})
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+
     def test_verify_fails_when_grafana_service_is_not_cluster_ip(self):
         result, _ = self.run_tool(
             "monitoring-verify.sh",
             stubs={
                 "sudo": "#!/bin/sh\ncase \"$*\" in\n"
-                "  *'get pvc'*) printf 'prometheus Bound\\ngrafana Bound\\n'; exit 0;;\n"
+                "  *'get pvc'*) printf 'prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound\\npersonal-server-monitoring-grafana Bound\\n'; exit 0;;\n"
                 "  *'get pods'*) exit 0;;\n"
-                "  *'wait --for=condition=Ready pod --all'*) exit 0;;\n"
+                "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) exit 0;;\n"
                 "  *'get service personal-server-monitoring-grafana'*) printf 'NodePort\\n'; exit 0;;\n"
                 "  *'get configmap'*) printf 'configmap/grafana-dashboard\\n'; exit 0;;\n"
                 "  *) exit 1;;\n"
@@ -829,9 +853,9 @@ class MonitoringToolsTest(unittest.TestCase):
             "monitoring-verify.sh",
             stubs={
                 "sudo": "#!/bin/sh\ncase \"$*\" in\n"
-                "  *'get pvc'*) printf '%s\\n' 'grafana Bound pvc-grafana 1Gi RWO local-path <unset> 11h' 'prometheus Bound pvc-prometheus 5Gi RWO local-path <unset> 11h'; exit 0;;\n"
+                "  *'get pvc'*) printf '%s\\n' 'personal-server-monitoring-grafana Bound pvc-grafana 1Gi RWO local-path <unset> 11h' 'prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound pvc-prometheus 5Gi RWO local-path <unset> 11h'; exit 0;;\n"
                 "  *'get pods'*) exit 0;;\n"
-                "  *'wait --for=condition=Ready pod --all'*) exit 0;;\n"
+                "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) exit 0;;\n"
                 "  *'get service personal-server-monitoring-grafana'*) printf 'ClusterIP\\n'; exit 0;;\n"
                 "  *'get configmap'*) printf 'configmap/grafana-dashboard\\n'; exit 0;;\n"
                 "  *) exit 1;;\n"
@@ -875,8 +899,8 @@ class MonitoringToolsTest(unittest.TestCase):
             stubs={
                 "sudo": "#!/bin/sh\nprintf 'sudo %s\\n' \"$*\" >> \"$CALLS\"\n"
                 "case \"$*\" in\n"
-                "  *'get pvc'*) printf 'prometheus Bound\\ngrafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
-                "  *'wait --for=condition=Ready pod --all'*) exit 0;;\n"
+                "  *'get pvc'*) printf 'prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound\\npersonal-server-monitoring-grafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
+                "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) exit 0;;\n"
                 "  *'get service personal-server-monitoring-grafana'*) printf 'ClusterIP\\n'; exit 0;;\n"
                 "  *'get configmap'*) printf 'configmap/grafana-dashboard\\n'; exit 0;;\n"
                 "  *'port-forward'*) sleep 30;;\n  *) exit 1;;\n"
@@ -898,8 +922,8 @@ class MonitoringToolsTest(unittest.TestCase):
             stubs={
                 "sudo": "#!/bin/sh\n"
                 "case \"$*\" in\n"
-                "  *'get pvc'*) printf 'prometheus Bound\\ngrafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
-                "  *'wait --for=condition=Ready pod --all'*) exit 0;;\n"
+                "  *'get pvc'*) printf 'prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound\\npersonal-server-monitoring-grafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
+                "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) exit 0;;\n"
                 "  *'get service personal-server-monitoring-grafana'*) printf 'ClusterIP\\n'; exit 0;;\n"
                 "  *'get configmap'*) printf 'configmap/grafana-dashboard\\n'; exit 0;;\n"
                 "  *'port-forward'*) sleep 30;;\n  *) exit 1;;\n"
@@ -916,8 +940,8 @@ class MonitoringToolsTest(unittest.TestCase):
             "--port-forward-check",
             stubs={
                 "sudo": "#!/bin/sh\ncase \"$*\" in\n"
-                "  *'get pvc'*) printf 'prometheus Bound\\ngrafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
-                "  *'wait --for=condition=Ready pod --all'*) exit 0;;\n"
+                "  *'get pvc'*) printf 'prometheus-personal-server-monitoring-prometheus-db-prometheus-personal-server-monitoring-prometheus-0 Bound\\npersonal-server-monitoring-grafana Bound\\n'; exit 0;; *'get pods'*) exit 0;;\n"
+                "  *'wait --for=condition=Ready pod -l !batch.kubernetes.io/job-name,!job-name'*) exit 0;;\n"
                 "  *'get service personal-server-monitoring-grafana'*) printf 'ClusterIP\\n'; exit 0;;\n"
                 "  *'get configmap'*) printf 'configmap/grafana-dashboard\\n'; exit 0;;\n"
                 "  *'port-forward'*) exit 1;; *) exit 1;;\n"
