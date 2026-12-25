@@ -2946,5 +2946,136 @@ class RelayServiceTest(unittest.TestCase):
         self.assertEqual(body, b"invalid request body\n")
 
 
+class DailyBackupCheckTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 9, 29, tzinfo=timezone.utc)
+        self.k8s = FakeSequenceK8s(sequence_state(
+            status="completed", current="none",
+            results=dict.fromkeys(relay_main.PVC_BACKUP_SEQUENCE_SERVICES, "passed"),
+        ))
+        self.tail = dict(day="2026-09-29", observed_at=self.now.isoformat(),
+                         trade="verified", homeops="verified")
+        self.k8s.data.update(backup_daily_from=self.tail["day"], backup_tail_v1=json.dumps(self.tail))
+        self.sent = []
+        self.car = dict(verified=True)
+        self.enterContext(patch.object(relay_main, "car_backup_summary", return_value=self.car))
+
+    def relay(self):
+        return RelayService(allowed_chat_id="123", k8s_client=self.k8s, prometheus_client=FakePrometheus(),
+                            sequence_delivery_store=ConfigMapBackupDeliveryStore(
+                                self.k8s, namespace=RELAY_NAMESPACE, name=RELAY_STATE_CONFIGMAP,
+                                storage_key="pvc_backup_sequence_delivered_ids"),
+                            now_fn=lambda: self.now)
+
+    def send(self, chat, message):
+        self.assertEqual(chat, "123")
+        self.sent.append(message)
+        return True
+
+    def check(self):
+        self.assertTrue(self.relay().deliver_daily_backup_check(self.send))
+
+    def test_boundary_activation_and_all_success_are_silent(self):
+        self.check()
+        self.k8s.data.pop("backup_tail_v1")
+        self.now -= timedelta(seconds=1)
+        self.check()
+        self.now += timedelta(seconds=1)
+        self.k8s.data["backup_daily_from"] = "2026-09-30"
+        self.check()
+        self.k8s.data.pop("backup_daily_from")
+        self.check()
+        self.assertFalse(self.sent)
+
+    def test_all_seven_grouped_once_and_late_completion(self):
+        self.k8s.sequence_data["run_date"] = "2026-09-28"
+        self.car.update(verified=False, status_reason="backup_missed")
+        self.k8s.data["backup_tail_v1"] = json.dumps(dict(self.tail, trade="missing", homeops="missing"))
+        self.check()
+        self.check()
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("완료 기록 없음: Portal, 책 메모, 유튜브 메모, 뉴스, 차량, 거래, HomeOps", self.sent[0])
+        self.k8s.sequence_data["run_date"] = self.tail["day"]
+        self.car.update(verified=True)
+        self.k8s.data["backup_tail_v1"] = json.dumps(self.tail)
+        self.check()
+        self.check()
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("정상 확인", self.sent[-1])
+
+    def test_partial_failure_and_invalid_tail_never_leak(self):
+        self.k8s.sequence_data["results"] = json.dumps(dict(
+            portal="retention_failed", book="skipped", youtube="runner_failed", crawler="failed_before_runner"))
+        self.k8s.data["backup_tail_v1"] = "private-value"
+        self.check()
+        self.assertIn("완료 기록 없음: 책 메모, 유튜브 메모, 뉴스", self.sent[0])
+        self.assertIn("확인 불가: 거래, HomeOps", self.sent[0])
+        self.assertNotIn("private-value", self.sent[0])
+        self.assertNotIn("Portal", self.sent[0])
+
+    def test_old_future_or_malformed_observations_never_count(self):
+        for field, value in (("observed_at", "2026-09-28T23:44:59Z"),
+                             ("observed_at", "2026-09-29T00:00:01Z"),
+                             ("day", "2026-09-28"), ("observed_at", None)):
+            tail = json.dumps(dict(self.tail, **{field: value}))
+            self.assertEqual(relay_main._tail_results(tail, self.now, self.tail["day"]),
+                             dict(trade="unknown", homeops="unknown"))
+
+    def test_unknown_independent_of_missing(self):
+        self.k8s.sequence_data = None
+        self.car.update(verified=False, status_reason="backup_unverified")
+        self.k8s.data["backup_tail_v1"] = json.dumps(dict(self.tail, trade="missing"))
+        self.check()
+        self.assertIn("완료 기록 없음: 거래", self.sent[0])
+        self.assertIn("확인 불가: Portal, 책 메모, 유튜브 메모, 뉴스, 차량", self.sent[0])
+
+    def test_rejection_retry_and_next_day(self):
+        self.k8s.data.pop("backup_tail_v1")
+        self.assertFalse(self.relay().deliver_daily_backup_check(lambda *_: False))
+        self.assertNotIn("backup_daily_sent", self.k8s.data)
+        self.check()
+        self.now += timedelta(days=1)
+        self.check()
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("2026-09-30", self.sent[-1])
+
+    def test_receipt_write_failure_retries_only_patch(self):
+        self.k8s.data.pop("backup_tail_v1")
+        relay = self.relay()
+        with patch.object(self.k8s, "patch_config_map", side_effect=OSError):
+            with self.assertRaises(OSError):
+                relay.deliver_daily_backup_check(self.send)
+        relay.deliver_daily_backup_check(self.send)
+        self.assertNotIn("backup_daily_sent", self.k8s.data)
+        relay._daily_check_after = 0
+        relay.deliver_daily_backup_check(self.send)
+        self.assertIn("backup_daily_sent", self.k8s.data)
+        self.check()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_receipt_outage_does_not_mask_later_completion(self):
+        self.k8s.data.pop("backup_tail_v1")
+        relay = self.relay()
+        with patch.object(self.k8s, "patch_config_map", side_effect=OSError):
+            for step in range(3):
+                if step == 2:
+                    self.k8s.data["backup_tail_v1"] = json.dumps(self.tail)
+                relay._daily_check_after = 0
+                with self.assertRaises(OSError):
+                    relay.deliver_daily_backup_check(self.send)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("정상 확인", self.sent[-1])
+        relay._daily_check_after = 0
+        relay.deliver_daily_backup_check(self.send)
+        self.check()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_daily_check_failure_does_not_block_existing_poll(self):
+        relay = self.relay()
+        self.k8s.data["backup_daily_from"] = "invalid"
+        run_polling(relay, FakePollingTelegram([]), "123", max_cycles=1, sleep_fn=lambda _: None)
+        self.assertTrue(relay.is_healthy())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -129,6 +129,30 @@ Portal·Book·YouTube·Crawler·차량 DB의 관리자 표시는 백업·복원 
 
 사유는 증거 만료·불일치, 목록 변경·조회 실패, 삭제 실패·확인 불가 등 고정 코드로만 전달하며 경로·객체 ID·자격 증명·예외 원문을 API에 포함하지 않음. 정리 상태 조회가 복원 검증 시각이나 유효 기간을 연장하지 않음. 새 소비자인 Relay·Portal을 먼저 적용하고 기존 증적 호환을 확인한 뒤 생산자·monitor를 적용함. 네 CronJob의 이미지와 순차 실행기의 고정값은 일치하며 일정·suspend는 유지함. 차량은 기존 백업 실행 이미지·unit을 유지하고 검증된 host 소스만 사용함. 2026-10-19 정기 실행에서 네 앱의 당일 백업·복원과 정리 summary success·각 원격 사본 1개 삭제를 확인함. Portal 보존 12·회수 67,047,592byte, Book 보존 8·737,656byte, YouTube 보존 8·420,136byte, Crawler 보존 8·14,851,816byte임. 차량은 당일 신규 백업·복원 성공이며 보관 정리는 no_op(삭제 0·보존 7·회수 0byte)임. 차량의 기간 경과 실제 삭제·30일 성공 기록 정리까지 완료했다고 확대하지 않으며 수동 백업·삭제는 실행하지 않음.
 
+### 백업 7종 완료 점검과 Telegram 알림
+
+**기본값은 비활성**입니다. 기존 02:30 순차 백업이나 개별 실패 알림을 바꾸지 않습니다. 활성화하면 SRE Telegram 릴레이가 한국 시간 매일 09:00부터 자정 전까지 약 5분마다 당일 기록을 확인합니다. 정상인 날은 메시지를 보내지 않습니다.
+
+| 대상 | 읽는 근거 | 완료 기준 |
+|---|---|---|
+| Portal·책·유튜브·뉴스 | `personal-server/pvc-backup-sequence-state` | 당일 서비스별 `passed` 또는 복원 검증 후 정리만 실패한 `retention_failed` |
+| 차량 DB | `personal-server/car-care-backup-state` | 10분 이내 관측된 당일 완료와 유효한 복원 증명. 변경 없음도 유효한 증명이 있으면 인정 |
+| 거래·HomeOps | N100 사용자 서비스의 당일 성공 기록 | 거래 인계 완료 및 HomeOps 업로드 또는 기존 사본 재검증 성공을 각각 판정. 관측 시각이 15분보다 오래되면 확인 불가 |
+
+- **완료 기록 없음**은 기한까지 성공을 확인하지 못한 경우입니다. 진행 중이거나 실패·건너뜀인 대상도 포함합니다. **확인 불가**는 조회 오류, 잘못된 형식, 관측 중단 등으로 판단할 근거가 부족한 경우입니다. Drive 원본을 삭제하거나 다시 백업하지 않습니다.
+- 상태가 달라지면 영향받은 대상과 새로 완료한 대상을 한 메시지로 보냅니다. 모두 완료하면 정상 확인을 보냅니다. 전날 문제가 이어지면 다음 날 현재 회차를 다시 평가합니다. 이전 회차의 사본 복구를 의미하지 않습니다.
+- 같은 날 같은 상태는 Telegram 전송 성공 후 `backup_daily_sent`에 저장해 중복을 억제합니다. 전송 거절은 다음 검사에서 재평가합니다. 전송 직후 저장만 실패하면 같은 프로세스에서는 저장만 재시도합니다. 이때 릴레이가 재시작되면 중복될 수 있습니다. 기존 개별 경고와 종합 점검은 독립적입니다.
+- N100·K3s·릴레이 자체가 중단되면 이 경로도 멈춥니다. 점검은 기존 완료 기록을 읽으며 Drive 객체의 현재 존재나 오늘의 실제 복호화를 별도로 보증하지 않습니다.
+
+#### 운영 적용과 원복
+
+1. 운영 승인 후 검증한 커밋으로 N100을 동기화합니다. 기존 백업 완료 뒤 N100 WSL의 백업 실행 사용자로 `python3 -IB infra/k8s/tools/backup-tail-observer.py --check`를 실행합니다. 당일 거래와 HomeOps가 모두 `verified`인지 확인합니다. 로그가 부족하거나 단위 이름이 다르면 활성화를 보류합니다.
+2. [릴레이 교체 절차](20260927_SRE_Relay_갱신절차.md)에 따라 기존 이미지와 원복 경로를 확보하고 새 이미지를 검증합니다. 기존 RBAC와 Secret을 유지합니다.
+3. `infra/k8s/backup-automation/backup-tail-observer.{service,timer}.tmpl`의 `@REPO_ROOT@`를 실제 저장소 절대 경로로 바꾸고 사용자 유닛 `personal-server-backup-tail-observer.service`와 `personal-server-backup-tail-observer.timer`로 설치합니다. 사용자 daemon-reload 뒤 신규 timer만 활성화합니다. 기존 백업 timer와 서비스는 변경하지 않습니다.
+4. 관측기의 `--publish`는 기존 제한된 `sudo -n k3s` 경로로 `monitoring/sre-telegram-relay-state` ConfigMap의 `data.backup_tail_v1` 한 필드만 병합합니다. 원문 로그는 저장하지 않습니다. 5분 간격으로 관측 시각이 갱신되고 차량과 순차 백업의 당일 기록도 확인되면 같은 ConfigMap의 `data.backup_daily_from`만 KST 시작일(`YYYY-MM-DD`)로 병합합니다. 기존 상태 전체를 덮어쓰지 않습니다.
+5. 활성화 후 릴레이와 Portal 상태, 관측 시각, `daily_backup_check_failed`와 `daily_backup_delivery_failed` 로그를 확인합니다. 시험을 위해 운영 백업을 중지하거나 실제 증적을 조작하지 않습니다.
+6. 원복 시 `backup_daily_from` 키만 제거하고 신규 timer만 중지·비활성화합니다. 필요하면 기존 릴레이 이미지로 되돌립니다. 기존 전송 기록과 백업은 보존합니다.
+
 ## 장애 알림과 복구
 
 | 신호 | 감지 방식 | 알림 |

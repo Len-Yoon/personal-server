@@ -89,6 +89,17 @@ class CarBackupStatusViewTests(unittest.TestCase):
                 return dict(metadata=dict(name=name,namespace=namespace),data=dict(status_json=json.dumps(payload)))
         return relay.service_backup_summaries(API(),self.now)['car-care']
 
+    def test_nine_am_uses_check_time_even_when_observation_is_before_deadline(self):
+        value = self.payload()
+        value['observed_at'] = '2026-10-14T23:59:00Z'
+        value['last_attempt'] = dict(day='2026-10-14', status='success', finished_at='2026-10-14T04:34:59Z')
+        self.now = datetime(2026, 10, 14, 23, 59, tzinfo=timezone.utc)
+        self.assertTrue(self.view(value)['verified'])
+        self.now = datetime(2026, 10, 15, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(self.view(value)['status_reason'], 'backup_missed')
+        value.update(last_attempt=None, proof=None)
+        self.assertEqual(self.view(value)['status_reason'], 'backup_missed')
+
     def test_car_cleanup_accepts_old_evidence_and_preserves_confirmed_partial_totals(self):
         old = self.view(self.payload())
         self.assertIsNone(old['retention_reclaimed_bytes'])

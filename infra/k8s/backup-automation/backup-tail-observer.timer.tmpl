@@ -1,0 +1,12 @@
+[Unit]
+Description=Check trade and HomeOps backup receipts every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=false
+Unit=personal-server-backup-tail-observer.service
+
+[Install]
+WantedBy=timers.target

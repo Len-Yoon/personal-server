@@ -642,6 +642,8 @@ class RelayService:
         )
         self._job_failure_delivery_store = job_failure_delivery_store
         self._missed_schedule_delivery_store = missed_schedule_delivery_store
+        self._daily_check_after = 0.0
+        self._pending_daily: str | None = None
         self._sequence_delivery_store = sequence_delivery_store
         self._sequence_delivery_lock = threading.Lock()
         self._missed_schedule_lock = threading.Lock()
@@ -770,6 +772,56 @@ class RelayService:
                 self._missed_schedule_delivery_store.save(event_id)
             self._last_missed_schedule_check = checked_at
         return True
+
+    def deliver_daily_backup_check(self, send_message: Callable[[str, str], bool]) -> bool:
+        """Run only on the polling thread. Retry accepted receipts without resending."""
+        if self._sequence_delivery_store is None or time.monotonic() < self._daily_check_after:
+            return True
+        now = self._now_fn()
+        if now.utcoffset() is None:
+            raise ValueError("daily check requires timezone-aware time")
+        local = now.astimezone(PVC_BACKUP_TIME_ZONE)
+        if local.hour < 9:
+            return True
+        self._daily_check_after = time.monotonic() + 300
+        today = local.date().isoformat()
+        state = self._k8s_client.get_config_map(RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP)
+        data = state.get("data") or {}
+        start = data.get("backup_daily_from")
+        if start is None:
+            self._pending_daily = None
+            return True
+        if date.fromisoformat(start).isoformat() != start:
+            raise ValueError("invalid daily activation")
+        if start > today:
+            return True
+        results = _daily_results(self._k8s_client, now, today, data.get("backup_tail_v1"))
+        raw = self._pending_daily or data.get("backup_daily_sent", "")
+        try:
+            previous = json.loads(raw) if isinstance(raw, str) and len(raw) <= 512 and raw else {}
+            if (not isinstance(previous, dict) or not isinstance(previous.get("results"), dict)
+                    or set(previous["results"]) != set(DAILY_TARGETS)
+                    or any(v not in ("verified", "unknown", "missing") for v in previous["results"].values())):
+                previous = {}
+        except ValueError:
+            previous = {}
+        snapshot = {"day": today, "results": results}
+        prior = previous.get("results", {})
+        if snapshot == previous or all(v == "verified" for v in (*results.values(), *prior.values())):
+            if self._pending_daily is not None:
+                self._save_daily_receipt()
+            return True
+        if not send_message(self._allowed_chat_id, _daily_message(today, results, prior)):
+            return False
+        self._pending_daily = json.dumps(snapshot, separators=(",", ":"))
+        self._save_daily_receipt()
+        return True
+
+    def _save_daily_receipt(self):
+        self._k8s_client.patch_config_map(RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP, {
+            "backup_daily_sent": self._pending_daily,
+        })
+        self._pending_daily = None
 
     def deliver_pvc_backup_sequence_alerts(self, send_message: Callable[[str, str], bool]) -> bool:
         """Alert on the host sequence start and failures outside service runners."""
@@ -1212,6 +1264,11 @@ def run_polling(
 
 
 def _poll_once(relay: RelayService, telegram_client: TelegramClient, allowed_chat_id: str) -> bool:
+    try:
+        if not relay.deliver_daily_backup_check(telegram_client.send_message):
+            LOGGER.warning("daily_backup_delivery_failed")
+    except Exception as exc:
+        LOGGER.warning("daily_backup_check_failed error_type=%s", type(exc).__name__)
     offset = relay.current_offset()
     for update in telegram_client.get_updates(offset):
         if relay.is_update_processed(update):
@@ -1465,6 +1522,70 @@ def _format_backup_report_message(report: dict[str, str]) -> str:
     elif stage in PORTAL_RETURN_FAILURE_STAGES:
         message = "[Portal 복귀 확인 실패]\n상태: 백업 후 Portal 가용 상태 복귀 확인에 실패했습니다.\n대상: Portal"
     return message + "\n구분: 계획 정지 정상 종료 확인 전 또는 서비스 상태 별도 확인 필요"
+
+
+DAILY_TARGETS = {
+    "portal": "Portal", "book": "책 메모", "youtube": "유튜브 메모",
+    "crawler": "뉴스", "car": "차량", "trade": "거래", "homeops": "HomeOps",
+}
+
+
+def _tail_results(raw, now, today):
+    # Only consume fixed, recent observations. Never forward journal text.
+    try:
+        if not isinstance(raw, str) or len(raw) > 512:
+            raise ValueError
+        value = json.loads(raw)
+        if not isinstance(value, dict) or set(value) != {"day", "observed_at", "trade", "homeops"}:
+            raise ValueError
+        if not UTC_ISO8601_TIMESTAMP.fullmatch(value["observed_at"]):
+            raise ValueError
+        observed = datetime.fromisoformat(value["observed_at"].replace("Z", "+00:00"))
+        if (value["day"] != today or observed.astimezone(PVC_BACKUP_TIME_ZONE).date().isoformat() != today
+                or not timedelta(0) <= now - observed <= timedelta(minutes=15)):
+            raise ValueError
+        return {k: value[k] if value[k] in ("verified", "missing") else "unknown"
+                for k in ("trade", "homeops")}
+    except (ValueError, TypeError, OverflowError):
+        return {"trade": "unknown", "homeops": "unknown"}
+
+
+def _daily_results(client, now, today, tail):
+    results = dict.fromkeys(DAILY_TARGETS, "unknown")
+    try:
+        state = _read_pvc_backup_sequence_state(client)
+        if state and state["deactivated_at"] is None and state["active_from"] and state["active_from"].isoformat() <= today:
+            day = state["run_date"]
+            if day is None or day < today:
+                results.update(dict.fromkeys(PVC_BACKUP_SEQUENCE_SERVICES, "missing"))
+            elif (day == today and state["updated_at"] <= now
+                  and state["updated_at"].astimezone(PVC_BACKUP_TIME_ZONE).date().isoformat() == today):
+                for service in PVC_BACKUP_SEQUENCE_SERVICES:
+                    result = state["results"].get(service)
+                    results[service] = "verified" if result in ("passed", "retention_failed") else "missing"
+    except (OSError, URLError, ValueError, TypeError, OverflowError, KeyError, AttributeError):
+        pass
+    car = car_backup_summary(client, now)
+    if car["verified"]:
+        results["car"] = "verified"
+    elif car.get('last_attempt_status') != 'uncertain' and car["status_reason"] in ("backup_missed", "backup_expired"):
+        results["car"] = "missing"
+    results.update(_tail_results(tail, now, today))
+    return results
+
+
+def _daily_message(today, results, previous):
+    lines = []
+    for status, label in (("missing", "완료 기록 없음"), ("unknown", "확인 불가")):
+        names = [name for key, name in DAILY_TARGETS.items() if results[key] == status]
+        if names:
+            lines.append(label + ": " + ", ".join(names))
+    restored = [name for key, name in DAILY_TARGETS.items()
+                if results[key] == "verified" and previous.get(key) in ("missing", "unknown")]
+    if restored:
+        lines.append("완료 확인: " + ", ".join(restored))
+    heading = "[백업 7종 점검]" if any(v != "verified" for v in results.values()) else "[백업 7종 정상 확인]"
+    return "\n".join([heading, f"기준: {today} 09:00 KST 이후", *lines])
 
 
 def _read_pvc_backup_sequence_state(k8s_client: KubernetesClient) -> dict[str, Any] | None:
@@ -2012,7 +2133,7 @@ def car_backup_summary(k8s_client, now):
                     or attempt['status'] not in {'success','skipped_unchanged','retention_failed','failure','uncertain'}):
                 raise ValueError('invalid car attempt')
             day = datetime.strptime(attempt['day'], '%Y-%m-%d').date()
-            local = observed.astimezone(PVC_BACKUP_TIME_ZONE)
+            local = now.astimezone(PVC_BACKUP_TIME_ZONE)
             if day > local.date():
                 raise ValueError('future car attempt')
             finished = timestamp(attempt['finished_at']) if attempt['finished_at'] is not None else None
@@ -2050,6 +2171,8 @@ def car_backup_summary(k8s_client, now):
                        retention_completed_at=retention['finished_at'], retention_reason=reason)
         proof = data['proof']
         if proof is None:
+            if attempt is None or attempt['status'] == 'failure':
+                row['status_reason'] = 'backup_missed'
             return row
         keys = {'backup_id','artifact_sha256','content_sha256','snapshot_sha256','finished_at',
                 'restore_verified_at','restore_verified','remote_upload_status','status'}
