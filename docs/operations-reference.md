@@ -133,7 +133,8 @@ Portal·Book·YouTube·Crawler·차량 DB의 관리자 표시는 백업·복원 
 
 | 신호 | 감지 방식 | 알림 |
 |---|---|---|
-| 공개 주소 장애 | GitHub Actions 약 5분 간격 health 점검 | Telegram 장애·복구 전환 시 1회. N100 알림과 중복 가능 |
+| Portal 공개 접속 장애 | [HetrixTools](public-uptime-monitor.md#hetrixtools-portal-감시) 3개 지역에서 1분마다 Portal만 점검 | 장애 판정·복구 시 Telegram 알림. 반복 발송 꺼짐 |
+| 공개 주소 장애 | GitHub Actions 공개 주소 5곳 점검(5분 간격 예약, 지연 가능) | Telegram 장애·복구 전환 시 1회. N100 알림과 중복 가능 |
 | N100 기반 구성요소 이상 | `personal-server-autostart`의 Supervisor가 Daemon을 단일 관리하고, Daemon이 3분 간격으로 WSL·K3s·Portal·NodePort·Tunnel 점검 | Tunnel 장애 알림 전송 성공 뒤 정상 복구 전환 시 Telegram 각 1회 |
 | K3s·노드·워크로드 이상 | Prometheus Alertmanager → SRE relay | Telegram |
 | Portal PVC 백업·복원 검증 | 02:30 순차 실행기의 소유 K3s Job·증적·순차 상태 | Telegram SRE relay |

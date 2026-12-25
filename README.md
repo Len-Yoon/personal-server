@@ -146,7 +146,7 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 ## 🔔 텔레그램 운영 보고
 
-텔레그램으로 서비스 장애와 복구, 백업·복원 검증 결과, 월간 운영 점검을 받습니다. 공개 주소는 GitHub Actions가 외부에서 점검하고, 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
+텔레그램으로 서비스 장애와 복구, 백업·복원 검증 결과, 월간 운영 점검을 받습니다. HetrixTools가 1분마다 Portal을 점검하고 GitHub Actions가 공개 서비스 5곳을 점검합니다. 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
 
 <details>
 <summary>운영 알림 · 장애 감지와 복구, 백업 및 월간 점검</summary>
@@ -155,7 +155,7 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 | 받은 보고 | 확인할 내용 |
 |---|---|
-| 공개 서비스·터널 상태 | 공개 서비스의 장애·복구 전환. N100의 터널 감시기와 GitHub Actions는 각각 점검합니다. |
+| 공개 서비스·터널 상태 | 공개 서비스의 장애·복구 전환. HetrixTools, GitHub Actions, N100 터널 감시기가 각각 알리므로 같은 장애의 알림이 겹칠 수 있습니다. |
 | 내부 서비스·수집 상태 | 뉴스 수집 지연과 관측 원본 검증 지연. 거래 결과지는 MT4 원본 갱신 지연과 서버 반영 지연을 구분합니다. |
 | 정기 백업·복원 검증 | 백업 완료, 예정 시각 이후 미실행, 백업·복원 검증 실패 등 실행 결과를 확인합니다. |
 | 월간 SRE 점검 | 백업 증적, 격리 복구 훈련, 30일 관측 자료를 모아 월간 운영 상태를 확인합니다. |
@@ -192,6 +192,8 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 <a name="빠른-상태-확인"></a>
 
 ## 🔎 빠른 상태 확인
+
+**Portal 상시 감시** — [HetrixTools](docs/public-uptime-monitor.md#hetrixtools-portal-감시)가 도쿄·싱가포르·샌프란시스코에서 1분마다 `https://len.pe.kr/health`를 확인합니다. GitHub Actions 실행이 늦어져도 Portal 장애와 복구를 Telegram으로 알립니다.
 
 **외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`를 점검합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
 
