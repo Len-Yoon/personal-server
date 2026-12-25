@@ -53,6 +53,9 @@ _PVC_BACKUP_WARNING_AT: dict[tuple[str, str, int | None], float] = {}
 MAX_QUARTERLY_AUDIT_DELIVERED_RUN_IDS = 128
 ALERT_STATE_TTL_SECONDS = 4 * 60 * 60
 ALERT_PRESENTATIONS = {
+    "N100DiskExhaustionPredicted": ("N100 디스크 공간 소진 예상", "현재 추세가 지속되면 데이터 저장이 실패할 수 있음"),
+    "PortalLatencyRegression": ("Portal 응답 속도 저하", "평소보다 화면이 늦게 열릴 수 있음"),
+    "PortalObservationGap": ("서비스 관측 공백", "Portal·뉴스·배포 중 일부 상태를 확인할 수 없음"),
     "TradeCollectionMonitorUnavailable": ("거래 수집 감시 응답 없음", "MT4 원본과 서버 반영 시각을 확인할 수 없음"),
     "TradeCollectionApplyStale": ("거래 결과지 서버 반영 지연", "최근 청산 결과의 반영 여부를 확인해야 함"),
     "TradeCollectionSourceStale": ("MT4 원본 갱신 시각 누락 또는 지연", "서버 수집은 응답하지만 MT4의 최근 청산 결과가 누락될 수 있음"),
@@ -77,6 +80,9 @@ ALERT_PRESENTATIONS = {
     "ObservationArchiveQuotaNearFull": ("관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음"),
 }
 ALERT_TARGETS_BY_NAME = {
+    "N100DiskExhaustionPredicted": "N100 디스크",
+    "PortalLatencyRegression": "Portal",
+    "PortalObservationGap": "서비스 관측",
     "TradeCollectionMonitorUnavailable": "자동매매 결과지",
     "TradeCollectionApplyStale": "자동매매 결과지",
     "TradeCollectionSourceStale": "자동매매 결과지",
@@ -541,11 +547,16 @@ class ConfigMapQuarterlyAuditDeliveryStore:
 
 
 class PrometheusClient:
-    """Read-only Prometheus client limited to active scrape targets."""
+    """Read-only Prometheus client for active targets and a fixed incident snapshot."""
 
     def __init__(self, api_url: str = PROMETHEUS_API_URL, timeout_seconds: int = 10) -> None:
         self._api_url = api_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
+
+    def incident_snapshot(self) -> dict[str, float]:
+        from .incident_diagnostics import read_snapshot
+
+        return read_snapshot(self._api_url, min(self._timeout_seconds, 0.5))
 
     def active_targets(self) -> list[dict[str, Any]]:
         request = Request(f"{self._api_url}/api/v1/targets", headers={"Accept": "application/json"})
@@ -954,58 +965,18 @@ class RelayService:
         if not isinstance(alerts, list):
             return 400, "invalid alert payload"
 
-        from .alert_batches import plan_batches
-
-        if any(isinstance(item, dict) and item.get("status", status) not in ("firing", "resolved")
-               for item in alerts):
-            return 400, "unsupported alert status"
+        from .alert_notifications import deliver_notifications
 
         with self._alert_state_lock:
-            try:
-                batches = plan_batches(status, alerts, self._alert_state_store, time.time(), MAX_ALERT_ITEMS)
-            except Exception as exc:
+            result = deliver_notifications(
+                status, alerts, store=self._alert_state_store, limit=MAX_ALERT_ITEMS,
+                ttl=ALERT_STATE_TTL_SECONDS, send=self._alert_callback, logger=LOGGER,
+                format_alert=self._format_alert, redact=self._redact,
+                prometheus=self._prometheus_client,
+            )
+            if result[0] == 503:
                 self.mark_unhealthy()
-                LOGGER.warning(
-                    "alert_state_read_failed error_type=%s",
-                    type(exc).__name__,
-                )
-                return 503, "delivery failed"
-
-            if not batches:
-                return 200, "duplicate suppressed"
-
-            for state, items, fingerprints in batches:
-                reply = self._format_alert(state, items)
-                if self._alert_callback is not None:
-                    try:
-                        delivered = self._alert_callback(reply)
-                    except Exception as exc:
-                        self.mark_unhealthy()
-                        LOGGER.warning(
-                            "alert_delivery_failed error_type=%s",
-                            type(exc).__name__,
-                        )
-                        return 503, "delivery failed"
-                    if not delivered:
-                        self.mark_unhealthy()
-                        LOGGER.warning("alert_delivery_failed reason=callback_rejected")
-                        return 503, "delivery failed"
-
-                try:
-                    for fingerprint in fingerprints:
-                        self._alert_state_store.save(
-                            fingerprint,
-                            state,
-                            time.time() + ALERT_STATE_TTL_SECONDS,
-                        )
-                except Exception as exc:
-                    self.mark_unhealthy()
-                    LOGGER.warning(
-                        "alert_state_write_failed error_type=%s",
-                        type(exc).__name__,
-                    )
-                    return 503, "delivery failed"
-            return 200, reply
+            return result
 
     def _format_alert(self, status: str, alerts: list[Any]) -> str:
         heading = "[장애 감지]" if status == "firing" else "[복구 확인]"
@@ -1362,6 +1333,11 @@ def main() -> None:
         daemon=True,
     )
     polling_thread.start()
+    from .public_watch import run as watch_public
+    threading.Thread(target=watch_public, daemon=True, args=(
+        k8s_client, RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP,
+        lambda message: telegram_client.send_message(allowed_chat_id, message),
+    )).start()
     port = int(os.getenv("RELAY_HTTP_PORT", "8080"))
     ThreadingHTTPServer(("0.0.0.0", port), create_http_handler(relay)).serve_forever()
 

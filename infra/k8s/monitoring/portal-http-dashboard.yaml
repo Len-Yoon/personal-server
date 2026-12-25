@@ -31,6 +31,252 @@ data:
           }
         },
         {
+          "id": 15,
+          "type": "stat",
+          "title": "서비스별 가용 복제본 비율",
+          "description": "목표가 1개 이상인 배포만 표시합니다. 누락된 서비스는 아래 관측률과 대조하세요.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 4
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 2,
+              "noValue": "표본 없음 · 수집 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "min by (deployment) (last_over_time(kube_deployment_status_replicas_available{namespace=\"personal-server\"}[1m])) / (max by (deployment) (last_over_time(kube_deployment_spec_replicas{namespace=\"personal-server\"}[1m])) > 0)",
+              "legendFormat": "{{deployment}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "type": "stat",
+          "title": "PVC 백업 성공 후 경과",
+          "description": "최근 48시간 관측한 Portal·Book·YouTube·Crawler 순차 Job의 마지막 성공 이후 시간입니다. 빠진 항목과 최근 실패는 순차 백업 기록에서 확인하세요. 복원 검증은 별도입니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 4
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 0,
+              "noValue": "표본 없음 · 수집 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "time() - max by (service) (label_replace(max_over_time(kube_job_status_completion_time{namespace=\"personal-server\",job_name=~\"(portal|book|youtube|crawler)-pvc-backup-[0-9]{8}\"}[48h]) > 0, \"service\", \"$1\", \"job_name\", \"(.+)-pvc-backup-[0-9]{8}\"))",
+              "legendFormat": "{{service}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "type": "stat",
+          "title": "현재 발동 중인 SRE 알림",
+          "description": "Prometheus가 발동한 알림별 건수입니다. 전송 성공 여부와 실제 장애 여부는 별도 확인하세요.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 4
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "발동 표본 없음 · 규칙 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "count by (alertname) (ALERTS{sre_telegram=\"true\",alertstate=\"firing\"})",
+              "legendFormat": "{{alertname}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "type": "stat",
+          "title": "Windows C: 가용 공간",
+          "description": "수집 성공 및 35분 이내 원본만 표시합니다. PVC 여유 공간은 별도입니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 2,
+              "noValue": "표본 없음 · 수집 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "min((personal_server_host_disk_available_bytes{host=\"windows\",volume=\"C:\"} / personal_server_host_disk_capacity_bytes{host=\"windows\",volume=\"C:\"}) and (personal_server_host_disk_collection_ok{host=\"windows\",volume=\"C:\"} == 1) and (time() - personal_server_host_disk_sample_timestamp_seconds{host=\"windows\",volume=\"C:\"} >= 0) and (time() - personal_server_host_disk_sample_timestamp_seconds{host=\"windows\",volume=\"C:\"} <= 2100))",
+              "legendFormat": "가용",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "type": "stat",
+          "title": "WSL CPU 사용률",
+          "description": "최근 5분 CPU별 유휴 시간 비율을 평균해 사용률을 계산합니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 2,
+              "noValue": "표본 없음 · 수집 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))",
+              "legendFormat": "CPU",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "type": "stat",
+          "title": "WSL 메모리 사용률",
+          "description": "노드의 전체 메모리에서 사용 가능한 메모리를 제외한 비율입니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 2,
+              "noValue": "표본 없음 · 수집 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes)",
+              "legendFormat": "메모리",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
           "datasource": "Prometheus",
           "fieldConfig": {
             "defaults": {
@@ -43,7 +289,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 4
+            "y": 20
           },
           "id": 1,
           "options": {
@@ -81,7 +327,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 6,
-            "y": 4
+            "y": 20
           },
           "id": 2,
           "legend": {
@@ -114,7 +360,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 12,
-            "y": 4
+            "y": 20
           },
           "id": 3,
           "options": {
@@ -155,7 +401,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 18,
-            "y": 4
+            "y": 20
           },
           "id": 4,
           "options": {
@@ -195,7 +441,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 12
+            "y": 28
           },
           "id": 5,
           "options": {
@@ -231,7 +477,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 6,
-            "y": 12
+            "y": 28
           },
           "fieldConfig": {
             "defaults": {
@@ -271,7 +517,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 12,
-            "y": 12
+            "y": 28
           },
           "fieldConfig": {
             "defaults": {
@@ -312,7 +558,7 @@ data:
             "h": 8,
             "w": 6,
             "x": 18,
-            "y": 12
+            "y": 28
           },
           "fieldConfig": {
             "defaults": {
@@ -353,7 +599,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 20
+            "y": 36
           },
           "fieldConfig": {
             "defaults": {
@@ -395,7 +641,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 20
+            "y": 36
           },
           "fieldConfig": {
             "defaults": {
@@ -437,7 +683,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 20
+            "y": 36
           },
           "fieldConfig": {
             "defaults": {
@@ -479,7 +725,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 28
+            "y": 44
           },
           "fieldConfig": {
             "defaults": {
@@ -520,7 +766,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 28
+            "y": 44
           },
           "fieldConfig": {
             "defaults": {
@@ -560,7 +806,7 @@ data:
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 28
+            "y": 44
           },
           "options": {
             "mode": "markdown",
@@ -584,5 +830,5 @@ data:
       "timezone": "browser",
       "title": "Portal HTTP 관측성",
       "uid": "portal-http-observability",
-      "version": 2
+      "version": 3
     }

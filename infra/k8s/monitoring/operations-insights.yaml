@@ -1,0 +1,63 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: operations-insights
+  namespace: monitoring
+  labels:
+    release: personal-server-monitoring
+spec:
+  groups:
+    - name: operations-insights
+      interval: 1m
+      rules:
+        - alert: N100DiskExhaustionPredicted
+          expr: >-
+            min(
+              (predict_linear(personal_server_host_disk_available_bytes{host="windows",volume="C:"}[24h], 72 * 3600) <= 0)
+              and present_over_time(personal_server_host_disk_available_bytes{host="windows",volume="C:"}[1h] offset 23h)
+              and (changes(personal_server_host_disk_sample_timestamp_seconds{host="windows",volume="C:"}[24h]) >= 36)
+              and (personal_server_host_disk_collection_ok{host="windows",volume="C:"} == 1)
+              and (time() - personal_server_host_disk_sample_timestamp_seconds{host="windows",volume="C:"} >= 0)
+              and (time() - personal_server_host_disk_sample_timestamp_seconds{host="windows",volume="C:"} <= 2100)
+            )
+          for: 30m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "Windows C: 72시간 이내 공간 고갈 예상"
+            description: "24시간 가용 공간 추세가 30분간 고갈을 예측했습니다. 최근 대용량 쓰기와 실제 잔여량을 확인하세요."
+        - alert: PortalLatencyRegression
+          expr: >-
+            histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket{namespace="personal-server",route!="/health"}[15m])))
+            > clamp_min(2 * histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket{namespace="personal-server",route!="/health"}[24h] offset 15m))), 0.5)
+            and (sum(increase(portal_http_request_duration_seconds_count{namespace="personal-server",route!="/health"}[15m])) >= 30)
+            and (sum(increase(portal_http_request_duration_seconds_count{namespace="personal-server",route!="/health"}[24h] offset 15m)) >= 200)
+          for: 5m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "Portal 응답 지연 증가"
+            description: "헬스 체크 제외 최근 15분 p95가 직전 24시간의 2배와 0.5초를 모두 넘는 상태가 5분 지속됐습니다."
+        - alert: PortalObservationGap
+          expr: >-
+            max(
+              absent_over_time(portal_http_requests_total{namespace="personal-server",method="GET",route="/health"}[1m])
+              or absent_over_time(crawler_news_collection_initialized{namespace="personal-server"}[1m])
+              or absent_over_time(crawler_news_collection_last_success_timestamp_seconds{namespace="personal-server"}[1m])
+              or absent_over_time(crawler_news_collection_consecutive_failures{namespace="personal-server"}[1m])
+              or absent_over_time(kube_deployment_status_replicas_available{namespace="personal-server",deployment="portal-web"}[1m])
+              or (count_over_time((max(present_over_time(up[1m])))[15m:1m]) < 14)
+              or ((last_over_time(kube_deployment_spec_replicas{namespace="personal-server"}[1m]) > 0)
+                  unless on (deployment) present_over_time(kube_deployment_status_replicas_available{namespace="personal-server"}[1m]))
+            )
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "필수 지표 또는 공통 관측 공백"
+            description: "직전 1분의 필수 지표 또는 최근 15분 중 2분 이상 전체 수집 표본이 누락됐습니다. 장애 판정 전 대상 수집 상태와 관측률을 확인하세요."

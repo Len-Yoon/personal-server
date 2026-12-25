@@ -156,6 +156,8 @@ bash infra/k8s/tools/observability-lab.sh --rollback --delete-data --context CUR
 
 ## Portal HTTP Grafana 대시보드
 
+상단 여섯 패널에서 서비스별 가용 복제본 비율, 순차 PVC 백업의 마지막 성공 이후 경과 시간, 발동 중인 SRE 알림, Windows C: 가용 공간, WSL CPU·메모리 사용률을 함께 확인함. 조회 종료 시각 기준이며 결측은 0으로 대체하지 않음. 백업은 중지된 CronJob 대신 최근 48시간의 날짜별 Job 완료 지표를 사용함. Portal·Book·YouTube·Crawler 중 빠진 항목, 최신 실패 및 다른 백업은 순차 실행 기록과 대조함. Job 성공만으로 복원 가능 여부를 판정하지 않음.
+
 [7일 운영 점검](../../docs/slo-baseline.md#7일-운영-점검)은 기존 대시보드 하단에서 확인함. 조회 종료 시각 기준으로 배포별 가용 복제본 유무와 관측률, 뉴스 수집 상태, Portal HTTP 5xx 비율과 검색 요청 수를 구분함. 누락 여부부터 확인하고 관측률이 100% 미만이면 정상 판정을 보류함. Prometheus 보존 설정과 일일 증적은 유지함.
 
 적용 전에 기존 ConfigMap과 Git 리비전을 보존하고 예상한 원본과 일치하는지 확인함. 변경 승인 후 아래 전용 도구로 HTTP 대시보드를 먼저 적용한 뒤 `dashboard-data-states.json`의 새 검토 해시와 일치하는지 확인함. 이전 버전으로 복원할 때는 원래 리비전의 전용 도구와 대시보드 파일을 함께 사용함. `--rollback`은 삭제용임.
@@ -177,6 +179,25 @@ bash infra/k8s/tools/monitoring-dashboard-apply.sh --rollback
 ```bash
 sudo k3s kubectl -n monitoring port-forward --address 127.0.0.1 service/personal-server-monitoring-grafana 3000:80
 ```
+
+## 운영 추세와 관측 공백 알림
+
+[독립 PrometheusRule](monitoring/operations-insights.yaml)은 기존 7일 보존 범위 안에서 매분 평가함. 알림은 확인용이며 자동 삭제·복구를 수행하지 않음.
+
+| 알림 | 입력과 발동 기준 | 결측·오판 방지 |
+|---|---|---|
+| N100DiskExhaustionPredicted | Windows C: 가용 바이트의 24시간 선형 추세가 72시간 이내 고갈을 30분 연속 예측함 | 23~24시간 전 표본, 원본 시각 36회 이상 변경, 수집 성공 및 35분 이내 표본 필요. 대용량 임시 쓰기는 별도 확인 |
+| PortalLatencyRegression | /health 제외 15분 p95가 그 직전 24시간 p95의 2배와 0.5초를 모두 5분 연속 초과함 | 최근 30건·이전 200건 이상 필요. 요청 구성과 기준 기간의 수집 공백 확인 |
+| PortalObservationGap | 직전 1분에 Portal GET /health 카운터, 뉴스 초기화·마지막 성공·연속 실패 중 하나, Portal 가용 복제본 또는 목표가 양수인 배포의 가용 복제본 표본이 빠지면 즉시 발동함 | Prometheus 평가 재개 후 최근 15분 중 전체 up 표본이 있는 분이 14분 미만인 경우도 확인함. 최초 설치 직후에도 발생할 수 있음. 카운터 증가나 정상값은 요구하지 않음. 목표와 가용 지표가 함께 사라진 다른 배포, 평가 중단, 릴레이 폴링 사이에 종료된 알림은 일일 증적도 확인 |
+
+운영 변경 승인 후 이전 리비전과 동일 이름 리소스의 존재 여부·구성을 확인하고, 새 이름의 릴레이 처리와 원본 지표 수집을 검증함. Grafana는 위 전용 절차로 적용함. Helm 값과 기존 규칙을 건드리지 않고 아래 단일 파일만 서버 검증한 뒤 적용함.
+
+```bash
+sudo -n k3s kubectl apply --dry-run=server -f infra/k8s/monitoring/operations-insights.yaml
+sudo -n k3s kubectl apply -f infra/k8s/monitoring/operations-insights.yaml
+```
+
+Prometheus 규칙 화면에서 세 규칙의 평가 성공과 실제 쿼리 결과, Grafana 여섯 패널과 기존 7일 관측률, 릴레이 상태를 대조함. 롤백 시 기존 리소스는 보존한 이전 리비전으로 복원함. 이번에 새로 설치한 규칙만 제거할 때는 `sudo -n k3s kubectl -n monitoring delete prometheusrule operations-insights`를 사용함.
 
 ## Telegram SRE 알림
 
