@@ -82,21 +82,31 @@ def _bounded_snapshot(client) -> dict[str, float]:
     return {} if worker.is_alive() else values
 
 
-def incident_summary(client) -> str:
+CAUSES = {
+    "cpu": (90, "CPU 과부하"),
+    "memory": (90, "메모리 부족"),
+    "disk": (90, "디스크 공간 부족"),
+    "restarts": (3, "서비스 반복 재시작"),
+}
+
+
+def hypothesis(codes):
+    return "·".join(CAUSES[key][1] for key in codes) + " 가능성" if codes else "확인 필요"
+
+
+def diagnose(client) -> tuple[str, list[str]]:
     values = _bounded_snapshot(client)
 
     def percent(key):
         return f"{values[key]:.1f}%" if key in values else "확인 필요"
 
     count = f"약 {values['restarts']:.0f}회" if "restarts" in values else "확인 필요"
-    causes = [
-        cause for key, threshold, cause in (
-            ("cpu", 90, "CPU 과부하"), ("memory", 90, "메모리 부족"),
-            ("disk", 90, "디스크 공간 부족"), ("restarts", 3, "서비스 반복 재시작"),
-        ) if values.get(key, 0) >= threshold
-    ]
-    hypothesis = "·".join(causes) + " 가능성" if causes else "확인 필요"
+    codes = [key for key, (threshold, _) in CAUSES.items() if values.get(key, 0) >= threshold]
     return (
         f"노드 사용률 | CPU(5분) {percent('cpu')} · 메모리 {percent('memory')}\nWindows C: 디스크 사용률 {percent('disk')}\n"
-        f"서비스 컨테이너 재시작(15분) {count}\n추정 원인: {hypothesis}"
-    )
+        f"서비스 컨테이너 재시작(15분) {count}\n추정 원인: {hypothesis(codes)}"
+    ), codes
+
+
+def incident_summary(client) -> str:
+    return diagnose(client)[0]
