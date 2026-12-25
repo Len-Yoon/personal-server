@@ -2,7 +2,7 @@
 
 ## 목적
 
-N100의 로컬 감시기와 GitHub Actions가 상호 보완적으로 장애·복구 전환을 감시함. N100 감시기는 Cloudflare Tunnel의 로컬 상태를 복구하면서 직접 알리고, GitHub Actions는 다섯 공개 서비스 health의 HTTP 200 응답을 N100과 독립된 외부 경로에서 확인해 알림을 보냄.
+HetrixTools는 Portal 한 곳을, GitHub Actions는 아래 다섯 곳을 외부에서 확인합니다. 두 점검 모두 개발 노트북을 꺼도 계속됩니다. N100 감시기는 Cloudflare Tunnel의 로컬 상태를 복구하면서 직접 알리고, GitHub Actions는 다섯 공개 서비스 health의 HTTP 200 응답을 N100과 독립된 외부 경로에서 확인해 알림을 보냄.
 
 | 식별자 | 공개 health URL |
 |---|---|
@@ -12,7 +12,25 @@ N100의 로컬 감시기와 GitHub Actions가 상호 보완적으로 장애·복
 | `book_memo` | `https://books.len.pe.kr/health` |
 | `trades` | `https://trades.len.pe.kr/health` |
 
+## HetrixTools Portal 감시
+
+[Uptime Monitors](https://hetrixtools.com/dashboard/uptime-monitors/)에 로그인해 **Personal Server Portal** 행의 상태와 마지막 점검 시각을 확인합니다. **Up/Down** 열에서 장애 이력과 기간별 가동률을 확인할 수 있습니다. 비공개 보고서 링크와 연락처는 공유하지 않습니다.
+
+| 항목 | 2026-12-25에 확인한 설정 |
+|---|---|
+| 대상 | Website 모니터 1개, `GET https://len.pe.kr/health` |
+| 주기와 지역 | 1분마다 도쿄·싱가포르·샌프란시스코에서 점검 |
+| 정상 응답 | HTTP 200, 제한 시간 10초, 리디렉션 0회, TLS 인증서와 호스트 이름 검증 |
+| 상태 전환 | 시도 횟수 3회, 3개 지역 중 2곳 이상에서 판정이 일치하면 상태 변경 |
+| 알림 | Telegram 연결. 장애 판정 후 추가 대기 없이 알리고 복구 시 다시 알림. 장애 지속 중 반복 알림 없음 |
+
+확인 당시 모니터는 활성 상태로 정상 응답 중이었고 목록에 표시된 가동률은 99.9910%였습니다. 등록 후 약 9시간의 관측값이므로 월간 가동률로 사용하지 않습니다. Telegram 채널 연결까지 확인했으며 실제 단말 수신은 별도 확인이 필요합니다.
+
+GitHub Actions 실행 기록이 오래됐다면 여기서 Portal 상태를 먼저 확인합니다. 뉴스·유튜브 메모·책 메모·거래는 [외부 헬스 체크](#외부-헬스-체크)로 따로 확인합니다. HetrixTools는 GitHub Actions의 실행 여부를 감시하지 않습니다.
+
 ## 알림 기준
+
+다음 표와 장애 이슈 처리 절차는 GitHub Actions에 적용됩니다.
 
 | 상황 | Telegram 메시지 | 중복 처리 |
 |---|---|---|
@@ -36,7 +54,7 @@ Telegram Secret이 누락되었거나 Telegram 장애 메시지 전송이 실패
 
 관찰 workflow 자체의 Telegram 전송이 실패하면 Telegram으로 즉시 알릴 수 없으므로 Issue 증적만 유지함. 다음 원본 공개 감시 실행에서 Telegram 전송을 다시 시도함. Telegram Bot token, Chat ID, API 응답 본문, 원본 실행 오류 원문은 Telegram·Issue·workflow 출력에 기록하지 않음.
 
-GitHub Actions의 예약 실행 자체가 시작되지 않는 경우는 이 workflow로 확인할 실행 결과가 없으므로, 새 외부 제공자 없이 감지할 수 없음. 수동 확인이 필요하면 GitHub Actions 실행 이력과 열린 `[SRE] 공개 감시 경로 장애` Issue를 확인함.
+GitHub Actions의 예약 실행 자체가 시작되지 않는 경우는 이 workflow로 확인할 실행 결과가 없으므로, 예약 실행 누락을 따로 추적하는 외부 제공자 없이 감지할 수 없음. 수동 확인이 필요하면 GitHub Actions 실행 이력과 열린 `[SRE] 공개 감시 경로 장애` Issue를 확인함.
 
 ### K3s 뉴스 수집 지연 알림
 
@@ -151,5 +169,5 @@ Credential Manager 등록 여부는 자격증명 원문을 출력하지 않고 �
 - 재부팅이 점검 사이에 끝나면 장애 전환이 확인되지 않으므로 알림을 보내지 않음.
 - 이는 재부팅 알림 기능이 아니라, 외부에서 실제 접속 실패를 확인했을 때만 알리는 기능임.
 - 완료된 GitHub Actions 실행의 실패와 Telegram 전달 실패는 감시 경로 Issue·Telegram 전환으로 구분함. 다만 GitHub Actions 예약 실행 자체가 시작되지 않는 경우는 외부 제공자 없이 감지하지 못함.
-- N100 직접 알림은 N100 전원·WSL·네트워크 또는 Credential Manager 접근이 불가능한 경우 전송되지 않음. 이 경우 GitHub Actions 외부 점검 경로가 보완함.
-- GitHub Actions와 N100은 감지 주기가 다르므로 장애·복구 메시지가 중복 수신될 수 있음. 각 경로는 자체 상태 전환 기준으로 중복을 억제함.
+- N100 직접 알림은 N100 전원·WSL·네트워크 또는 Credential Manager 접근이 불가능한 경우 전송되지 않음. 이 경우 HetrixTools가 Portal을, GitHub Actions가 공개 주소 5곳을 계속 점검함.
+- HetrixTools, GitHub Actions, N100은 각각 독립적으로 점검하므로 장애·복구 메시지가 중복 수신될 수 있음. 각 경로는 자체 상태 전환 기준으로 중복을 억제함.
