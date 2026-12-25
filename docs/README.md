@@ -9,6 +9,7 @@
 | [N100 자동배포 정책](n100-github-auto-deploy.md) | GitHub 자동배포의 비활성 상태, 수동 운영 적용 기준과 자동배포용 허용 범위 |
 | [거래 원장 복원](trade-results-recovery.md) · [HomeOps 원장 백업](20261203_HomeOps_독립백업_준비.md) | 02:30 연속 백업의 후속 작업, 원격 사본과 Mac 격리 복원 |
 | [운영 참조](operations-reference.md) | 현재 백업·서비스 운영 경계와 이전 절차 조회 |
+| [텔레그램 운영 보고](operations-reference.md#장애-알림과-복구) · [공개 상태 감시](public-uptime-monitor.md) | 장애·복구, 수집 지연, 백업·복원, 월간 점검의 알림 경로 |
 | [운영 로드맵](operations-roadmap.md) | 현재 Windows·WSL의 재기동·독립 복구·SLO 확인 기준 |
 | [변경·검증 절차](codex-work-loop.md) | 로컬 검증, 공식 CI, 운영 반영 증거 관리 |
 | [작업 증적 보관 기준](agent-loop-evidence.md) | CI와 운영 결과의 보존 기준 |
@@ -17,7 +18,7 @@
 
 | 문서 | 내용 |
 |---|---|
-| [N100 운영 사례 및 면접 문답](portfolio-devops.md) | 1분 소개, N100 자원 제약과 단일 쓰기, 장애 해결 과정 |
+| [N100 운영 사례 및 면접 문답](portfolio-devops.md) | 현재 WSL·K3s 1분 소개와 운영 검증 문답, 이전 Hyper-V 복구 실습 사례 |
 | [제출용 소개 문안](portfolio-content.md) | 프로젝트 구조, 어려웠던 점, 운영에서 확인한 결과와 한계 |
 | [V1 직접 학습 계획](20261026_V1_고도화학습계획.md) | 운영 구조를 직접 설명하고 장애 확인 순서를 정리할 때 사용 |
 

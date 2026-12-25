@@ -57,7 +57,9 @@ bash infra/k8s/tools/sre-health-audit.sh
 
 Grafana, Prometheus, Telegram relay, Portal PVC 백업은 [K3s 운영 문서](../infra/k8s/README.md)를 따름.
 
-2026-12-08 운영 확인 기준 모니터링은 Helm 리비전 11(`kube-prometheus-stack 94.5.0`)이며 복귀용 리비전 9·10을 보존함. 리비전 11에서 Grafana 대시보드·데이터소스 사이드카의 이미지 참조 두 곳을 교체함. 전후 수집 대상 18개, 전체 규칙 224개, Alertmanager 설정 일치를 확인함. 시험 규칙의 발화·해제에 대한 Telegram API 수락은 리비전 10 적용 때 검증함. [모니터링 배포·복귀 절차](../infra/k8s/README.md#대시보드를-보존하는-helm-렌더업그레이드) · [리비전 11 검증 기록](https://github.com/Len-Yoon/personal-server/pull/748)
+2026-12-08 당시 모니터링은 Helm 리비전 11(`kube-prometheus-stack 94.5.0`)이며 복귀용 리비전 9·10을 보존함. 리비전 11에서 Grafana 대시보드·데이터소스 사이드카의 이미지 참조 두 곳을 교체함. 전후 수집 대상 18개, 전체 규칙 224개, Alertmanager 설정 일치를 확인함. 시험 규칙의 발화·해제에 대한 Telegram API 수락은 리비전 10 적용 때 검증함. [모니터링 배포·복귀 절차](../infra/k8s/README.md#대시보드를-보존하는-helm-렌더업그레이드) · [리비전 11 검증 기록](https://github.com/Len-Yoon/personal-server/pull/748)
+
+이후 2026-12-10에는 같은 차트에서 Grafana 사이드카 보안 업데이트를 리비전 13으로 적용함. [운영 적용 기록](../infra/k8s/monitoring/security-candidates/README.md)
 
 `kubectl top`용 metrics-server는 K3s 기본 AddOn에서 관리함. HTTP/2 수정 이미지를 적용했고 `.skip`으로 기본 Deployment·ServiceAccount 매니페스트의 재적용을 건너뛰도록 설정함. 운영 적용 후 메트릭 갱신을 확인했으며 재기동 후 유지 검증은 맥 격리 환경 기준임. [metrics-server 운영·복구 기준](../infra/k8s/README.md#metrics-server-이미지-유지와-복구)
 
@@ -138,10 +140,15 @@ Portal·Book·YouTube·Crawler·차량 DB의 관리자 표시는 백업·복원 
 | 차량 DB 백업 실패·누락 | 차량 완료journal·복원 증적 및5분 모니터 | 기존 Alertmanager→SRE relay. 실제 단말 수신은 별도 확인 |
 | Compose 컨테이너 이상 | HomeOps 진단·제한형 복구 | 관리자 상태·필요 시 Telegram |
 | 뉴스 수집 지연·연속 실패 | Prometheus `NewsCollectionStale` | SRE relay → Telegram |
+| 거래 수집 | MT4 원본 갱신 지연과 거래 결과지 서버 반영 지연을 별도로 관측 | SRE relay → Telegram에서 두 원인을 구분해 알림 |
+| 서비스별 정기 백업 | 서비스별 백업·복원 증적과 순차 작업 상태를 점검 | 해당 대상의 완료·실패·미실행 등 결과 보고 |
+| 월간 SRE 점검 | 매월 1일 03:30 KST, 백업 증적·격리 복구·일별 SLO 자료 집계 | SRE relay → Telegram 월간 보고. [월간 점검 기준](../infra/k8s/README.md#월간-sre-통합-점검-자동화) |
 
 N100 자동복구는 Windows 시작 시 Supervisor를 하나만 실행하고, 초기 120초 뒤 Daemon을 하나만 시작함. Daemon이 비정상 종료되면 Supervisor가 15초 뒤 재기동하며, 60초 안에 3회 연속 종료되면 60초 backoff를 적용함. Tunnel은 NodePort·서비스·프로세스·공개 health를 함께 확인하고, NodePort 장애는 Tunnel 알림·복구로 오분류하지 않음. 같은 구성요소가 2회 연속 비정상일 때만 승인된 제한 복구를 시도하고, 구성요소별 시도 횟수를 최대 3회로 제한함. Supervisor의 host metrics 기록 실패는 감시 기동을 막지 않지만, 상태 기록을 저장하지 못하면 중복·무한 복구를 막기 위해 추가 복구를 중단함. K3s가 이미 실행 중이면 재시작하지 않으며, Portal PVC·Secret·운영 데이터·Caddy·Tunnel ingress는 수정하지 않음.
 
 N100 감시기는 Tunnel 장애의 최초 전환에 직접 Telegram 장애 알림을 1회 시도함. 전송이 성공한 상태에서만 정상 복구 전환을 Telegram으로 1회 알리며, 전송 실패 시 다음 점검에서 장애 알림을 재시도함. GitHub Actions의 외부 점검은 독립 보완 경로이므로 같은 장애에 대한 Telegram 알림은 중복될 수 있음. N100 전원·네트워크·WSL 자체가 동작하지 않는 경우에는 N100 감시·직접 알림·자동복구를 보장할 수 없음. Telegram 자격 증명은 Windows 자격 증명 관리자에만 보관하며 문서·로그·상태 파일에는 기록하지 않음.
+
+Telegram API 전송 성공과 사용자 단말 수신은 각각 기록함. 운영 보고의 예시는 [프로젝트 README](../README.md#텔레그램-운영-보고)를 참고함.
 
 공개 상태 Telegram 알림의 Secret 설정과 수동 점검은 [공개 상태 Telegram 알림](public-uptime-monitor.md)을 따름.
 
