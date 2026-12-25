@@ -510,6 +510,108 @@ main._log_notification_delivery_receipt("portal_backup", {"run_id": "safe-run"},
                 self.assertFalse(store.contains(report["run_id"]))
 
 
+class IncidentDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.sent = []
+        self.client = PrometheusClient()
+        self.relay = RelayService(
+            alertmanager_auth_token="expected", k8s_client=FakeK8s(),
+            prometheus_client=self.client, alert_callback=lambda msg: self.sent.append(msg) is None,
+        )
+
+    def notify(self, *names, status="firing", auth="Bearer expected"):
+        return self.relay.handle_alert({
+            "status": status, "alerts": [
+                {"fingerprint": name, "labels": {"alertname": name, "instance": "hidden-target"},
+                 "annotations": {"summary": "hidden-text"}} for name in names
+            ],
+        }, auth)
+
+    @staticmethod
+    def response(**signals):
+        rows = [{"metric": {"signal": key, "instance": "hidden-target"}, "value": [123, value]}
+                for key, value in signals.items()]
+        return json.dumps({"status": "success", "data": {"resultType": "vector", "result": rows}}).encode()
+
+    @patch("app.incident_diagnostics.urlopen")
+    def test_fixed_query_once_for_multiple_batches_and_no_raw_data(self, request):
+        from urllib.parse import parse_qs, urlsplit
+        from app.incident_diagnostics import QUERY
+
+        request.return_value.__enter__.return_value.read.return_value = self.response(
+            cpu="92.23", memory="40", disk="95", restarts="4.1", unknown="hidden-label")
+        names = ("N100DiskExhaustionPredicted", "PortalLatencyRegression", "PortalObservationGap",
+                 "PortalUnavailable", "hidden-alert")
+        self.assertEqual(self.notify(*names, auth="Bearer wrong")[0], 401)
+        request.assert_not_called()
+        self.assertEqual(self.notify(*names)[0], 200)
+        self.assertEqual(len(self.sent), 2)
+        for message in self.sent:
+            for expected in ("CPU(5분) 92.2%", "메모리 40.0%", "Windows C: 디스크 사용률 95.0%", "약 4회",
+                             "추정 원인: CPU 과부하·디스크 공간 부족·서비스 반복 재시작 가능성"):
+                self.assertIn(expected, message)
+            self.assertNotIn("hidden-", message)
+        for title in ("디스크 공간 소진 예상", "Portal 응답 속도 저하", "서비스 관측 공백"):
+            self.assertIn(title, self.sent[0])
+        self.assertEqual(self.notify(*names), (200, "duplicate suppressed"))
+        self.assertEqual(self.notify(*names, status="resolved")[0], 200)
+        self.assertEqual(self.notify("HostDiskNotificationTest")[0], 200)
+        for message in self.sent[2:]:
+            self.assertNotIn("추정 원인", message)
+        request.assert_called_once()
+        url = request.call_args.args[0]
+        self.assertEqual(url.split("?")[0], PROMETHEUS_API_URL + "/api/v1/query")
+        self.assertEqual(parse_qs(urlsplit(url).query), {"query": [QUERY], "timeout": ["400ms"]})
+        self.assertNotIn("hidden-", QUERY)
+        for metric in ("available_bytes", "capacity_bytes", "collection_ok", "sample_timestamp_seconds"):
+            self.assertIn('personal_server_host_disk_' + metric + '{host="windows",volume="C:"}', QUERY)
+        self.assertIn("== 1", QUERY)
+        self.assertIn(">= 0) <= 2100", QUERY)
+        self.assertLessEqual(request.call_args.kwargs["timeout"], 0.5)
+
+    @patch("app.incident_diagnostics.urlopen")
+    def test_invalid_or_missing_samples_never_imply_normal_or_cause(self, request):
+        request.return_value.__enter__.return_value.read.return_value = self.response(
+            cpu="NaN", memory="101", disk="3", restarts="-4")
+        status, message = self.notify("PortalUnavailable")
+        self.assertEqual(status, 200)
+        self.assertIn("Windows C: 디스크 사용률 3.0%", message)
+        for label in ("CPU(5분)", "메모리", "재시작(15분)", "추정 원인:"):
+            self.assertIn(label + " 확인 필요", message)
+
+    @patch("app.incident_diagnostics.urlopen")
+    def test_unavailable_prometheus_still_delivers_original_and_deduplicates(self, request):
+        request.side_effect = [TimeoutError("hidden-error"), ValueError("hidden-payload")]
+        for name in ("PortalUnavailable", "PodRestartIncrease"):
+            status, message = self.notify(name)
+            self.assertEqual(status, 200)
+            self.assertTrue(message.startswith("[장애 감지]"))
+            self.assertIn("추정 원인: 확인 필요", message)
+            self.assertNotIn("hidden-", message)
+            self.assertEqual(self.notify(name), (200, "duplicate suppressed"))
+        self.assertTrue(self.relay.is_healthy())
+        self.assertEqual(len(self.sent), 2)
+
+    def test_slow_fetch_is_bounded_and_does_not_spawn_more_workers(self):
+        from app import incident_diagnostics
+
+        release = threading.Event()
+        def slow_fetch():
+            release.wait(3)
+            return {"cpu": 90}
+
+        with patch.object(self.client, "incident_snapshot", side_effect=slow_fetch) as fetch, \
+                patch.object(incident_diagnostics, "_WAIT_SECONDS", 0.05):
+            try:
+                for name in ("PortalUnavailable", "PodRestartIncrease"):
+                    self.assertIn("CPU(5분) 확인 필요", self.notify(name)[1])
+                fetch.assert_called_once()
+            finally:
+                release.set()
+                self.assertTrue(incident_diagnostics._SLOT.acquire(timeout=1))
+                incident_diagnostics._SLOT.release()
+
+
 class RelayServiceTest(unittest.TestCase):
     def test_quarterly_audit_saves_delivery_only_after_sending(self):
         run_id = "20260912T010203Z-reserved-audit"

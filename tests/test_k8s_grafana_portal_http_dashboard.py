@@ -34,12 +34,89 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
             {"최근 5분 요청 수", "상태 코드별 요청 수", "5xx 오류 비율", "p95 응답 시간", "검색 p95 응답 시간", "데이터가 비어 있을 때",
              "7일 검색 요청 수", "7일 Portal 5xx 비율", "7일 Portal HTTP 관측률", "7일 배포별 정상 관측",
              "7일 배포별 가용 복제본 0", "7일 배포별 관측률", "7일 뉴스 수집 정상 관측", "7일 뉴스 수집 관측률",
-             "7일 결과 읽는 법"},
+             "7일 결과 읽는 법", "서비스별 가용 복제본 비율", "PVC 백업 성공 후 경과", "현재 발동 중인 SRE 알림",
+             "Windows C: 가용 공간", "WSL CPU 사용률", "WSL 메모리 사용률"},
         )
         self.assertEqual(panels["최근 5분 요청 수"]["targets"][0]["expr"], "sum(increase(portal_http_requests_total[5m]))")
         self.assertEqual(panels["상태 코드별 요청 수"]["targets"][0]["expr"], "sum by (status_code) (increase(portal_http_requests_total[5m]))")
         self.assertEqual(panels["p95 응답 시간"]["targets"][0]["expr"], "histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket[5m])))")
         self.assertEqual(panels["검색 p95 응답 시간"]["targets"][0]["expr"], "histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket{method=\"GET\",route=\"/search\"}[5m])))")
+
+    def test_operations_insights_alerts_with_promtool(self):
+        manifest = yaml.safe_load(DASHBOARD.with_name("operations-insights.yaml").read_text())
+        self.assertEqual(manifest["kind"], "PrometheusRule")
+        self.assertEqual(manifest["metadata"]["namespace"], "monitoring")
+        self.assertEqual(manifest["metadata"]["labels"]["release"], "personal-server-monitoring")
+        group, = manifest["spec"]["groups"]
+        self.assertEqual(group["interval"], "1m")
+        rules = {rule["alert"]: rule for rule in group["rules"]}
+        disk = "N100DiskExhaustionPredicted"
+        slow = "PortalLatencyRegression"
+        gap = "PortalObservationGap"
+        self.assertEqual(set(rules), {disk, slow, gap})
+        labels = {"namespace": "personal-server", "severity": "warning", "sre_telegram": "true"}
+        for rule in rules.values():
+            self.assertEqual(rule["labels"], labels)
+
+        def alert(name, when, firing):
+            expected = [{"exp_labels": labels, "exp_annotations": rules[name]["annotations"]}]
+            return {"alertname": name, "eval_time": when, "exp_alerts": expected if firing else []}
+
+        def series(name, values):
+            return {"series": name, "values": values}
+
+        ns = 'namespace="personal-server"'
+        observations = [
+            series('portal_http_requests_total{' + ns + ',method="GET",route="/health"}', '1x4'),
+            series('kube_deployment_status_replicas_available{' + ns + ',deployment="portal-web"}', '0x4'),
+            series('crawler_news_collection_initialized{' + ns + '}', '1x4'),
+            series('crawler_news_collection_last_success_timestamp_seconds{' + ns + '}', '1 _ 1x2 _'),
+            series('crawler_news_collection_consecutive_failures{' + ns + '}', '0x4'),
+            series('kube_deployment_spec_replicas{' + ns + ',deployment="book"}', '_ _ _ 1 _'),
+        ]
+        cases = [{"input_series": observations, "alert_rule_test": [
+            alert(gap, "0m", False), alert(gap, "1m", True), alert(gap, "2m", False),
+            alert(gap, "3m", True), alert(gap, "4m", False),
+        ]}]
+        steady = [series(item["series"], "1x34") for item in observations[:5]]
+        cases.append({"input_series": steady + [series("up", "1x14 _ _ 1x17")],
+                      "alert_rule_test": [alert(gap, "14m", False), alert(gap, "17m", True),
+                                          alert(gap, "32m", False)]})
+        for available, timestamp, firing in (
+            ("3000-1x1440", "0+60x1440", True),
+            ("3000-1x1440", "0x1440", False),
+            ("3000-1x1440", "0+60x1360 81600x79", False),
+            ("3000x1440", "0+60x1440", False),
+        ):
+            cases.append({"input_series": [
+                series('personal_server_host_disk_' + name + '{host="windows",volume="C:"}', values)
+                for name, values in [("available_bytes", available), ("collection_ok", "1x1440"),
+                                     ("sample_timestamp_seconds", timestamp)]
+            ], "alert_rule_test": [alert(disk, "24h", firing)]})
+
+        for recent, route, firing in [(5, "/search", True), (1, "/search", False), (5, "/health", False)]:
+            prefix = "portal_http_request_duration_seconds_"
+            tags = '{' + ns + ',route="' + route + '"'
+            traffic = f"0+5x240 {1200 + recent}+{recent}x19"
+            cases.append({"input_series": [
+                series(prefix + 'bucket' + tags + ',le="0.1"}', '0+5x240 1200x19'),
+                series(prefix + 'bucket' + tags + ',le="1"}', traffic),
+                series(prefix + 'bucket' + tags + ',le="+Inf"}', traffic),
+                series(prefix + 'count' + tags + '}', traffic),
+            ], "alert_rule_test": [alert(slow, "4h", False), alert(slow, "4h20m", firing)]})
+
+        promtool = os.environ.get("PROMTOOL") or shutil.which("promtool")
+        self.assertIsNotNone(promtool)
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "operations.rules.yml"
+            config.write_text(yaml.safe_dump(manifest["spec"]))
+            fixture = Path(directory) / "operations.test.yml"
+            fixture.write_text(yaml.safe_dump({
+                "rule_files": [config.name], "evaluation_interval": "1m", "tests": cases,
+            }))
+            for action, path in [("check", config), ("test", fixture)]:
+                result = subprocess.run([promtool, action, "rules", str(path)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_dashboard_queries_with_gaps_and_low_traffic(self):
         promtool = os.environ.get("PROMTOOL") or shutil.which("promtool")
@@ -58,7 +135,7 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
             if panel["fieldConfig"]["defaults"]["unit"] == "percentunit":
                 self.assertGreaterEqual(panel["fieldConfig"]["defaults"]["decimals"], 2)
             expr = target["expr"]
-            if i >= 6:
+            if 6 <= i <= 13:
                 self.assertIn("[7d", expr)
             # promtool limits fixture queries to 10,000 samples. Scale the window and
             # denominator together, keeping the real one-minute step and alert thresholds.
@@ -77,7 +154,7 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
         search = 'portal_http_requests_total{method="GET",route="/search",status_code="200"}'
         errors = 'portal_http_requests_total{method="GET",route="/search",status_code="500"}'
         cases = [
-            {"input_series": [], "promql_expr_test": [sample(i) for i in (3, *range(6, 14))]},
+            {"input_series": [], "promql_expr_test": [sample(i) for i in (3, *range(6, 14), *range(15, 21))]},
             {"input_series": [
                 series(available, "1x119 0x59 _x60 1"),
                 series(health, "0+1x240"),
@@ -90,6 +167,23 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
                 sample(3, 1 / 3), sample(6, 480), sample(7, 1 / 3), sample(8, 1),
                 sample(9, .5, label), sample(10, .25, label), sample(11, .75, label),
                 sample(12, .5), sample(13, 1),
+            ]},
+            {"input_series": [
+                series(available, "1x240"),
+                series('kube_deployment_spec_replicas{namespace="personal-server",deployment="portal-web"}', "2x240"),
+                series('kube_job_status_completion_time{namespace="personal-server",job_name="book-pvc-backup-20261220"}', "10800x240"),
+                series('ALERTS{alertname="PortalUnavailable",sre_telegram="true",alertstate="firing"}', "1x240"),
+                series('personal_server_host_disk_available_bytes{host="windows",volume="C:"}', "50x240"),
+                series('personal_server_host_disk_capacity_bytes{host="windows",volume="C:"}', "200x240"),
+                series('personal_server_host_disk_collection_ok{host="windows",volume="C:"}', "1x240"),
+                series('personal_server_host_disk_sample_timestamp_seconds{host="windows",volume="C:"}', "0+60x240"),
+                series('node_cpu_seconds_total{mode="idle"}', "0+30x240"),
+                series("node_memory_MemAvailable_bytes", "10x240"),
+                series("node_memory_MemTotal_bytes", "40x240"),
+            ], "promql_expr_test": [
+                sample(15, .5, label), sample(16, 3600, '{service="book"}'),
+                sample(17, 1, '{alertname="PortalUnavailable"}'), sample(18, .25),
+                sample(19, .5), sample(20, .75),
             ]},
             {"input_series": [series(health, "1x240")],
              "promql_expr_test": [sample(3), sample(7), sample(8, 1)]},

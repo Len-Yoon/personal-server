@@ -537,3 +537,120 @@ class PublicUptimeMonitorTests(unittest.TestCase):
 
         self.assertIn("tests/run_service_tests.py --github-matrix", ci_workflow)
         self.assertIn("tests.test_public_uptime_monitor", commands)
+
+
+class PublicWatchTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = ROOT / "sre-telegram-relay" / "app" / "public_watch.py"
+        spec = importlib.util.spec_from_file_location("public_watch", path)
+        cls.watch = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.watch)
+
+    def setUp(self):
+        self.data = {}
+        self.messages = []
+
+    def get_config_map(self, namespace, name):
+        return {"data": self.data}
+
+    def patch_config_map(self, namespace, name, data):
+        self.assertEqual(list(data), [self.watch.KEY])
+        self.data.update(data)
+
+    def tick(self, age, bad=False, deliver=True):
+        def check(host, service):
+            return not bad or service != "book-memo"
+
+        def send(message):
+            self.messages.append(message)
+            return deliver
+
+        with patch.object(self.watch, "schedule_age", return_value=age), patch.object(
+                self.watch, "probe", side_effect=check) as probe:
+            self.watch.check_once(self, "monitoring", "state", send, None)
+            return probe.call_count
+
+    def test_fallback_and_recovery_require_two_matching_probes(self):
+        self.assertEqual(self.tick(1200), 0)
+        self.assertEqual(self.tick(1201, True), 5)
+        self.assertFalse(self.messages)
+        self.tick(1500, True)
+        self.tick(1800, True)
+        self.assertEqual(len(self.messages), 1)
+        self.assertIn("book-memo", self.messages[0])
+        self.assertEqual(self.tick(10), 1)
+        self.assertEqual(self.tick(20), 1)
+        self.assertEqual(self.tick(30), 0)
+        self.assertEqual(len(self.messages), 2)
+
+    def test_missing_api_and_long_gap_dedup_and_retry(self):
+        self.tick(None)
+        self.tick(None)
+        self.assertFalse(self.messages)
+        with self.assertRaises(RuntimeError):
+            self.tick(None, deliver=False)
+        self.tick(None)
+        self.tick(43200)
+        self.assertEqual(len(self.messages), 2)
+        self.tick(0)
+        self.assertEqual(len(self.messages), 3)
+        self.tick(43200)
+        self.assertEqual(len(self.messages), 4)
+
+    def test_scheduled_success_only_and_no_body_disclosure(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+        good = dict(event="schedule", head_branch="main", status="completed", conclusion="success",
+                    created_at="2026-12-25T11:45:00Z")
+        for change, seconds in (({}, 900), ({"event": "workflow_dispatch"}, None),
+                                ({"conclusion": "failure"}, None), ({"created_at": "bad"}, None),
+                                ({"created_at": "2026-12-26T11:45:00Z"}, None)):
+            body = json.dumps({"workflow_runs": [dict(good, **change)]})
+            with patch.object(self.watch, "fetch", return_value=(200, body, None)):
+                self.assertEqual(self.watch.schedule_age(now), seconds)
+        with patch.object(self.watch, "fetch", return_value=(200, "private response", None)):
+            self.assertFalse(self.watch.probe("len.pe.kr", "portal-web"))
+
+    def test_trades_rejects_foreign_redirect(self):
+        replies = [(200, '{"service":"trade-results","status":"ok"}', None),
+                   (303, "", "https://example.org/auth/login")]
+        with patch.object(self.watch, "fetch", side_effect=replies) as fetch:
+            self.assertFalse(self.watch.probe("trades.len.pe.kr", "trade-results"))
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_retry_precedes_handoff_to_scheduled_monitor(self):
+        self.tick(1800, True)
+        self.assertEqual(self.tick(0, True), 1)
+        self.assertEqual(len(self.messages), 1)
+
+    def test_stuck_origin_does_not_block_next_host_or_spawn_unbounded_workers(self):
+        import threading
+        release = threading.Event()
+        origin = "api.github.com"
+        def delayed(host, path, limit):
+            if host == origin:
+                release.wait(3)
+            return 200, "ok", None
+        try:
+            with patch.object(self.watch, "_DEADLINE", .2), patch.object(
+                    self.watch, "_fetch", side_effect=delayed) as requests:
+                with self.assertRaises(TimeoutError):
+                    self.watch.fetch(origin, "/")
+                with self.assertRaises(self.watch.OriginBusy):
+                    self.watch.fetch(origin, "/")
+                self.assertEqual(self.watch.fetch("len.pe.kr", "/health")[0], 200)
+                self.assertEqual(requests.call_count, 2)
+        finally:
+            release.set()
+            slot = self.watch._SLOTS[origin]
+            self.assertTrue(slot.acquire(timeout=2))
+            slot.release()
+
+    def test_stalled_origin_is_not_reported_as_second_endpoint_failure(self):
+        self.tick(1800, True)
+        with patch.object(self.watch, "schedule_age", return_value=0), patch.object(
+                self.watch, "probe", return_value=None):
+            self.watch.check_once(self, "monitoring", "state", lambda m: self.messages.append(m) or True, None)
+        self.assertIn("점검 불가", self.messages[0])
+        self.assertNotIn("두 차례", self.messages[0])
