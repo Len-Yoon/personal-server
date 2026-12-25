@@ -100,6 +100,29 @@ Secret 값은 Git, workflow 출력, GitHub 이슈에 기록하지 않음.
 
 N100 직접 알림 자격 증명은 **일반 자격 증명**으로 등록함. 대상명은 정확히 `personal-server-tunnel-telegram`으로 입력하고, 사용자 이름에는 Telegram Chat ID, 암호에는 Bot token을 입력함. Windows 자격 증명이나 도메인 자격 증명이 아닌 일반 자격 증명을 사용해야 함. 등록·확인 과정에서 Bot token과 Chat ID를 명령 출력, 문서, 로그 또는 채팅에 노출하지 않음.
 
+## 외부 헬스 체크
+
+N100에 접속하지 않고 노트북에서 공개 주소를 확인할 수 있습니다. 집 밖에서의 접속을 재현하려면 휴대전화의 모바일 데이터 핫스팟에 노트북을 연결하고 Windows PowerShell에서 아래 명령을 실행합니다. SSH와 관리자 권한은 필요 없습니다.
+
+```powershell
+$hostsToCheck = 'len.pe.kr', 'news.len.pe.kr', 'memo.len.pe.kr', 'books.len.pe.kr', 'trades.len.pe.kr'
+foreach ($site in $hostsToCheck) {
+    $url = "https://$site/health"
+    $code = curl.exe --disable --silent --show-error --max-time 20 --output NUL --write-out '%{http_code}' $url
+    if ($LASTEXITCODE -eq 0 -and $code -eq '200') {
+        "정상 $url HTTP 200"
+    } else {
+        "확인 필요 $url (curl 종료 코드 $LASTEXITCODE, 응답 코드 $code)"
+    }
+}
+```
+
+- **판정** — 각 요청이 20초 안에 오류 없이 HTTP 200을 반환해야 합니다. 리디렉션은 따라가지 않습니다. `000`은 HTTP 응답 코드를 받지 못했다는 뜻입니다. 재구축 후에는 각 주소를 10초 간격으로 3회 확인합니다.
+- **교차 확인** — [GitHub Actions 실행 기록](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)에서 최근 실행 시각과 `Check public service health` 단계의 실패 대상을 확인합니다. 예약은 5분 간격이지만 실행이 지연될 수 있습니다. 기록이 오래됐다면 아래 수동 점검을 이용합니다.
+- **결과 해석** — 노트북에서만 실패하면 다른 네트워크에서 다시 확인합니다. 두 경로에서 모두 실패하면 해당 서비스와 공통 경로인 Cloudflare Tunnel·Caddy를 확인합니다. 다섯 곳이 모두 실패해도 N100 전원 장애로 단정할 수 없습니다.
+
+PowerShell 명령은 공개 응답만 조회합니다. GitHub Actions를 직접 실행하면 위 알림 기준에 따라 장애 이슈와 Telegram 알림이 갱신될 수 있습니다.
+
 ## 수동 점검
 
 GitHub 저장소의 `Actions` → `Public Portal Uptime Monitor` → `Run workflow`를 선택해 즉시 실행 가능함. 공개 health 5곳이 모두 정상이고 열린 장애 이슈가 없으면 Telegram 메시지를 보내지 않음.

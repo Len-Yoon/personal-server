@@ -193,6 +193,10 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 ## 🔎 빠른 상태 확인
 
+**외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`를 점검합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
+
+WSL에서 Portal만 확인할 때는 다음 명령을 사용합니다.
+
 ```sh
 curl --fail --silent --show-error https://len.pe.kr/health
 ```
