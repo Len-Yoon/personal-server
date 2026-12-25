@@ -84,7 +84,7 @@ Grafana는 N100 내부 전용임. 필요할 때 아래 명령을 실행한 뒤 �
 sudo k3s kubectl -n monitoring port-forward --address 127.0.0.1 service/personal-server-monitoring-grafana 3000:80
 ```
 
-설치 상태를 점검할 때는 다음을 사용함.
+설치 상태를 점검할 때는 다음을 사용함. Grafana·Prometheus PVC가 필수이며 별도 관측 보관용 `slo-observation-archive`가 있으면 함께 Bound 상태를 검사함. 상시 Pod는 Pending도 포함해 Ready를 기다림. Job Pod는 이 검사에서 제외하므로 일별 수집 성공과 누락 여부는 각 Job의 실행 결과에서 따로 확인함.
 
 ```bash
 bash infra/k8s/tools/monitoring-preflight.sh
