@@ -69,8 +69,8 @@
   <text x="76" y="803" class="h">Telegram</text>
   <text x="76" y="830" class="p">수집 지연 및 운영 알림</text>
   <rect x="439" y="769" width="362" height="78" rx="15" class="box"/>
-  <text x="461" y="803" class="h">Mac 복구 사본</text>
-  <text x="461" y="830" class="p">설정·인증 파일 암호화 보관</text>
+  <text x="461" y="803" class="h">Windows 개발 노트북</text>
+  <text x="461" y="830" class="p">WSL 개발 환경과 암호화 이전 자료</text>
   <rect x="825" y="769" width="521" height="78" rx="15" class="box"/>
   <text x="849" y="803" class="h">Google Drive</text>
   <text x="849" y="830" class="p">운영 볼륨 밖에 암호화 데이터 백업</text>

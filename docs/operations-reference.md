@@ -211,7 +211,7 @@ python3 infra/k8s/tools/homeops-auth-configure.py --go --expected-commit "$(git 
 
 K3s 애플리케이션의 런타임 이미지만 교체하는 운영 절차임. 지원 대상은 `portal-web`, `crawler-worker`, `book-memo`, `youtube-memo`, `trade-results`임. 실제 적용은 서비스별 별도 승인 후 운영자가 수행함. 검증된 이미지 digest·소스 커밋·archive 체크섬을 배포 증적에 기록하며 비밀값과 사설 주소는 제외함.
 
-1. Mac에서 Linux AMD64 OCI 아카이브를 생성함. Portal·뉴스·책·유튜브는 `k3s-app-image-build.sh` 또는 `build-verified-image.py`, 거래는 `build-verified-image.py`를 사용함. 커밋에 대응하는 고정 태그와 아카이브 SHA-256을 확인함.
+1. Windows 개발 노트북의 WSL에서 Linux AMD64 OCI 아카이브를 생성함. Portal·뉴스·책·유튜브는 `k3s-app-image-build.sh` 또는 `build-verified-image.py`, 거래는 `build-verified-image.py`를 사용함. 커밋에 대응하는 고정 태그와 아카이브 SHA-256을 확인함.
 2. 승인된 이미지 반입은 `k3s-app-image-import.sh --go`로 수행함. 아카이브와 SHA-256을 검증하고 출력된 다이제스트 참조를 교체 도구에 전달함.
 3. `k3s-app-upgrade.sh --check`으로 Deployment readiness, Service·Endpoint, 반입된 Linux AMD64 이미지와 현재 앱의 health를 읽기 전용으로 확인함.
 4. 대상 앱의 교체 승인 범위에서 `k3s-app-upgrade.sh --go`를 실행함. `--expected-current-image`가 실제 운영 다이제스트와 일치할 때 patch함.

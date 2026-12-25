@@ -34,7 +34,8 @@ data:
           "datasource": "Prometheus",
           "fieldConfig": {
             "defaults": {
-              "unit": "short"
+              "unit": "short",
+              "noValue": "표본 없음 · 수집 상태 확인"
             },
             "overrides": []
           },
@@ -50,7 +51,7 @@ data:
             "graphMode": "area",
             "reduceOptions": {
               "calcs": [
-                "lastNotNull"
+                "last"
               ],
               "fields": "",
               "values": false
@@ -60,7 +61,9 @@ data:
             {
               "datasource": "Prometheus",
               "expr": "sum(increase(portal_http_requests_total[5m]))",
-              "refId": "A"
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "title": "최근 5분 요청 수",
@@ -101,8 +104,9 @@ data:
           "datasource": "Prometheus",
           "fieldConfig": {
             "defaults": {
-              "decimals": 2,
-              "unit": "percentunit"
+              "decimals": 3,
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인"
             },
             "overrides": []
           },
@@ -118,7 +122,7 @@ data:
             "graphMode": "area",
             "reduceOptions": {
               "calcs": [
-                "lastNotNull"
+                "last"
               ],
               "fields": "",
               "values": false
@@ -127,19 +131,23 @@ data:
           "targets": [
             {
               "datasource": "Prometheus",
-              "expr": "(sum(rate(portal_http_requests_total{status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(portal_http_requests_total[5m])), 1)) or vector(0)",
-              "refId": "A"
+              "expr": "(sum(increase(portal_http_requests_total{status_code=~\"5..\"}[5m])) or (0 * sum(increase(portal_http_requests_total[5m])) unless count(count_over_time(portal_http_requests_total{status_code=~\"5..\"}[5m])))) / (sum(increase(portal_http_requests_total[5m])) > 0)",
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "title": "5xx 오류 비율",
-          "type": "stat"
+          "type": "stat",
+          "description": "최근 5분 전체 HTTP 요청 증가량 대비 5xx 증가량입니다. 헬스 체크를 포함합니다. 요청 증가가 없거나 5xx 시계열이 있으나 어느 시계열도 표본이 2개 이상 되지 않으면 비율을 표시하지 않습니다. 일부만 계산 가능하면 해당 시계열의 증가량만 합산합니다."
         },
         {
           "datasource": "Prometheus",
           "fieldConfig": {
             "defaults": {
               "decimals": 3,
-              "unit": "s"
+              "unit": "s",
+              "noValue": "표본 없음 · 수집 상태 확인"
             },
             "overrides": []
           },
@@ -155,7 +163,7 @@ data:
             "graphMode": "area",
             "reduceOptions": {
               "calcs": [
-                "lastNotNull"
+                "last"
               ],
               "fields": "",
               "values": false
@@ -165,7 +173,9 @@ data:
             {
               "datasource": "Prometheus",
               "expr": "histogram_quantile(0.95, sum by (le) (rate(portal_http_request_duration_seconds_bucket[5m])))",
-              "refId": "A"
+              "refId": "A",
+              "instant": true,
+              "range": false
             }
           ],
           "title": "p95 응답 시간",
@@ -210,6 +220,352 @@ data:
           ],
           "title": "검색 p95 응답 시간",
           "type": "stat"
+        },
+        {
+          "id": 6,
+          "type": "stat",
+          "title": "7일 검색 요청 수",
+          "description": "GET /search 증가량 추정치. 검색어가 있는 Portal GET /도 포함합니다. 사용자 수가 아니며 계측 공백에는 과소 집계될 수 있습니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 6,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "검색 표본 없음 · 계측 상태 확인"
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum(increase(portal_http_requests_total{method=\"GET\",route=\"/search\"}[7d]))",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "type": "stat",
+          "title": "7일 Portal 5xx 비율",
+          "description": "최근 7일 전체 HTTP 요청 증가량 대비 5xx 증가량입니다. 헬스 체크를 포함합니다. 요청 증가가 없거나 5xx 시계열이 있으나 어느 시계열도 표본이 2개 이상 되지 않으면 비율을 표시하지 않습니다. 일부만 계산 가능하면 해당 시계열의 증가량만 합산합니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 12,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "(sum(increase(portal_http_requests_total{status_code=~\"5..\"}[7d])) or (0 * sum(increase(portal_http_requests_total[7d])) unless count(count_over_time(portal_http_requests_total{status_code=~\"5..\"}[7d])))) / (sum(increase(portal_http_requests_total[7d])) > 0)",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "type": "stat",
+          "title": "7일 Portal HTTP 관측률",
+          "description": "Portal GET /health 카운터를 수집한 분의 비중입니다. 개별 요청 성공이나 검색 계측 완전성을 보장하지 않습니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 18,
+            "y": 12
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "count_over_time((max(present_over_time(portal_http_requests_total{method=\"GET\",route=\"/health\"}[1m])))[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "type": "stat",
+          "title": "7일 배포별 정상 관측",
+          "description": "가용 복제본이 1개 이상인 분의 비중입니다. 외부 HTTP 성공률과 다릅니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 20
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum_over_time((min by (deployment) (last_over_time(kube_deployment_status_replicas_available{namespace=\"personal-server\"}[1m])) >= bool 1)[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{deployment}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "stat",
+          "title": "7일 배포별 가용 복제본 0",
+          "description": "가용 복제본이 없는 분의 비중입니다. 백업 등 계획 정지도 포함합니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 20
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum_over_time((min by (deployment) (last_over_time(kube_deployment_status_replicas_available{namespace=\"personal-server\"}[1m])) == bool 0)[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{deployment}}"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "type": "stat",
+          "title": "7일 배포별 관측률",
+          "description": "분별 마지막 가용 복제본 표본을 사용합니다. 서비스가 목록에서 빠지면 배포와 수집 상태를 확인하세요.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 20
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value_and_name",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "count_over_time((min by (deployment) (last_over_time(kube_deployment_status_replicas_available{namespace=\"personal-server\"}[1m])))[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "legendFormat": "{{deployment}}"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "7일 뉴스 수집 정상 관측",
+          "description": "초기화 완료, 최근 30분 이내 성공, 연속 실패 3회 미만을 모두 만족한 분의 비중입니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 28
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "sum_over_time((min((last_over_time(crawler_news_collection_initialized[1m]) == bool 1) * ((time() - last_over_time(crawler_news_collection_last_success_timestamp_seconds[1m])) <= bool 1800) * (last_over_time(crawler_news_collection_consecutive_failures[1m]) < bool 3)))[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "7일 뉴스 수집 관측률",
+          "description": "3가지 뉴스 지표가 함께 관측된 분의 비중입니다.",
+          "datasource": "Prometheus",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 28
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "표본 없음 · 수집 상태 확인",
+              "decimals": 3
+            },
+            "overrides": []
+          },
+          "options": {
+            "graphMode": "none",
+            "colorMode": "none",
+            "textMode": "value",
+            "reduceOptions": {
+              "calcs": [
+                "last"
+              ],
+              "fields": "",
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "expr": "count_over_time((min((last_over_time(crawler_news_collection_initialized[1m]) == bool 1) * ((time() - last_over_time(crawler_news_collection_last_success_timestamp_seconds[1m])) <= bool 1800) * (last_over_time(crawler_news_collection_consecutive_failures[1m]) < bool 3)))[7d:1m]) / 10080",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "type": "text",
+          "title": "7일 결과 읽는 법",
+          "description": "7일 패널은 조회 종료 시각 기준입니다. **정상 관측 + 가용 복제본 0 = 관측률**이며 분모는 10,080분입니다. 관측률이 100% 미만이거나 서비스가 빠지면 판정을 보류합니다. 계획 정지는 별도로 확인하세요. 검색 요청 수는 실제 기능 사용의 참고치입니다.",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 28
+          },
+          "options": {
+            "mode": "markdown",
+            "content": "7일 패널은 조회 종료 시각 기준입니다. **정상 관측 + 가용 복제본 0 = 관측률**이며 분모는 10,080분입니다. 관측률이 100% 미만이거나 서비스가 빠지면 판정을 보류합니다. 계획 정지는 별도로 확인하세요. 검색 요청 수는 실제 기능 사용의 참고치입니다."
+          }
         }
       ],
       "schemaVersion": 39,
@@ -228,5 +584,5 @@ data:
       "timezone": "browser",
       "title": "Portal HTTP 관측성",
       "uid": "portal-http-observability",
-      "version": 1
+      "version": 2
     }

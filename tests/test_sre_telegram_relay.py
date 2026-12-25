@@ -2596,6 +2596,28 @@ class RelayServiceTest(unittest.TestCase):
                 self.assertNotIn("personal-server", reply)
                 self.assertNotIn(workload, reply)
 
+    def test_mixed_alerts_retry_only_unsent_batches(self):
+        deliveries = []
+
+        def send(message):
+            deliveries.append(message)
+            return len(deliveries) != 2
+
+        relay = RelayService(alertmanager_auth_token="expected", k8s_client=FakeK8s(),
+                             prometheus_client=FakePrometheus(), alert_state_store=MemoryAlertStateStore(),
+                             alert_callback=send)
+        alerts = [{"fingerprint": str(i)} for i in range(5)]
+        payload = {"status": "firing", "alerts": [
+            alerts[0], *alerts, {"fingerprint": "six", "status": "resolved"}]}
+        self.assertEqual(relay.handle_alert(payload, "Bearer expected")[0], 503)
+        self.assertEqual(relay.handle_alert(payload, "Bearer expected")[0], 200)
+        self.assertEqual(relay.handle_alert(payload, "Bearer expected")[1], "duplicate suppressed")
+        self.assertEqual([message.count("문제:") for message in deliveries], [4, 1, 1, 1])
+        self.assertEqual(deliveries[1], deliveries[2])
+        self.assertIn("[복구 확인]", deliveries[-1])
+        self.assertEqual(relay.handle_alert(
+            {"status": "firing", "alerts": [{"status": []}]}, "Bearer expected")[0], 400)
+
     def test_duplicate_firing_alert_with_same_fingerprint_is_suppressed(self):
         state = MemoryAlertStateStore()
         deliveries = []
