@@ -3116,6 +3116,26 @@ class RelayServiceTest(unittest.TestCase):
                 with self.assertRaises(TelegramPollingError):
                     ControlledTelegramClient(response).get_updates(None)
 
+    def test_retry_read_only_and_keep_offset(self):
+        from io import BytesIO
+        client = relay_main.TelegramClient("test")
+        with patch.object(relay_main.time, "sleep"), patch.object(relay_main, "urlopen") as call:
+            call.side_effect = [TimeoutError(), BytesIO(b'{"ok":true,"result":[]}'), TimeoutError()]
+            self.assertEqual(client.get_updates(22), [])
+            self.assertEqual([json.loads(c.args[0].data)["offset"] for c in call.call_args_list], [22, 22])
+            self.assertFalse(client.send_message("123", "test"))
+            self.assertEqual(call.call_count, 3)
+
+    def test_poll_throttling_uses_server_delay(self):
+        from io import BytesIO
+        error = HTTPError("test", 429, "", {}, BytesIO(b'{"parameters":{"retry_after":42}}'))
+        relay = RelayService(allowed_chat_id="123", k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
+        delays = []
+        with patch.object(relay_main, "urlopen", side_effect=[error, BytesIO(b'{"ok":true,"result":[]}')]):
+            run_polling(relay, relay_main.TelegramClient("test"), "123", max_cycles=2, sleep_fn=delays.append)
+        self.assertEqual(delays, [42])
+        self.assertTrue(relay.is_healthy())
+
     def test_empty_successful_poll_keeps_relay_healthy(self):
         relay = RelayService(allowed_chat_id="123", k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
 
