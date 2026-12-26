@@ -45,6 +45,13 @@ def need(value, reason='closed_bootstrap_check_failed'):
         raise SmokeError(reason)
 
 
+def write_private(path, contents):
+    """Create a new synthetic bootstrap input without a world-readable interval."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as stream:
+        stream.write(contents if isinstance(contents, bytes) else contents.encode("utf-8"))
+
+
 def canonical(value):
     return (json.dumps(value,sort_keys=True,indent=2)+'\n').encode()
 
@@ -255,11 +262,11 @@ class Fixture:
                     (bootstrap/filename).write_bytes((ROOT/'infra/k8s/ha-package/bootstrap_assets'/filename).read_bytes())
                 self.certificates(temporary,private,node,self.addresses[node])
                 if node=='a':self.original_a_certificate_sha256=hashlib.sha256((private/'server.crt').read_bytes()).hexdigest()
-                (private/'postgres-password').write_text(secrets.token_urlsafe(32))
-                (private/'repl.pgpass').write_text(''.join('ha-'+n+':5432:replication:ha_repl:'+passwords['ha_repl']+'\n' for n in ('a','b')))
+                write_private(private/'postgres-password', secrets.token_urlsafe(32))
+                write_private(private/'repl.pgpass', ''.join('ha-'+n+':5432:replication:ha_repl:'+passwords['ha_repl']+'\n' for n in ('a','b')))
                 self.stage(helper,bootstrap,'bootstrap-'+node);self.stage(helper,private,'private-'+node)
             initialize=temporary/'initialize';initialize.mkdir(mode=0o700)
-            (initialize/'config.json').write_bytes(canonical({'schema_version':1,'cluster':'synthetic_'+self.owner.replace('-',''),
+            write_private(initialize/'config.json', canonical({'schema_version':1,'cluster':'synthetic_'+self.owner.replace('-',''),
                 'source_commit':self.report['source_commit'],'plan_sha256':hashlib.sha256(self.owner.encode()).hexdigest(),
                 'broker_instance':hashlib.sha256((self.owner+':broker').encode()).hexdigest(),'passwords':passwords}))
             self.stage(helper,initialize,'init-a')
@@ -391,8 +398,8 @@ END $$;""",'ha')
             self.certificates(temporary,private,'a',addresses['a'])
             certificate=hashlib.sha256((private/'server.crt').read_bytes()).hexdigest()
             need(certificate!=self.original_a_certificate_sha256,'fresh_standby_certificate_required')
-            (private/'postgres-password').write_text(secrets.token_urlsafe(32))
-            (private/'repl.pgpass').write_text(''.join('ha-'+n+':5432:replication:ha_repl:'+self.synthetic_repl_password+'\n' for n in ('a','b')))
+            write_private(private/'postgres-password', secrets.token_urlsafe(32))
+            write_private(private/'repl.pgpass', ''.join('ha-'+n+':5432:replication:ha_repl:'+self.synthetic_repl_password+'\n' for n in ('a','b')))
             self.stage(helper,bootstrap,'bootstrap-a');self.stage(helper,private,'private-a');self.stage(helper,peer,'bootstrap-b')
         self.docker('exec',helper,'sh','-ceu','chown -R '+str(self.uid)+':'+str(self.gid)+
             ' /fixture; chmod 700 /fixture/*; chmod 600 /fixture/private-a/*; chmod 444 /fixture/bootstrap-*/*')
