@@ -927,8 +927,87 @@ SCRIPT_DIR=.
         self.assertEqual(daemon.count("Start-PersonalServerStack"), 0)
         self.assertEqual(supervisor.count("Start-PersonalServerStack"), 1)
         self.assertIn("Invoke-RecoveryCycle", daemon_loop)
-        self.assertIn("Start-Sleep -Seconds $RecoveryIntervalSeconds", daemon_loop)
+        self.assertIn("Wait-RecoveryInterval $resumeState $RecoveryIntervalSeconds", daemon_loop)
+        self.assertIn("$timer.Elapsed.TotalSeconds -lt $Seconds", SCRIPT)
         self.assertNotIn("Start-PersonalServerStack", daemon_loop)
+
+    def test_guest_resume_only_starts_inactive_tunnel_after_recovery(self):
+        helpers = SCRIPT[SCRIPT.index("function Invoke-GuestResumeProbe"):SCRIPT.index("function Wait-RecoveryInterval")]
+        self.assertNotIn("restart", helpers.lower())
+        self.assertNotIn("EmergencyReboot", helpers)
+        self.assertIn("Invoke-LegacyBootstrapAdmission", helpers)
+        fixture = r"""
+$ErrorActionPreference = 'Stop'
+$script:taskState = 'Running'
+$script:keep = 0
+$script:starts = 0
+$script:node = $false
+$script:inactive = $false
+$script:RecoveryStateDirty = $false
+$script:budget = $true
+function Get-ScheduledTask { @{ State = $script:taskState } }
+function Invoke-LegacyBootstrapAdmission($Action) { & $Action }
+function Assert-HaLegacyAllowed {}
+function Start-InitialKeepAlive([ref]$Dispatched) { $script:keep++; $Dispatched.Value = $allowStart }
+$allowStart=$true
+function Load-RecoveryFailureState {}
+function Test-RecoveryAttemptAvailable { $script:budget }
+function Register-RecoveryAttempt { $script:budget }
+function Test-PortalNodePort { $script:node }
+function Test-CloudflareTunnelService { $true }
+function Test-CloudflareTunnelRunning { $true }
+function Write-RecoveryEvent {}
+function Invoke-WslWithTimeout($Arguments,$Operation,[switch]$CaptureOutput) {
+    switch ($Operation) {
+        'Resume Caddy check' { return '200' }
+        'Confirm inactive tunnel' { return $script:inactive }
+        'Resume tunnel' {
+            if ($Arguments[-1] -notmatch 'inactive.*pgrep.*systemctl --user start') { throw 'unguarded' }
+            $script:starts++
+            return $true
+        }
+        default { throw 'unexpected command' }
+    }
+}
+$s = @{wasRunning=$false;stopped=0;pending=0}
+Invoke-GuestResumeProbe $s
+$taskState='Ready'
+Invoke-GuestResumeProbe $s
+if ($keep) {throw 'early'}
+Invoke-GuestResumeProbe $s
+Invoke-GuestResumeProbe $s
+if ($keep -ne 1) {throw 'keepalive'}
+$taskState='Running'
+Invoke-GuestResumeProbe $s
+$node=$true
+Invoke-GuestResumeProbe $s
+$inactive=$true
+$budget=$false
+Invoke-GuestResumeProbe $s
+$budget=$true
+$RecoveryStateDirty=$true
+Invoke-GuestResumeProbe $s
+if ($starts) {throw 'unsafe'}
+$RecoveryStateDirty=$false
+Invoke-GuestResumeProbe $s
+Invoke-GuestResumeProbe $s
+if ($starts -ne 1) {throw 'start count'}
+$taskState='Ready'
+Invoke-GuestResumeProbe $s
+$taskState='Running'
+Invoke-GuestResumeProbe $s
+if ($keep -ne 1 -or $starts -ne 2) {throw 'automatic return'}
+$taskState='Ready'
+$allowStart=$false
+Invoke-GuestResumeProbe $s
+Invoke-GuestResumeProbe $s
+$taskState='Running'
+Invoke-GuestResumeProbe $s
+if ($starts -ne 2 -or $s.pending) {throw 'dispatch refused'}
+"""
+        result = subprocess.run(["pwsh", "-NoProfile", "-Command", helpers + fixture],
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_daemon_continues_targeted_recovery_after_supervisor_bootstrap_failure(self):
         """An initial bootstrap exception must not prevent later targeted recovery cycles."""
