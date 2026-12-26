@@ -245,4 +245,8 @@ sudo -n k3s kubectl get jobs,pods -A -o json | python3 infra/k8s/tools/slo-job-s
 
 `ObservationArchiveCoveragePartial`은 검증 성공 상태에서 최신 파일의 결측이 10분 지속되면 경고함. 후속 파일이 온전하면 과거 결측 수는 남고 최신 결측 경보는 해제됨. 검증 실패·수집 단절·파일 누락으로 경보가 사라질 수도 있으므로 복구는 검증 성공과 최신 보존 날짜, 최신 결측 0, 의무 일자 누락 지표를 함께 대조함. 기존 `KubeJobFailed`와 무결성·누락·용량 경보는 유지함.
 
-운영 반영 시 기존 뉴스 대응 이미지 digest와 의무 시작일·누락 확인 구간을 유지해 `slo-observation-health.py --render`로 렌더링함. 승인 후 relay 매핑, 새 불변 코드 ConfigMap과 검증기 Deployment 참조, 최신 지표 수집, PrometheusRule 순으로 확인함. CronJob·PVC·Helm·일정은 변경하지 않음. 복구할 때 이전 Rule과 Deployment의 코드 참조·SHA를 복원하고 보존 파일은 유지함. 실제 운영 경보 발송과 후속 완전 수집은 별도 확인이 필요함.
+운영 반영 시 기존 뉴스 대응 이미지 digest와 의무 시작일·누락 확인 구간을 유지해 `slo-observation-health.py --render`로 렌더링함. 승인 후 relay 매핑, 새 불변 코드 ConfigMap과 검증기 Deployment 참조, 최신 지표 수집, PrometheusRule 순으로 확인함. CronJob·PVC·Helm·일정은 변경하지 않음. 복구할 때 이전 Rule과 Deployment의 코드 참조·SHA를 복원하고 보존 파일은 유지함. Telegram 수신과 후속 완전 수집은 경보 등록과 별도로 확인함.
+
+### 2026-12-26 N100 적용 확인
+
+[PR #780](https://github.com/Len-Yoon/personal-server/pull/780)의 릴레이, 검증기 코드와 경보를 적용함. Prometheus에서 검증 성공 1과 최신 부분 결측 1을 함께 확인함. 당시 최신 보존일은 2026-12-25 UTC이며 복제본 상태 미확인 표본 425개, 뉴스 미관측 1, 검색 미관측 0으로 확인됨. 승인된 누락 구간 외 필수 일자 누락은 0일임. 이 수치는 해당 시점의 기록이며 현재 상태는 지표를 다시 조회해야 함.

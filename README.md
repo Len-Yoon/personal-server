@@ -209,6 +209,8 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 **최근 7일 상태**는 [SLO 기준](docs/slo-baseline.md)에 따라 Grafana에서 확인합니다. N100의 Prometheus는 7일 또는 3GB 한도 중 먼저 도달한 기준으로 보관합니다. 관측이 끊긴 시간은 정상으로 간주하지 않습니다. 외부 접속은 HetrixTools의 Portal 기록과 함께 확인하세요.
 
+**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. 차량 백업은 완료 후 14일이 지난 성공 Pod만 하루 최대 5개 정리합니다. 백업 파일의 보존 기간은 그대로 유지합니다.
+
 **알림 묶음**은 Alertmanager에서 받은 경고를 발생과 복구로 나누고 같은 식별자의 중복을 제거합니다. 한 메시지에 최대 4건을 담고 전송에 성공한 묶음부터 기록합니다. 전송 직후 상태 저장이 실패하면 재시도 때 일부 알림이 중복될 수 있습니다. 서로 독립적인 감시 도구의 알림도 겹칠 수 있습니다.
 
 **외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`를 점검합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
