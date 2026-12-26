@@ -1,3 +1,4 @@
+from tests.private_fixture import write_fixture
 import os
 import shutil
 import subprocess
@@ -238,7 +239,7 @@ class PortalCutoverContractTest(unittest.TestCase):
             )
             fake_sudo.chmod(0o755)
             env_file = root / ".env"
-            env_file.write_text("\n".join(f"{key}={secret_value}" for key in (
+            write_fixture(env_file, "\n".join(f"{key}={secret_value}" for key in (
                 "DELETE_PASSWORD",
                 "FILE_MANAGER_PASSWORD",
                 "ADMIN_STATUS_PASSWORD",
