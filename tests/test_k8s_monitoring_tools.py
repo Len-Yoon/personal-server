@@ -1043,3 +1043,38 @@ class OpsDigestTest(unittest.TestCase):
             self.assertEqual(ops["record"](end, path), len(ops["SERVICES"]))
             self.assertEqual(list(json.loads(path.read_text())), [start.isoformat()])
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+
+class OpsImagesTest(unittest.TestCase):
+    def test_isolated_scan_and_unavailable_result(self):
+        import runpy
+        from unittest.mock import Mock
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        report = dict(SchemaVersion=2, Results=[dict(Vulnerabilities=[dict(Severity="HIGH")])])
+        execute = Mock(side_effect=["", json.dumps(report)])
+        with tempfile.TemporaryDirectory() as folder, patch.dict(ops["scan"].__globals__,
+                STATE=Path(folder), execute=execute), patch("shutil.disk_usage") as usage:
+            usage.return_value.free = 10 * 1024**3
+            self.assertEqual(ops["scan"]("docker/image", "test"), {"HIGH": 1, "CRITICAL": 0})
+            cmd = execute.call_args.args[0]
+            self.assertIn("--network=none", cmd)
+            self.assertIn("--offline-scan", cmd)
+            self.assertNotIn("docker.sock", " ".join(cmd))
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        with self.assertRaises(ValueError):
+            ops["summarize"]({"SchemaVersion": 2})
+
+    def test_failed_inventory_never_reports_clean(self):
+        import runpy
+        from unittest.mock import Mock
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(ops["main"].__globals__,
+                STATE=Path(folder), inventory=Mock(side_effect=OSError)):
+            self.assertEqual(ops["main"](), 2)
+            self.assertEqual(json.loads((Path(folder) / "images.json").read_text())["missing"], 1)
+
+    def test_replicas_cannot_substitute_missing_workloads(self):
+        import runpy
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        pod = dict(metadata=dict(ownerReferences=[dict(kind="ReplicaSet", controller=True, name="portal-web-abcdef")]))
+        self.assertEqual(ops["workloads"]([pod, pod]), {"portal-web"})
