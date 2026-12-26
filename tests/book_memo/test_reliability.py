@@ -13,6 +13,16 @@ from tests.book_memo import test_ui_contract
 
 
 class BookReliabilityTests(unittest.TestCase):
+    def test_logout_returns_only_to_local_library_pages(self):
+        with tempfile.TemporaryDirectory() as tmp, test_ui_contract.BookMemoUiContractTests().loaded_app(tmp) as app:
+            client = TestClient(app, headers={"Origin": "http://testserver"})
+            for path in ("/import", "/?page=2&tag=a%2Fb&favorites=true", "/books/12?trash_page=2#memo-trash"):
+                response = client.post("/auth/logout", data={"next_path": path}, follow_redirects=False)
+                self.assertEqual(response.headers["location"], path)
+            for path in ("//example.invalid", "/\\example.invalid", "/%2Fexample.invalid", "/unknown", "/books/bad"):
+                response = client.post("/auth/logout", data={"next_path": path}, follow_redirects=False)
+                self.assertEqual(response.headers["location"], "/")
+
     def test_yes24_toc_failure_is_a_safe_json_error_for_both_routes(self):
         with tempfile.TemporaryDirectory() as tmp, test_ui_contract.BookMemoUiContractTests().loaded_app(tmp) as app:
             from app.services import book_service as service
