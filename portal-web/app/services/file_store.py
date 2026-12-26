@@ -404,9 +404,13 @@ def _open_storage_item(relative_path: str) -> Iterator[int]:
 
 
 def _open_child_fd(parent_fd: int, name: str) -> int:
+    # O_NOFOLLOW protects only the final path component.
+    entry = os.path.basename(name)
+    if entry != name or entry in ("", ".", "..") or "\x00" in entry:
+        raise ValueError("허용되지 않는 경로입니다.")
     try:
         return os.open(
-            name,
+            entry,
             os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
             dir_fd=parent_fd,
         )

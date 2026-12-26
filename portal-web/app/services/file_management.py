@@ -240,7 +240,7 @@ def _metadata(fd):
 def _token(token):
     if not isinstance(token, str) or len(token) != 32 or any(c not in '0123456789abcdef' for c in token):
         raise ValueError('휴지통 항목을 확인해주세요.')
-    return token
+    return uuid.UUID(hex=token).hex
 
 
 def _tree_snapshot(fd, *, depth=0, budget=None):
@@ -299,7 +299,7 @@ def _trash_record_fd(fd, token, now, *, allow_incomplete=False):
 
 
 def _trash_record(root, token, now, *, allow_incomplete=False):
-    _token(token)
+    token = _token(token)
     fd = os.open(token, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
     try:
         return _trash_record_fd(fd, token, now, allow_incomplete=allow_incomplete)
@@ -342,7 +342,6 @@ def trash_page(*, page=1, page_size=50):
 
 def _purge_selection(root, item_id, older_than_days, before):
     if item_id is not None:
-        _token(item_id)
         items = [_trash_record(root, item_id, datetime.now(timezone.utc))]
         excluded = 0
     else:
@@ -404,9 +403,9 @@ def confirm_purge(confirmation):
         if not hmac.compare_digest(_selection_digest(items), payload['digest']):
             raise ValueError('휴지통 내용이 변경되었습니다. 미리보기를 다시 확인해주세요.')
         for item in items:
-            token = item['id']
             fd = None
             try:
+                token = _token(item['id'])
                 fd = os.open(token, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
                 # Recheck the item before mutating; external changes fail closed.
                 if _trash_record_fd(fd, token, datetime.now(timezone.utc))['_snapshot'] != item['_snapshot']:
@@ -438,8 +437,7 @@ def confirm_purge(confirmation):
 
 @file_store.storage_mutation
 def restore(token, new_name=''):
-    if len(token) != 32 or any(c not in '0123456789abcdef' for c in token):
-        raise ValueError('휴지통 항목을 확인해주세요.')
+    token = _token(token)
     with _trash_fd() as root:
         fd = os.open(token, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root)
         try:
