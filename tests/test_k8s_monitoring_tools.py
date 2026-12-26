@@ -992,3 +992,31 @@ class HostDiskNotificationPlanTests(unittest.TestCase):
                 module.plan(now, test_id=test_id)
         with self.assertRaises(ValueError):
             module.plan(now.replace(tzinfo=None))
+
+
+class CarRetentionTest(unittest.TestCase):
+    def test_retention(self):
+        import runpy
+        from unittest.mock import Mock
+        prune = runpy.run_path(str(TOOLS / "car-pod-retention.py"))["prune"]
+        api = Mock()
+        term = dict(exitCode=0, finishedAt="2026-10-01T00:00:00Z")
+        pod = dict(metadata=dict(name="car-care-backup-20261001", uid="a", namespace="personal-server",
+                   labels={"personal-server/backup-date": "2026-10-01", "personal-server/backup-stage": "car-care"}),
+                   spec=dict(restartPolicy="Never", containers=[dict(name="backup", command=[
+                       "/repo/car-care-worker/tools/automation/pod_runner.py"])]),
+                   status=dict(phase="Succeeded", containerStatuses=[dict(name="backup", state=dict(terminated=term))]))
+        api.call.return_value = dict(items=[pod])
+        now = datetime(2026, 10, 15, tzinfo=timezone.utc)
+        self.assertEqual(prune(api, now, False), (1, 0))
+        self.assertEqual(prune(api, now.replace(day=14), True), (0, 0))
+        api.get.return_value = dict(pod, metadata=dict(pod["metadata"], uid="b"))
+        self.assertEqual(prune(api, now, True), (1, 0))
+        api.get.return_value = pod
+        for phase in ("Failed", "Running"):
+            pod["status"]["phase"] = phase
+            self.assertEqual(prune(api, now, True), (0, 0))
+        api.delete_pod.assert_not_called()
+        pod["status"]["phase"] = "Succeeded"
+        self.assertEqual(prune(api, now, True), (1, 1))
+        api.delete_pod.assert_called_once_with("car-care-backup-20261001", "a")
