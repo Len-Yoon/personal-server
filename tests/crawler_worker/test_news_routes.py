@@ -228,6 +228,18 @@ class CrawlerWorkerNewsRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 307)
         self.assertEqual(response.headers["location"], "/")
 
+    def test_news_aliases_use_canonical_category_and_refresh(self):
+        app = self.load_app()
+        from fastapi.testclient import TestClient
+
+        with TestClient(app, follow_redirects=False) as client:
+            for path in ("/category", "/api/category"):
+                response = client.get("/news" + path, params={"category": "kr_it", "refresh": "true"})
+                self.assertEqual(response.headers["location"], path + "?category=KR_IT&refresh=true")
+                response = client.get("/news" + path, params={"category": "invalid&refresh=true"})
+                suffix = "&refresh=false" if path == "/api/category" else ""
+                self.assertEqual(response.headers["location"], path + "?category=KR_WORLD" + suffix)
+
     def test_category_route_uses_korean_collector(self):
         app = self.load_app()
         from fastapi.testclient import TestClient
