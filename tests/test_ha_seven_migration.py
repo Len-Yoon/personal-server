@@ -716,6 +716,46 @@ class NativeFrozenCaptureTests(unittest.TestCase):
             self.assertEqual(receive.call_args.kwargs, {"max_bytes": 100, "wire_bytes": len(body)})
             self.assertEqual(exchange("Bearer " + challenge, fail_ack=True), (200, b"", None))
 
+    def test_receiver_creates_only_new_files_under_the_pinned_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "incoming"
+            path.mkdir()
+            descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                path.rename(root / "original")
+                path.mkdir()
+                for name in ("..", "dir/file", str(root / "other")):
+                    with self.assertRaises(TransitionBlocked):
+                        frozen_transport._write_metadata(descriptor, name, b"invalid")
+                frozen_transport._write_metadata(descriptor, "audit.json", b"{}")
+                with self.assertRaisesRegex(TransitionBlocked, "destination_exists"):
+                    frozen_transport._write_metadata(descriptor, "audit.json", b"modified")
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    with frozen_transport._new_file(descriptor, "partial.blob") as output:
+                        output.write(b"partial")
+                        self.assertFalse((root / "original/partial.blob").exists())
+                        raise ValueError("incomplete")
+                self.assertEqual([p.name for p in (root / "original").iterdir()], ["audit.json"])
+                self.assertEqual((root / "original/audit.json").read_bytes(), b"{}")
+                self.assertEqual(list(path.iterdir()), [])
+            finally:
+                os.close(descriptor)
+
+    def test_source_catalog_uses_only_existing_regular_children(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            leaf = root / "first.blob"
+            leaf.write_bytes(b"fixture")
+            (root / "link.blob").symlink_to(leaf)
+            (root / "folder").mkdir()
+            files = frozen_transport._source_files(root)
+            (root / "later.blob").write_bytes(b"new")
+            self.assertEqual(frozen_transport._source_path(files, {"file": leaf.name}), leaf)
+            for name in ("link.blob", "folder", "later.blob", "missing.blob"):
+                with self.subTest(name=name), self.assertRaises(TransitionBlocked):
+                    frozen_transport._source_path(files, {"file": name})
+
     def test_frozen_transfer_rejects_tampering_before_publishing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

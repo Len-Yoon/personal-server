@@ -16,7 +16,7 @@ from ha_runtime.config import SERVICES
 from ha_runtime.seven_capture import stamp
 from ha_runtime.seven_migration import MigrationRejected, read_verified
 
-from .frozen_transport import NAME, _catalog, _publish
+from .frozen_transport import NAME, _catalog, _publish, _source_files, _source_path
 from .legacy_writers import TransitionBlocked, _need
 
 
@@ -323,7 +323,8 @@ def _fsync_directory(path):
 
 def _copy_frozen_entry(source, temporary, entry, pins, *, metadata=False):
     _need(source.lstat().st_uid == 0, "guest_restore_root_frozen_source_required")
-    descriptor = os.open(temporary / entry["file"], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    _need(source.name == entry["file"] and NAME.fullmatch(source.name), "guest_restore_filename_invalid")
+    descriptor = os.open(temporary / source.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "wb") as output:
         if metadata:
             raw = read_verified(source, entry["sha256"], entry["bytes"])
@@ -347,6 +348,7 @@ def stage_frozen(pins, source, stage):
         _directory(source, 0)
         _directory(stage, 0)
         _need(not os.path.lexists(destination), "guest_restore_frozen_stage_exists")
+        files = _source_files(source)
         manifest_file = source / "manifest.json"
         raw = _read(manifest_file, 0, digest=pins.manifest_sha256)
         _validate_manifest(pins, json.loads(raw))
@@ -356,10 +358,10 @@ def stage_frozen(pins, source, stage):
                                "sha256": pins.manifest_sha256, "bytes": len(raw)}, pins, metadata=True)
 
             def metadata(entry):
-                return _copy_frozen_entry(source / entry["file"], temporary, entry, pins, metadata=True)
+                return _copy_frozen_entry(_source_path(files, entry), temporary, entry, pins, metadata=True)
 
             for entry in _catalog(raw, metadata):
-                _copy_frozen_entry(source / entry["file"], temporary, entry, pins)
+                _copy_frozen_entry(_source_path(files, entry), temporary, entry, pins)
             os.chown(temporary, pins.uid, pins.gid)
             _fsync_directory(temporary)
             _publish(temporary, destination)
