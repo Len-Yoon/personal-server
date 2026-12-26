@@ -1,5 +1,4 @@
 """Browser sessions and password attempt limits for the trade dashboard."""
-import hashlib
 import hmac
 import secrets
 from collections import OrderedDict, deque
@@ -15,10 +14,12 @@ MAX_TRACKED_CLIENTS = 1024
 _sessions: dict[str, tuple[float, bytes]] = {}
 _failures: OrderedDict[str, deque[float]] = OrderedDict()
 _lock = Lock()
+# Rotation tag for in-memory sessions only. Restarting discards sessions and key.
+_SESSION_KEY = secrets.token_bytes(32)
 
 
 def _password_key(password: str) -> bytes:
-    return hashlib.sha256(password.encode()).digest()
+    return hmac.digest(_SESSION_KEY, password.encode("utf-8"), "sha256")
 
 
 def login(client: str, candidate: str, password: str) -> tuple[str, int]:
