@@ -17,6 +17,8 @@ _EXPRESSIONS = {
         ' and on(host,volume) ((time() - personal_server_host_disk_sample_timestamp_seconds'
         '{host="windows",volume="C:"} >= 0) <= 2100))'
     ),
+    "memory_psi": "100 * max(rate(node_pressure_memory_stalled_seconds_total[5m]))",
+    "io_psi": "100 * max(rate(node_pressure_io_stalled_seconds_total[5m]))",
     "restarts": 'sum(increase(kube_pod_container_status_restarts_total{namespace="personal-server"}[15m]))',
 }
 QUERY = " or ".join(
@@ -86,6 +88,8 @@ CAUSES = {
     "cpu": (90, "CPU 과부하"),
     "memory": (90, "메모리 부족"),
     "disk": (90, "디스크 공간 부족"),
+    "memory_psi": (2, "메모리 대기 증가"),
+    "io_psi": (10, "디스크 입출력 지연"),
     "restarts": (3, "서비스 반복 재시작"),
 }
 
@@ -104,6 +108,7 @@ def diagnose(client) -> tuple[str, list[str]]:
     codes = [key for key, (threshold, _) in CAUSES.items() if values.get(key, 0) >= threshold]
     return (
         f"노드 사용률 | CPU(5분) {percent('cpu')} · 메모리 {percent('memory')}\nWindows C: 디스크 사용률 {percent('disk')}\n"
+        f"전체 대기율(5분) | 메모리 {percent('memory_psi')} · 입출력 {percent('io_psi')}\n"
         f"서비스 컨테이너 재시작(15분) {count}\n추정 원인: {hypothesis(codes)}"
     ), codes
 

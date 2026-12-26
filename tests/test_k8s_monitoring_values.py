@@ -197,9 +197,25 @@ class MonitoringValuesContractTests(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_n100_pressure_rules_with_promtool(self):
+        promtool = find_promtool()
+        documents = yaml.safe_load_all((ROOT / "infra/k8s/monitoring/n100-pressure.yaml").read_text())
+        manifest = next(doc for doc in documents if doc and doc["kind"] == "PrometheusRule")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / "n100-pressure.rules.yaml").write_text(
+                yaml.safe_dump({"groups": manifest["spec"]["groups"]}, allow_unicode=True)
+            )
+            fixture = base / "n100-pressure.test.yaml"
+            shutil.copyfile(ROOT / "tests/fixtures/n100-pressure.test.yaml", fixture)
+            result = subprocess.run([promtool, "test", "rules", str(fixture)], cwd=base,
+                                    capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_missing_promtool_fails_when_ci_requires_it(self):
         with patch.dict(os.environ, {"REQUIRE_PROMTOOL": "1"}, clear=True), patch.object(shutil, "which", return_value=None):
-            for test in (self.test_disk_rules_evaluate_threshold_duration_and_recovery_with_promtool,
+            for test in (self.test_n100_pressure_rules_with_promtool,
+                         self.test_disk_rules_evaluate_threshold_duration_and_recovery_with_promtool,
                          self.test_host_disk_rules_and_expiring_notification_evaluate_with_promtool):
                 with self.subTest(test=test.__name__), self.assertRaisesRegex(AssertionError, "must not be skipped"):
                     test()
@@ -288,7 +304,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertFalse(container.get("volumeDevices"))
         self.assertFalse(any("hostPort" in port for port in container["ports"]))
         collector_args = [arg for arg in container["args"] if arg.startswith("--collector.")]
-        self.assertEqual(collector_args, ["--collector.disable-defaults", "--collector.cpu", "--collector.meminfo"])
+        self.assertEqual(collector_args, ["--collector.disable-defaults", "--collector.cpu", "--collector.meminfo", "--collector.pressure"])
         self.assertIn("--path.procfs=/proc", container["args"])
         self.assertIn("--path.sysfs=/sys", container["args"])
         self.assertFalse(any(arg.startswith("--path.rootfs") for arg in container["args"]))

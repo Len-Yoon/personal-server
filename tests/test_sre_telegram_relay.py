@@ -719,6 +719,17 @@ class IncidentDiagnosticsTests(unittest.TestCase):
         self.assertLessEqual(request.call_args.kwargs["timeout"], 0.5)
 
     @patch("app.incident_diagnostics.urlopen")
+    def test_pressure_warnings_report_stalls_without_forwarding_labels(self, request):
+        request.return_value.__enter__.return_value.read.return_value = self.response(
+            memory_psi="2.3", io_psi="14", memory="86")
+        status, message = self.notify("N100MemoryPressureWarning", "N100DiskIOPressureWarning")
+        self.assertEqual(status, 200)
+        for part in ("메모리 사전 경보", "디스크 입출력 사전 경보", "메모리 2.3% · 입출력 14.0%",
+                     "메모리 대기 증가·디스크 입출력 지연 가능성"):
+            self.assertIn(part, message)
+        self.assertNotIn("hidden-", message)
+
+    @patch("app.incident_diagnostics.urlopen")
     def test_invalid_or_missing_samples_never_imply_normal_or_cause(self, request):
         request.return_value.__enter__.return_value.read.return_value = self.response(
             cpu="NaN", memory="101", disk="3", restarts="-4")

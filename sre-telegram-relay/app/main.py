@@ -53,6 +53,8 @@ _PVC_BACKUP_WARNING_AT: dict[tuple[str, str, int | None], float] = {}
 MAX_QUARTERLY_AUDIT_DELIVERED_RUN_IDS = 128
 ALERT_STATE_TTL_SECONDS = 4 * 60 * 60
 ALERT_PRESENTATIONS = {
+    "N100MemoryPressureWarning": ("N100 메모리 사전 경보", "가용량 15% 미만 또는 전체 대기율 2% 초과가 5분 지속되면 서비스가 지연될 수 있음"),
+    "N100DiskIOPressureWarning": ("N100 디스크 입출력 사전 경보", "전체 대기율 10% 초과가 5분 지속되면 읽기와 쓰기가 지연될 수 있음"),
     "N100DiskExhaustionPredicted": ("N100 디스크 공간 소진 예상", "현재 추세가 지속되면 데이터 저장이 실패할 수 있음"),
     "PortalLatencyRegression": ("Portal 응답 속도 저하", "평소보다 화면이 늦게 열릴 수 있음"),
     "PortalObservationGap": ("서비스 관측 공백", "Portal·뉴스·배포 중 일부 상태를 확인할 수 없음"),
@@ -81,6 +83,8 @@ ALERT_PRESENTATIONS = {
     "ObservationArchiveQuotaNearFull": ("관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음"),
 }
 ALERT_TARGETS_BY_NAME = {
+    "N100MemoryPressureWarning": "N100 메모리",
+    "N100DiskIOPressureWarning": "N100 디스크 입출력",
     "N100DiskExhaustionPredicted": "N100 디스크",
     "PortalLatencyRegression": "Portal",
     "PortalObservationGap": "서비스 관측",
