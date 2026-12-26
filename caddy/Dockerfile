@@ -1,11 +1,12 @@
 FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS builder
 
-RUN GOTOOLCHAIN=go1.27.4 xcaddy build v2.11.9 \
+RUN GOTOOLCHAIN=go1.27.5 xcaddy build v2.11.9 \
     --with github.com/caddy-dns/cloudflare@a8737d095ad5a48ca031cea6ab704057dbc2d250 \
     --replace github.com/smallstep/certificates=github.com/smallstep/certificates@v0.30.3-0.20261105213751-6d5a251fbe01 \
     --replace go.step.sm/crypto=go.step.sm/crypto@v0.92.0 \
     --replace go.opentelemetry.io/otel/sdk/log=go.opentelemetry.io/otel/sdk/log@v1.47.0 \
-    --replace golang.org/x/net=golang.org/x/net@v0.62.0
+    --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+    --replace golang.org/x/net=golang.org/x/net@v0.64.0
 
 FROM caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
 
