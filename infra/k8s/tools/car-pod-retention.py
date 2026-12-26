@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import re
 import runpy
 
 SCHEDULE = Path(__file__).resolve().parents[3] / "car-care-worker/tools/automation/schedule.py"
@@ -26,7 +27,10 @@ def eligible(pod, now):
             and spec["restartPolicy"] == "Never"
             and len(spec["containers"]) == len(containers) == 1
             and spec["containers"][0]["name"] == containers[0]["name"] == "backup"
-            and spec["containers"][0]["command"][-1] == "/repo/car-care-worker/tools/automation/pod_runner.py"
+            and spec["containers"][0]["command"] == [
+                "python3", "-I", "-B", "/repo/car-care-worker/tools/automation/pod_runner.py"]
+            and re.fullmatch(r"docker.io/library/personal-server-portal-pvc-backup@sha256:[a-f0-9]{64}",
+                             spec["containers"][0]["image"])
             and exit_info["exitCode"] == 0 and end <= now - timedelta(days=14)
         )
     except (KeyError, IndexError, ValueError, TypeError):

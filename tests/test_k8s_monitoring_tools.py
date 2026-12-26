@@ -1003,8 +1003,9 @@ class CarRetentionTest(unittest.TestCase):
         term = dict(exitCode=0, finishedAt="2026-10-01T00:00:00Z")
         pod = dict(metadata=dict(name="car-care-backup-20261001", uid="a", namespace="personal-server",
                    labels={"personal-server/backup-date": "2026-10-01", "personal-server/backup-stage": "car-care"}),
-                   spec=dict(restartPolicy="Never", containers=[dict(name="backup", command=[
-                       "/repo/car-care-worker/tools/automation/pod_runner.py"])]),
+                   spec=dict(restartPolicy="Never", containers=[dict(name="backup",
+                       image="docker.io/library/personal-server-portal-pvc-backup@sha256:" + "a"*64,
+                       command=["python3", "-I", "-B", "/repo/car-care-worker/tools/automation/pod_runner.py"])]),
                    status=dict(phase="Succeeded", containerStatuses=[dict(name="backup", state=dict(terminated=term))]))
         api.call.return_value = dict(items=[pod])
         now = datetime(2026, 10, 15, tzinfo=timezone.utc)
@@ -1020,3 +1021,7 @@ class CarRetentionTest(unittest.TestCase):
         pod["status"]["phase"] = "Succeeded"
         self.assertEqual(prune(api, now, True), (1, 1))
         api.delete_pod.assert_called_once_with("car-care-backup-20261001", "a")
+        api.call.return_value = dict(items=[pod] * 6)
+        self.assertEqual(prune(api, now, True), (6, 5))
+        pod["spec"]["containers"][0]["command"][0] = "other"
+        self.assertEqual(prune(api, now, True), (0, 0))
