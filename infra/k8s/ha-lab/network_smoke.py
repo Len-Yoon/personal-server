@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+PG_ADDRESSES=('172.29.241.10','172.29.241.11')
 ROOT=Path(__file__).resolve().parents[3]
 SOURCES=('infra/k8s/ha-lab/network_smoke.py','infra/k8s/ha_runtime/__init__.py',
          'infra/k8s/ha_runtime/config.py','infra/k8s/ha_runtime/db.py','infra/k8s/ha_runtime/proof.py','infra/k8s/ha_runtime/enforcement.py',
@@ -47,12 +48,12 @@ def install():
     receipt.update(schema_version=3,action='activate-ha',authority_kind='installed-runtime',
                    installed_at=(datetime.now(timezone.utc)-timedelta(days=30)).isoformat().replace('+00:00','Z'),nodes={'A':'ha-a','B':'ha-b'})
     write(authority/'receipt.json',receipt)
-    policy=dict(schema_version=1,pg_a=dict(host='172.29.241.10',port=5432),pg_b=dict(host='172.29.241.11',port=5432))
+    policy=dict(schema_version=1,pg_a=dict(host=PG_ADDRESSES[0],port=5432),pg_b=dict(host=PG_ADDRESSES[1],port=5432))
     write(authority/'targets.json',policy)
 
 
-def echo(port):
-    server=socket.socket();server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);server.bind(('0.0.0.0',port));server.listen()
+def echo(port, address='127.0.0.1'):
+    server=socket.socket();server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);server.bind((address,port));server.listen()
     def serve(client):
         with client:
             while data:=client.recv(16384):client.sendall(data)
@@ -76,7 +77,10 @@ def linux(mode):
     elif mode=='init':
         for path,uid,gid in (('/run/ha-network',10003,10001),('/run/ha-network/book-memo',10003,10001),('/run/ha-ingress',10001,10004)):
             Path(path).mkdir(exist_ok=True);os.chown(path,uid,gid);os.chmod(path,0o750)
-    elif mode=='pg':echo(5432)
+    elif mode=='pg':
+        address = socket.gethostbyname(socket.gethostname())
+        need(address in PG_ADDRESSES)
+        echo(5432, address)
     elif mode=='gateway':
         for port in (8443,8444):threading.Thread(target=echo,args=(port,),daemon=True).start()
         policy=Path('/fixture/targets.json');instance=gateway.SocketGateway(str(policy),hashlib.sha256(policy.read_bytes()).hexdigest())
@@ -161,7 +165,7 @@ def host(directory,context):
         args=['create','--label',fixture.label,'--network','none','--read-only']
         for mount in whole:args+=['--mount',mount]
         initializer=create('container',*args,image,'python','/source/infra/k8s/ha-lab/network_smoke.py','--linux','init');docker('start','-a',initializer)
-        for ip in ('172.29.241.10','172.29.241.11'):run('pg',network=network,detached=True,extra=('--ip',ip))
+        for ip in PG_ADDRESSES:run('pg',network=network,detached=True,extra=('--ip',ip))
         gateway_id=run('gateway',network=network,user='10003:10001',mounts=whole[:1],detached=True)
         for _ in range(100):
             if docker('exec',gateway_id,'python','-c',"from pathlib import Path;print(Path('/run/ha-network/book-memo/broker.sock').is_socket())")=='True':break
