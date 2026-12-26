@@ -1,3 +1,4 @@
+from tests.private_fixture import write_fixture
 import os
 import subprocess
 import tempfile
@@ -28,8 +29,7 @@ class TransitionRunnerInstallToolsTests(unittest.TestCase):
             secret = "rclone-config-passphrase=do-not-print\n"
             for name in ("rclone-config", "rclone-config-passphrase", "age-identity"):
                 path = credential_dir / f"{name}.cred"
-                path.write_text(secret, encoding="utf-8")
-                path.chmod(0o600)
+                write_fixture(path, secret)
             environment = os.environ.copy()
             environment["TRANSITION_PREFLIGHT_CREDENTIAL_DIR"] = str(credential_dir)
             result = self.run_tool(PREFLIGHT, env=environment)

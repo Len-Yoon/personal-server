@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
+from tests.private_fixture import write_fixture
 import hashlib
 import io
 import json
@@ -1640,10 +1641,10 @@ foreach ($case in $cases) {
                 "if [ \"$1\" = network ] && [ \"$2\" = inspect ]; then echo 172.17.0.1; fi\n",
                 encoding="utf-8",
             )
-            (fake_bin / "sudo").write_text(secret_reader_fixture(), encoding="utf-8")
+            write_fixture(fake_bin / "sudo", secret_reader_fixture(), executable=True)
             (fake_bin / "curl").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             for tool in fake_bin.iterdir():
-                tool.chmod(0o755)
+                tool.chmod(0o700)
 
             result = subprocess.run(
                 ["bash", str(bootstrap_fixture(root)), str(root)],

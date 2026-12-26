@@ -1,4 +1,5 @@
 """Execute production entrypoint functions with isolated command boundaries."""
+from tests.private_fixture import write_fixture
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,18 @@ def secret_reader_fixture():
     return ("#!" + sys.executable + "\nimport sys,json\n" +
             f"deployment={deployment!r}\nsecret={secret!r}\n" +
             "print(json.dumps(deployment if 'deployment' in sys.argv else secret))\n")
+
+
+class PrivateFixtureTests(unittest.TestCase):
+    def test_owner_only_and_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for executable, mode in ((False, 0o600), (True, 0o700)):
+                path = Path(directory) / str(mode)
+                write_fixture(path, "fixture", executable=executable)
+                self.assertEqual(path.stat().st_mode & 0o777, mode)
+                with self.assertRaises(FileExistsError):
+                    write_fixture(path, "replacement")
+                self.assertEqual(path.read_text(), "fixture")
 
 
 class AuthEntrypointTests(unittest.TestCase):
@@ -44,8 +57,7 @@ class AuthEntrypointTests(unittest.TestCase):
             )
             for name in ("sudo", "docker"):
                 path = bin_dir / name
-                path.write_text(boundary)
-                path.chmod(0o755)
+                write_fixture(path, boundary, executable=True)
             env = dict(os.environ)
             env.pop(KEY, None)
             env.update(PATH=str(bin_dir) + os.pathsep + env["PATH"], CALLS=str(root / "calls"),

@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import vm from "node:vm";
 import test from "node:test";
+import {inlineScript} from "./inline_script.mjs";
 import {randomUUID} from "node:crypto";
 
 const service = process.env.MEMO_DRAFT_SERVICE;
@@ -279,7 +280,7 @@ test("latest draft write failure after a deferred 401 blocks login navigation", 
 test("existing delete handlers preserve dirty drafts before 401 and login HTML redirects", async () => {
     for (const templatePath of ["home", service === "book-memo" ? "book_detail" : "video_detail"]) {
         const template = readFileSync(resolve(service, `app/templates/${templatePath}.html`), "utf8");
-        const inline = template.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+        const inline = inlineScript(template);
         const redirect = inline.match(/const redirectToWriteLogin = \(\) => \{[\s\S]*?\n\};/)?.[0];
         const deletion = inline.slice(inline.indexOf('document.querySelectorAll(".protected-delete-form")'));
         for (const loginHtml of [false, true]) {

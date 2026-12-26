@@ -226,7 +226,8 @@ def linux_main():
         password=secrets.token_urlsafe(32)
         admin.execute(sql.SQL('CREATE ROLE effect_broker LOGIN NOINHERIT PASSWORD {}').format(sql.Literal(password)))
         pgpass=Path('/fixture/effect-broker.pgpass')
-        pgpass.write_text('ha-a:5432:ha:effect_broker:'+password+'\nha-b:5432:ha:effect_broker:'+password+'\n');pgpass.chmod(0o600)
+        from run import write_private
+        write_private(pgpass, 'ha-a:5432:ha:effect_broker:'+password+'\nha-b:5432:ha:effect_broker:'+password+'\n')
         primary=dict(endpoint,user='effect_broker',passfile=str(pgpass))
         peer=dict(primary,host='ha-b')
         cluster,system_id=admin.execute('SELECT c.cluster,(SELECT system_identifier::text FROM pg_control_system()) FROM ha.control c WHERE singleton=1').fetchone()

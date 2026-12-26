@@ -27,11 +27,17 @@ def _entry(value, names, maximum):
     _need(type(value) is dict and set(value) == {"file", "sha256", "bytes"},
           "frozen_transport_descriptor_invalid")
     name, digest, size = value["file"], value["sha256"], value["bytes"]
-    _need(type(name) is str and NAME.fullmatch(name) and name not in names
-          and type(digest) is str and HEX.fullmatch(digest) and type(size) is int and 0 <= size <= maximum,
+    # All send, receive and restore paths consume the same validated snapshot.
+    # Never join a path directly from the mutable wire descriptor.
+    match = NAME.fullmatch(name) if type(name) is str else None
+    if not match or os.path.basename(name) != name:
+        raise TransitionBlocked("frozen_transport_descriptor_invalid")
+    leaf = match.group(0)
+    _need(leaf not in names and type(digest) is str and HEX.fullmatch(digest)
+          and type(size) is int and 0 <= size <= maximum,
           "frozen_transport_descriptor_invalid")
-    names.add(name)
-    return value
+    names.add(leaf)
+    return {"file": leaf, "sha256": digest, "bytes": size}
 
 
 def _catalog(raw, metadata):

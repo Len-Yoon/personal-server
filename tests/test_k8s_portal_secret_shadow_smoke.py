@@ -1,3 +1,4 @@
+from tests.private_fixture import write_fixture
 import re
 import os
 import subprocess
@@ -90,7 +91,7 @@ class PortalSecretShadowSmokeContractTest(unittest.TestCase):
             )
             fake_sudo.chmod(0o755)
             env_file = Path(directory) / ".env"
-            env_file.write_text("\n".join(f"{key}={secret_value}" for key in (
+            write_fixture(env_file, "\n".join(f"{key}={secret_value}" for key in (
                 "DELETE_PASSWORD", "FILE_MANAGER_PASSWORD", "ADMIN_STATUS_PASSWORD", "FILE_MANAGER_ACCESS_PASSWORD"
             )))
             result = subprocess.run(

@@ -300,7 +300,7 @@ class GraphTests(unittest.TestCase):
                 commands.append(args)
                 if "api-resources" in args:
                     return b"namespaces\nwidgets.example.invalid\n"
-                if "customresourcedefinitions.apiextensions.k8s.io" in args:
+                if any(arg == "customresourcedefinitions.apiextensions.k8s.io" for arg in args):
                     return json.dumps({"items": [{"spec": {"names": {"plural": "widgets", "kind": "Widget"}, "group": "example.invalid"}}]}).encode()
                 return json.dumps({"items": [namespace]}).encode()
         result = graph.collect_kubernetes(FakeBudget())

@@ -1,3 +1,4 @@
+from tests.private_fixture import write_fixture
 import os
 import subprocess
 import tempfile
@@ -75,8 +76,7 @@ esac
 
     @staticmethod
     def write_fake(path, text):
-        path.write_text(text, encoding="utf-8")
-        path.chmod(0o755)
+        write_fixture(path, text, executable=True)
 
     def test_preflight_checks_only_secret_key_names_and_rwo_pvc_contract(self):
         result, calls = self.run_tool("--preflight")

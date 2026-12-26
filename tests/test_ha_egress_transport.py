@@ -23,6 +23,26 @@ from ha_egress.server import BrokerServer
 from ha_runtime import config as runtime_config
 
 
+class EchoBindingTest(unittest.TestCase):
+    def test_only_fixture_addresses_are_used(self):
+        import runpy
+        smoke = runpy.run_path(str(ROOT / "infra/k8s/ha-lab/network_smoke.py"))
+        with patch.object(smoke["socket"], "socket") as server:
+            server.return_value.accept.side_effect = StopIteration
+            for port in (8003, 8443, 8444):
+                with self.assertRaises(StopIteration):
+                    smoke["echo"](port)
+                server.return_value.bind.assert_called_with(("127.0.0.1", port))
+            for address in smoke["PG_ADDRESSES"]:
+                with patch.object(smoke["socket"], "gethostbyname", return_value=address):
+                    with self.assertRaises(StopIteration):
+                        smoke["linux"]("pg")
+                    server.return_value.bind.assert_called_with((address, 5432))
+            with patch.object(smoke["socket"], "gethostbyname", return_value="192.0.2.1"):
+                with self.assertRaises(AssertionError):
+                    smoke["linux"]("pg")
+
+
 class ActivationBindingTest(unittest.TestCase):
     def test_enforced_activation_requires_signed_effect_endpoint_and_plan_binding(self):
         effects = {"url": "https://fixture-broker:8443", "ca": "/fixture/ca", "certificate": "/fixture/cert",

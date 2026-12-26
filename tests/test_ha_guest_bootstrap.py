@@ -213,6 +213,15 @@ class BootstrapSmokeBoundaryTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('closed_bootstrap_smoke',ROOT/'infra/k8s/ha-lab/bootstrap_smoke.py')
         cls.smoke=importlib.util.module_from_spec(spec);spec.loader.exec_module(cls.smoke)
 
+    def test_synthetic_inputs_are_private_from_creation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, payload in (("fixture", "example"), ("fixture.json", b"{}")):
+                path = Path(directory) / name
+                self.smoke.write_private(path, payload)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                with self.assertRaises(FileExistsError):
+                    self.smoke.write_private(path, payload)
+
     def fixture(self,output):
         return self.smoke.Fixture('colima-codex-ha-0123abcd','owned-daemon','sha256:'+'1'*64,
                                   'sha256:'+'2'*64,output)

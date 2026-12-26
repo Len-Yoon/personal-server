@@ -1,3 +1,4 @@
+from tests.private_fixture import write_fixture
 import json
 import os
 import sqlite3
@@ -598,7 +599,7 @@ class CrawlerWorkerPrepareTests(unittest.TestCase):
                    "binder": None,
                    "binder_get_count": 0,
                    "pvc_bound": False}
-        (base / "fixture").write_text(json.dumps(fixture))
+        write_fixture(base / "fixture", json.dumps(fixture))
         (base / "calls").touch()
         mock = r'''import json, os, pathlib, sys
 base = pathlib.Path(os.environ["PREPARE_FIXTURE"])
