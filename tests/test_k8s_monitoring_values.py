@@ -309,8 +309,9 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertNotIn("initContainers", pod)
         self.assertEqual(len(pod["containers"]), 1)
         container = pod["containers"][0]
-        self.assertRegex(container["image"], r"^quay\.io/prometheus/node-exporter:[^@]+@sha256:[0-9a-f]{64}$")
-        self.assertEqual(container["image"], "quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3")
+        self.assertRegex(container["image"], r"^docker\.io/library/personal-server-node-exporter:[^@]+@sha256:[0-9a-f]{64}$")
+        self.assertEqual(container["imagePullPolicy"], "Never")
+        self.assertEqual(container["image"], "docker.io/library/personal-server-node-exporter:patch-782@sha256:7479fd37bb747358dcc7218d2816b0173b819b71db3c5fe4b904eedc793a810f")
         security = container["securityContext"]
         self.assertIs(security["readOnlyRootFilesystem"], True)
         self.assertIs(security["runAsNonRoot"], True)

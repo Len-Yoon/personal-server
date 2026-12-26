@@ -1,7 +1,7 @@
 alertmanager:
   enabled: false
 
-# Keep the full Helm exporter disabled on WSL2. CPU/memory-only collection is
+# Keep the full Helm exporter disabled on WSL2. CPU, memory and PSI collection is
 # independently managed by node-exporter.n100.yaml without any host mounts.
 nodeExporter:
   enabled: false
