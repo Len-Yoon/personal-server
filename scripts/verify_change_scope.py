@@ -54,6 +54,7 @@ POLICY_MAINTENANCE_FILES = {
     "scripts/setup-local-test-venvs.py",
     "scripts/summarize_token_measurements.py",
     "scripts/windows-bootstrap.ps1",
+    "scripts/windows-mt4-watchdog.ps1",
 }
 HOST_MAINTENANCE_FILES = {"scripts/maintenance.py"}
 RUNTIME_STATE_POLICY_FILES = {

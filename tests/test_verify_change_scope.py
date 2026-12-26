@@ -162,6 +162,11 @@ class VerifyChangeScopeTests(unittest.TestCase):
         self.assertEqual(evidence["required_checks"], ["maintenance"])
         self.assertEqual(evidence["unclassified_files"], [])
 
+    def test_mt4_watchdog_requires_maintenance(self):
+        code, evidence = run_scope("scripts/windows-mt4-watchdog.ps1", executed_checks=())
+        self.assertEqual(code, 2)
+        self.assertEqual(evidence["missing_checks"], ["maintenance"])
+
     def test_windows_bootstrap_powershell_requires_maintenance_check(self):
         code, evidence = run_scope("scripts/windows-bootstrap.ps1", executed_checks=())
 
