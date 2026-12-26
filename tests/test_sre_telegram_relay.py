@@ -3132,8 +3132,8 @@ class RelayServiceTest(unittest.TestCase):
         relay = RelayService(allowed_chat_id="123", k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
         delays = []
         with patch.object(relay_main, "urlopen", side_effect=[error, BytesIO(b'{"ok":true,"result":[]}')]):
-            run_polling(relay, relay_main.TelegramClient("test"), "123", max_cycles=2, sleep_fn=delays.append)
-        self.assertEqual(delays, [42])
+            run_polling(relay, relay_main.TelegramClient("test"), "123", max_cycles=2, sleep_fn=lambda t: delays.append((t, relay.is_healthy())))
+        self.assertEqual(delays, [(42, True)])
         self.assertTrue(relay.is_healthy())
 
     def test_empty_successful_poll_keeps_relay_healthy(self):

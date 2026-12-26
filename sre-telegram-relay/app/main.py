@@ -1087,7 +1087,7 @@ class TelegramClient:
                                 body = _decode_object(exc.read(8192))
                                 wait = body["parameters"]["retry_after"]
                                 if type(wait) is int and wait > 0:
-                                    raise PollRateLimit(min(wait, 300)) from None
+                                    raise PollRateLimit(min(wait, 86400)) from None
                             except (OSError, ValueError, KeyError, TypeError):
                                 pass
                 LOGGER.warning("telegram_http_request_failed method=%s error_type=%s",
@@ -1249,7 +1249,8 @@ def run_polling(
         else:
             if not polling_failed and consecutive_failures == 0:
                 LOGGER.warning("telegram_delivery_failed reason=send_message_rejected")
-            relay.mark_unhealthy()
+            if not retry_after:
+                relay.mark_unhealthy()
             consecutive_failures += 1
             delay = max(retry_after, min(2 ** min(consecutive_failures - 1, 5), 30))
         if max_cycles is not None and cycles >= max_cycles:
