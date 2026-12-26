@@ -729,8 +729,14 @@ class NativeFrozenCaptureTests(unittest.TestCase):
                     with self.assertRaises(TransitionBlocked):
                         frozen_transport._write_metadata(descriptor, name, b"invalid")
                 frozen_transport._write_metadata(descriptor, "audit.json", b"{}")
-                with self.assertRaises(FileExistsError):
+                with self.assertRaisesRegex(TransitionBlocked, "destination_exists"):
                     frozen_transport._write_metadata(descriptor, "audit.json", b"modified")
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    with frozen_transport._new_file(descriptor, "partial.blob") as output:
+                        output.write(b"partial")
+                        self.assertFalse((root / "original/partial.blob").exists())
+                        raise ValueError("incomplete")
+                self.assertEqual([p.name for p in (root / "original").iterdir()], ["audit.json"])
                 self.assertEqual((root / "original/audit.json").read_bytes(), b"{}")
                 self.assertEqual(list(path.iterdir()), [])
             finally:

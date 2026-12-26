@@ -1,4 +1,5 @@
 """Stream only manifest-bound frozen files over an authenticated transport."""
+from contextlib import contextmanager
 import ctypes
 import errno
 import hashlib
@@ -65,7 +66,7 @@ def _read(stream, size):
     return value
 
 
-def _publish(staging, target):
+def _rename_exclusive(fd, source, destination):
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == "linux" and hasattr(libc, "renameat2"):
         rename, flag = libc.renameat2, 1  # RENAME_NOREPLACE
@@ -75,12 +76,16 @@ def _publish(staging, target):
         raise TransitionBlocked("frozen_transport_exclusive_publish_unavailable")
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     rename.restype = ctypes.c_int
+    if rename(fd, os.fsencode(source), fd, os.fsencode(destination), flag):
+        if ctypes.get_errno() in (errno.EEXIST, errno.ENOTEMPTY):
+            raise TransitionBlocked("frozen_transport_destination_exists")
+        raise TransitionBlocked("frozen_transport_exclusive_publish_failed")
+
+
+def _publish(staging, target):
     fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        if rename(fd, os.fsencode(staging.name), fd, os.fsencode(target.name), flag):
-            if ctypes.get_errno() in (errno.EEXIST, errno.ENOTEMPTY):
-                raise TransitionBlocked("frozen_transport_destination_exists")
-            raise TransitionBlocked("frozen_transport_exclusive_publish_failed")
+        _rename_exclusive(fd, staging.name, target.name)
         try:
             os.fsync(fd)
         except OSError:
@@ -134,20 +139,31 @@ def send_bundle(source, manifest_sha256, stream, *, wire_limit=None):
     return expected
 
 
+@contextmanager
 def _new_file(directory_fd, name):
     # dir_fd anchors creation but does not itself reject absolute or nested paths.
     leaf = os.path.basename(name)
     if leaf != name or leaf in ("", ".", "..") or not NAME.fullmatch(leaf):
         raise TransitionBlocked("frozen_transport_descriptor_invalid")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    return os.fdopen(os.open(leaf, flags, 0o600, dir_fd=directory_fd), "wb")
+    # Sequential transfer reserves a single name outside the catalog grammar.
+    # Only a fully written, verified file may acquire a catalog name.
+    pending = ".incoming"
+    descriptor = os.open(pending, flags, 0o600, dir_fd=directory_fd)
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            yield output
+            output.flush()
+            os.fsync(output.fileno())
+        _rename_exclusive(directory_fd, pending, leaf)
+    except BaseException:
+        os.unlink(pending, dir_fd=directory_fd)
+        raise
 
 
 def _write_metadata(directory_fd, name, raw):
     with _new_file(directory_fd, name) as output:
         output.write(raw)
-        output.flush()
-        os.fsync(output.fileno())
 
 
 def receive_bundle(destination, manifest_sha256, stream, *, max_bytes, wire_bytes=None):
@@ -193,9 +209,7 @@ def receive_bundle(destination, manifest_sha256, stream, *, max_bytes, wire_byte
                         output.write(chunk)
                         digest.update(chunk)
                         left -= len(chunk)
-                    output.flush()
-                    os.fsync(output.fileno())
-                _need(digest.hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
+                    _need(digest.hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
             _need(_read(stream, len(END)) == END and not os.path.lexists(target), "frozen_transport_unconfirmed")
             os.fsync(directory_fd)
             before = os.fstat(directory_fd)
