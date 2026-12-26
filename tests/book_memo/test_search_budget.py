@@ -242,12 +242,13 @@ class Yes24ContractTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.search._search_yes24('책', 12)
 
-    def test_provider_tag_is_local_to_the_cache(self):
+    def test_provider_generation_is_opaque_and_never_reused_after_rotation(self):
         search = self.search
         tag = search._provider_tag('fixture')
-        with patch.object(search, '_CACHE_KEY', bytes(32)):
-            self.assertNotEqual(search._provider_tag('fixture'), tag)
-        self.assertEqual(search._provider_tag('fixture'), tag)
+        self.assertIs(search._provider_tag('fixture'), tag)
+        self.assertNotIn('fixture', repr(tag))
+        self.assertIsNot(search._provider_tag(''), tag)
+        self.assertIsNot(search._provider_tag('fixture'), tag)
 
     async def test_rotated_key_does_not_reuse_old_cache(self):
         search = self.search
