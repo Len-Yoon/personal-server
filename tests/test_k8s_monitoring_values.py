@@ -28,26 +28,29 @@ def load_values():
     return yaml.safe_load(values_path.read_text())
 
 
+def load_release():
+    return yaml.safe_load((ROOT / "infra/k8s/monitoring/release.n100.yaml").read_text())
+
+
 class MonitoringValuesContractTests(unittest.TestCase):
     def test_upgrade_overlay_only_changes_reviewed_values(self):
-        release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
-        release = yaml.safe_load(release_path.read_text())
+        release = load_release()
         self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator", "kube-state-metrics"})
         state_metrics = release["kube-state-metrics"]
-        self.assertEqual(set(state_metrics), {"image"})
+        self.assertEqual(set(state_metrics), {"image", "resources"})
         self.assert_release_image(state_metrics["image"], "personal-server-kube-state-metrics", r"v\d+\.\d+\.\d+")
         operator = release["prometheusOperator"]
-        self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks"})
+        self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks", "resources"})
         self.assertEqual(operator["admissionWebhooks"], {"patch": {"secretType": ""}})
-        self.assertEqual(set(operator["prometheusConfigReloader"]), {"image"})
+        self.assertEqual(set(operator["prometheusConfigReloader"]), {"image", "resources"})
         self.assertEqual(release["prometheus"]["serviceAccount"], {"createTokenSecret": False})
         self.assertEqual(release["prometheus"]["controlPlaneScrapeClass"], {"enabled": True})
         grafana = release["grafana"]
-        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy"})
+        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy", "resources", "goMemLimit"})
         self.assertEqual(grafana["replicas"], 1)
         self.assertEqual(grafana["autoscaling"], {"enabled": False})
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
-        self.assertEqual(set(grafana["sidecar"]), {"image"})
+        self.assertEqual(set(grafana["sidecar"]), {"image", "resources"})
         image = grafana["image"]
         self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+")
         reloader = operator["prometheusConfigReloader"]["image"]
@@ -70,7 +73,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
                 component_keys.update({"serviceAccount", "controlPlaneScrapeClass"})
             self.assertEqual(set(release[component]), component_keys)
             spec = release[component][spec_key]
-            self.assertEqual(set(spec), {"version", "image"})
+            self.assertEqual(set(spec), {"version", "image", "resources"})
             self.assertRegex(spec["version"], r"^v\d+\.\d+\.\d+$")
             image = spec["image"]
             self.assertEqual(set(image), {"registry", "repository", "tag", "sha"})
@@ -101,11 +104,26 @@ class MonitoringValuesContractTests(unittest.TestCase):
             "keep",
         )
 
-    def test_values_reserve_enough_memory_for_grafana_runtime(self):
-        resources = load_values()["grafana"]["resources"]
-
-        self.assertEqual(resources["requests"]["memory"], "256Mi")
-        self.assertEqual(resources["limits"]["memory"], "512Mi")
+    def test_release_resources_cover_n100_working_sets_and_bound_memory(self):
+        release = load_release()
+        grafana = release["grafana"]
+        operator = release["prometheusOperator"]
+        self.assertEqual(grafana["goMemLimit"], {"enabled": True, "factor": 0.8})
+        # See docs/n100-resources.md for the 7-day baseline and replica counts.
+        budgets = [
+            (grafana, "100m", "416Mi", "512Mi"),
+            (grafana["sidecar"], "50m", "96Mi", "192Mi"),
+            (operator, "25m", "96Mi", "256Mi"),
+            (operator["prometheusConfigReloader"], "5m", "32Mi", "128Mi"),
+            (release["prometheus"]["prometheusSpec"], "100m", "768Mi", "1Gi"),
+            (release["alertmanager"]["alertmanagerSpec"], "10m", "64Mi", "192Mi"),
+            (release["kube-state-metrics"], "25m", "80Mi", "256Mi"),
+        ]
+        for component, cpu, memory, cap in budgets:
+            with self.subTest(component=component["image"]["repository"]):
+                resources = component["resources"]
+                self.assertEqual(resources["requests"], {"cpu": cpu, "memory": memory})
+                self.assertEqual(resources["limits"]["memory"], cap)
 
     def test_values_keep_prometheus_retention_and_local_storage(self):
         spec = load_values()["prometheus"]["prometheusSpec"]
@@ -226,7 +244,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
                 find_promtool()
 
     def test_values_set_kube_state_metrics_resources(self):
-        resources = load_values()["kube-state-metrics"]["resources"]
+        resources = load_release()["kube-state-metrics"]["resources"]
 
         self.assertIn("requests", resources)
         self.assertIn("limits", resources)

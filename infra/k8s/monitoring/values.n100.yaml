@@ -16,7 +16,7 @@ defaultRules:
     KubeSchedulerDown: true
     KubeProxyDown: true
 
-# Image pins shared by installation and upgrades belong in release.n100.yaml.
+# Image pins and resource budgets shared by installation and upgrades belong in release.n100.yaml.
 grafana:
   sidecar:
     datasources:
@@ -33,13 +33,6 @@ grafana:
     size: 1Gi
     annotations:
       helm.sh/resource-policy: keep
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      cpu: 500m
-      memory: 512Mi
 
 prometheus:
   prometheusSpec:
@@ -47,13 +40,6 @@ prometheus:
     # A 3Gi retention target leaves 2Gi headroom for WAL/head/compaction.
     # local-path requests do not enforce a host filesystem quota.
     retentionSize: 3GB
-    resources:
-      requests:
-        cpu: 250m
-        memory: 512Mi
-      limits:
-        cpu: 1
-        memory: 1Gi
     storageSpec:
       volumeClaimTemplate:
         metadata:
@@ -65,12 +51,3 @@ prometheus:
           resources:
             requests:
               storage: 5Gi
-
-kube-state-metrics:
-  resources:
-    requests:
-      cpu: 100m
-      memory: 128Mi
-    limits:
-      cpu: 250m
-      memory: 256Mi

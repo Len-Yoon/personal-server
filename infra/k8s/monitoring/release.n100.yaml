@@ -1,5 +1,16 @@
 # Release override shared by new installs and upgrades that reuse live values.
+# Resource sizing, node capacity and rollback checks: docs/n100-resources.md
 grafana:
+  goMemLimit:
+    enabled: true
+    factor: 0.8
+  resources:
+    requests:
+      cpu: 100m
+      memory: 416Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
   # local-path ReadWriteOnce is node-scoped and cannot prevent simultaneous
   # SQLite access by two Grafana pods on the same node during a rollout.
   replicas: 1
@@ -15,6 +26,12 @@ grafana:
     tag: "13.2.7"
     sha: ead25844c7a18c90ea94fc4f4d0ae566dc35a27f0879f25bbe680a61429d2ea9
   sidecar:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        memory: 192Mi
     image:
       registry: docker.io
       repository: library/personal-server-k8s-sidecar
@@ -27,6 +44,13 @@ prometheus:
   controlPlaneScrapeClass:
     enabled: true
   prometheusSpec:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 768Mi
+      limits:
+        cpu: 1
+        memory: 1Gi
     version: "v3.16.0"
     image:
       registry: quay.io
@@ -35,6 +59,12 @@ prometheus:
       sha: "9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
 alertmanager:
   alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 192Mi
     version: "v0.35.1"
     image:
       registry: quay.io
@@ -42,12 +72,24 @@ alertmanager:
       tag: "v0.35.1"
       sha: "03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09"
 prometheusOperator:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 96Mi
+    limits:
+      memory: 256Mi
   image:
     registry: docker.io
     repository: library/personal-server-prometheus-operator
     tag: v0.95.2-go12612
     sha: 580c6ac0216be27ed3782167f6d867ce26f28be3a6e466fc02b0969af3477dca
   prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: 5m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
     image:
       registry: docker.io
       repository: library/personal-server-prometheus-config-reloader
@@ -58,6 +100,13 @@ prometheusOperator:
       # Keep the existing certificate Secret and its legacy keys.
       secretType: ""
 kube-state-metrics:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 80Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
   image:
     registry: docker.io
     repository: library/personal-server-kube-state-metrics
