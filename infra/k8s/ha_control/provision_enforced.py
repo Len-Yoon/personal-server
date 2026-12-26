@@ -235,6 +235,13 @@ def managed_profile_binding(trusted, binding, commit):
         deny()
 
 
+def _create_artifact(path, data):
+    """Publish only to new owner-readable files in the private output directory."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags, 0o400), "wb") as stream:
+        stream.write(data)
+
+
 def prepare(commit, bundle, host_exe, private_manifest, private_sha256, output):
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         deny()
@@ -303,9 +310,7 @@ def prepare(commit, bundle, host_exe, private_manifest, private_sha256, output):
     shutil.copytree(bundle, output / 'controller')
     for name, data in {'windows-service-host.cs': source, 'windows-service-host.exe': artifact,
                        'service.args': args}.items():
-        target = output / name
-        target.write_bytes(data)
-        target.chmod(0o400)
+        _create_artifact(output / name, data)
     journal_root = PureWindowsPath(trusted['service_args']['plan_path']).parent / 'journal'
     plan = {'format': 1,
             'journal': {'root': str(journal_root), 'path': str(journal_root / 'controller-state.json'),
@@ -363,13 +368,13 @@ def prepare(commit, bundle, host_exe, private_manifest, private_sha256, output):
         ]
         plan['requires'] += ['complete_reservation_and_owned_runtime_stage_receipts',
                              'args_CreateNew_only_no_SCM_or_EXE_replacement']
-    (output / 'install-plan.json').write_bytes(controller_bundle.encode(plan))
+    _create_artifact(output / 'install-plan.json', controller_bundle.encode(plan))
     inventory = controller_bundle.inventory(output)
     manifest = {'format': 1, 'source_commit': commit, 'private_input_sha256': private_sha256,
                 'bundle_manifest_sha256': trusted['bundle_manifest_sha256'], 'build': build,
                 'files': inventory, 'ready': False, 'execution_performed': False}
     raw = controller_bundle.encode(manifest)
-    (output / 'provision-manifest.json').write_bytes(raw)
+    _create_artifact(output / 'provision-manifest.json', raw)
     return verify(output, sha(raw))
 
 

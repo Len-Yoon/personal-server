@@ -36,6 +36,15 @@ def pe():
 
 
 class EnforcedProvisionTests(unittest.TestCase):
+    def test_created_artifacts_are_read_only_and_exclusive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            P._create_artifact(path, b"{}")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o400)
+            with self.assertRaises(FileExistsError):
+                P._create_artifact(path, b"replacement")
+            self.assertEqual(path.read_bytes(), b"{}")
+
     def test_preflight_owner_exception_is_exact_os_root_ancestor_only(self):
         pwsh=shutil.which('pwsh') or '/private/tmp/n100-ha-powershell/runtime/pwsh'
         env=dict(os.environ, PREFLIGHT=str(ROOT/'infra/k8s/ha_control/windows-service-preflight.ps1'))
