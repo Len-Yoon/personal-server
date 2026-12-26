@@ -49,8 +49,10 @@ USER root
 RUN apk add --no-cache --upgrade \
     'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
     'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
-    && cd /usr/share/grafana/data/plugins-bundled \
-    && rm -rf mysql mssql opentsdb loki jaeger grafana-pyroscope-datasource
+    && plugins=/usr/share/grafana/data/plugins-bundled \
+    && test -d "$plugins" \
+    && rm -rf "$plugins/mysql" "$plugins/mssql" "$plugins/opentsdb" \
+        "$plugins/loki" "$plugins/jaeger" "$plugins/grafana-pyroscope-datasource"
 COPY --from=plugin-bundles --chown=472:0 /plugins/ /usr/share/grafana/data/plugins-bundled/
 COPY --from=patched-backend --chown=472:0 --chmod=0755 /src/bin/linux/amd64/grafana /usr/share/grafana/bin/grafana
 USER 472

@@ -76,6 +76,7 @@ ALERT_PRESENTATIONS = {
     "PortalSearchInstrumentationMissing": ("검색 상태 지표 누락", "검색 품질을 정확히 판단할 수 없음"),
     "ObservationArchiveScrapeMissing": ("관측 보존 검증기의 수집 연결 누락", "관측 원본의 보존 상태를 확인할 수 없음"),
     "ObservationArchiveVerificationUnhealthy": ("관측 원본 검증 실패 또는 지연", "보존 자료의 무결성을 확인할 수 없음"),
+    "ObservationArchiveCoveragePartial": ("관측 원본 일부 결측", "해당 일자의 분석 범위가 불완전함"),
     "ObservationArchiveDayMissing": ("필수 일자의 관측 원본 누락", "신뢰성 분석에 필요한 기록이 빠질 수 있음"),
     "ObservationArchiveQuotaNearFull": ("관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음"),
 }
@@ -100,6 +101,7 @@ ALERT_TARGETS_BY_NAME = {
     "PortalSearchInstrumentationMissing": "Portal 검색",
     "ObservationArchiveScrapeMissing": "관측 보존 감시",
     "ObservationArchiveVerificationUnhealthy": "관측 원본 보존",
+    "ObservationArchiveCoveragePartial": "관측 원본 보존",
     "ObservationArchiveDayMissing": "관측 원본 보존",
     "ObservationArchiveQuotaNearFull": "관측 원본 보존",
 }
@@ -1034,6 +1036,12 @@ class RelayService:
         return redacted
 
 
+class PollRateLimit(TelegramPollingError):
+    def __init__(self, seconds: int):
+        super().__init__("Telegram poll rate limited")
+        self.seconds = seconds
+
+
 class TelegramClient:
     """Minimal Telegram Bot API client used only for outbound long polling and replies."""
 
@@ -1064,16 +1072,30 @@ class TelegramClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with urlopen(request, timeout=self._timeout_seconds) as response:
-                return _decode_object(response.read())
-        except (OSError, URLError, ValueError, json.JSONDecodeError) as exc:
-            LOGGER.warning(
-                "telegram_http_request_failed method=%s error_type=%s",
-                method,
-                type(exc).__name__,
-            )
-            return None
+        for attempt in range(2):
+            try:
+                with urlopen(request, timeout=self._timeout_seconds) as response:
+                    return _decode_object(response.read())
+            except (OSError, URLError, ValueError) as exc:
+                delay = 1
+                transient = isinstance(exc, OSError)
+                if isinstance(exc, HTTPError):
+                    transient = 500 <= exc.code < 600
+                    with exc:
+                        if exc.code == 429 and method == "getUpdates":
+                            try:
+                                body = _decode_object(exc.read(8192))
+                                wait = body["parameters"]["retry_after"]
+                                if type(wait) is int and wait > 0:
+                                    raise PollRateLimit(min(wait, 86400)) from None
+                            except (OSError, ValueError, KeyError, TypeError):
+                                pass
+                LOGGER.warning("telegram_http_request_failed method=%s error_type=%s",
+                               method, type(exc).__name__)
+                if attempt or method != "getUpdates" or not transient:
+                    return None
+                time.sleep(delay)
+        return None
 
 
 def _format_alert_target(labels: dict[str, Any], alert_name: Any) -> str:
@@ -1205,6 +1227,7 @@ def run_polling(
     consecutive_failures = 0
     cycles = 0
     while True:
+        retry_after = 0
         polling_failed = False
         try:
             delivered = _poll_once(relay, telegram_client, allowed_chat_id)
@@ -1214,6 +1237,8 @@ def run_polling(
                 type(exc).__name__,
                 consecutive_failures + 1,
             )
+            if isinstance(exc, PollRateLimit):
+                retry_after = exc.seconds
             polling_failed = True
             delivered = False
         cycles += 1
@@ -1224,9 +1249,10 @@ def run_polling(
         else:
             if not polling_failed and consecutive_failures == 0:
                 LOGGER.warning("telegram_delivery_failed reason=send_message_rejected")
-            relay.mark_unhealthy()
+            if not retry_after:
+                relay.mark_unhealthy()
             consecutive_failures += 1
-            delay = min(2 ** (consecutive_failures - 1), 30)
+            delay = max(retry_after, min(2 ** min(consecutive_failures - 1, 5), 30))
         if max_cycles is not None and cycles >= max_cycles:
             return
         sleep_fn(delay)

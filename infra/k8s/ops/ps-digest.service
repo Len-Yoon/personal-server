@@ -1,0 +1,13 @@
+[Unit]
+ConditionUser=!root
+Description=Personal server digest
+
+[Service]
+Type=oneshot
+WorkingDirectory=/mnt/c/personal-server
+ExecStart=/usr/bin/python3 -I -B infra/k8s/tools/ops_digest.py --collect
+TimeoutStartSec=5min
+Nice=10
+MemoryMax=160M
+UMask=0077
+LimitCORE=0

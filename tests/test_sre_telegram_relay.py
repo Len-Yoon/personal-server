@@ -2693,6 +2693,7 @@ class RelayServiceTest(unittest.TestCase):
             ("PortalSearchInstrumentationMissing", "검색 상태 지표 누락", "검색 품질을 정확히 판단할 수 없음", "Portal 검색"),
             ("ObservationArchiveScrapeMissing", "관측 보존 검증기의 수집 연결 누락", "관측 원본의 보존 상태를 확인할 수 없음", "관측 보존 감시"),
             ("ObservationArchiveVerificationUnhealthy", "관측 원본 검증 실패 또는 지연", "보존 자료의 무결성을 확인할 수 없음", "관측 원본 보존"),
+            ("ObservationArchiveCoveragePartial", "관측 원본 일부 결측", "해당 일자의 분석 범위가 불완전함", "관측 원본 보존"),
             ("ObservationArchiveDayMissing", "필수 일자의 관측 원본 누락", "신뢰성 분석에 필요한 기록이 빠질 수 있음", "관측 원본 보존"),
             ("ObservationArchiveQuotaNearFull", "관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음", "관측 원본 보존"),
         )
@@ -2734,7 +2735,7 @@ class RelayServiceTest(unittest.TestCase):
         names = set()
         for path in paths:
             names.update(re.findall(r"^\s*- alert:\s*(\w+)\s*$", (REPO_ROOT / path).read_text(), re.MULTILINE))
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 7)
         for name in names:
             self.assertIn(name, relay_main.ALERT_PRESENTATIONS)
             self.assertIn(name, relay_main.ALERT_TARGETS_BY_NAME)
@@ -3114,6 +3115,26 @@ class RelayServiceTest(unittest.TestCase):
             with self.subTest(response=response):
                 with self.assertRaises(TelegramPollingError):
                     ControlledTelegramClient(response).get_updates(None)
+
+    def test_retry_read_only_and_keep_offset(self):
+        from io import BytesIO
+        client = relay_main.TelegramClient("test")
+        with patch.object(relay_main.time, "sleep"), patch.object(relay_main, "urlopen") as call:
+            call.side_effect = [TimeoutError(), BytesIO(b'{"ok":true,"result":[]}'), TimeoutError()]
+            self.assertEqual(client.get_updates(22), [])
+            self.assertEqual([json.loads(c.args[0].data)["offset"] for c in call.call_args_list], [22, 22])
+            self.assertFalse(client.send_message("123", "test"))
+            self.assertEqual(call.call_count, 3)
+
+    def test_poll_throttling_uses_server_delay(self):
+        from io import BytesIO
+        error = HTTPError("test", 429, "", {}, BytesIO(b'{"parameters":{"retry_after":42}}'))
+        relay = RelayService(allowed_chat_id="123", k8s_client=FakeK8s(), prometheus_client=FakePrometheus())
+        delays = []
+        with patch.object(relay_main, "urlopen", side_effect=[error, BytesIO(b'{"ok":true,"result":[]}')]):
+            run_polling(relay, relay_main.TelegramClient("test"), "123", max_cycles=2, sleep_fn=lambda t: delays.append((t, relay.is_healthy())))
+        self.assertEqual(delays, [(42, True)])
+        self.assertTrue(relay.is_healthy())
 
     def test_empty_successful_poll_keeps_relay_healthy(self):
         relay = RelayService(allowed_chat_id="123", k8s_client=FakeK8s(), prometheus_client=FakePrometheus())

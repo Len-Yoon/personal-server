@@ -4,6 +4,7 @@
 
 | 문서 | 내용 |
 |---|---|
+| [운영 점검과 보존 정책](ops-housekeeping.md) | 로그 집계·차량 백업 Pod 정리·주간 이미지 검사 |
 | [N100 재구축 런북](20261203_N100_재구축_런북.md) | 현재 Windows·WSL 운영의 설정, 암호화 보관, 서비스별 복원과 공개 전환 순서 |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | WSL Tunnel·Caddy의 공개 진입 경로와 외부 접속 확인 |
 | [N100 자동배포 정책](n100-github-auto-deploy.md) | GitHub 자동배포의 비활성 상태, 수동 운영 적용 기준과 자동배포용 허용 범위 |
@@ -12,6 +13,7 @@
 | [텔레그램 운영 보고](operations-reference.md#장애-알림과-복구) · [HetrixTools Portal 감시](public-uptime-monitor.md#hetrixtools-portal-감시) · [공개 상태 감시](public-uptime-monitor.md) | 장애·복구, 수집 지연, 백업·복원, 월간 점검의 알림 경로 |
 | [운영 로드맵](operations-roadmap.md) | 현재 Windows·WSL의 재기동·독립 복구·SLO 확인 기준 |
 | [변경·검증 절차](codex-work-loop.md) | 로컬 검증, 공식 CI, 운영 반영 증거 관리 |
+| [정적 보안 검사와 Trivy 경고](security-hardening.md) | CI 차단 기준, 남은 설정 경고와 재검토 조건 |
 | [작업 증적 보관 기준](agent-loop-evidence.md) | CI와 운영 결과의 보존 기준 |
 
 ## 면접·포트폴리오

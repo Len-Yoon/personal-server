@@ -128,6 +128,17 @@ spec:
           annotations:
             summary: "보존 의무 일자의 관측 파일 누락"
             description: "고정 시작일 이후 최대 35일의 미확인 누락을 15분 감시함. 09:10 KST 수집에 09:45까지 허용함. 확인 처리한 과거 누락은 원본 누락 수에 유지함."
+        - alert: ObservationArchiveCoveragePartial
+          expr: >-
+            (slo_observation_archive_latest_partial == 1)
+            and on(namespace,pod) (slo_observation_archive_verification_success == 1)
+          for: 10m
+          labels:
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: "최신 관측 원본 일부 결측"
+            description: "최신 보존 파일의 복제본·검색·뉴스 중 일부 관측이 불완전함. 원본은 보존됐으며 서비스 장애 여부는 별도 확인함."
         - alert: ObservationArchiveQuotaNearFull
           expr: slo_observation_archive_stored_bytes / slo_observation_archive_quota_bytes > 0.90
           for: 10m

@@ -992,3 +992,89 @@ class HostDiskNotificationPlanTests(unittest.TestCase):
                 module.plan(now, test_id=test_id)
         with self.assertRaises(ValueError):
             module.plan(now.replace(tzinfo=None))
+
+
+class CarRetentionTest(unittest.TestCase):
+    def test_retention(self):
+        import runpy
+        from unittest.mock import Mock
+        prune = runpy.run_path(str(TOOLS / "car-pod-retention.py"))["prune"]
+        api = Mock()
+        term = dict(exitCode=0, finishedAt="2026-10-01T00:00:00Z")
+        pod = dict(metadata=dict(name="car-care-backup-20261001", uid="a", namespace="personal-server",
+                   labels={"personal-server/backup-date": "2026-10-01", "personal-server/backup-stage": "car-care"}),
+                   spec=dict(restartPolicy="Never", containers=[dict(name="backup",
+                       image="docker.io/library/personal-server-portal-pvc-backup@sha256:" + "a"*64,
+                       command=["python3", "-I", "-B", "/repo/car-care-worker/tools/automation/pod_runner.py"])]),
+                   status=dict(phase="Succeeded", containerStatuses=[dict(name="backup", state=dict(terminated=term))]))
+        api.call.return_value = dict(items=[pod])
+        now = datetime(2026, 10, 15, tzinfo=timezone.utc)
+        self.assertEqual(prune(api, now, False), (1, 0))
+        self.assertEqual(prune(api, now.replace(day=14), True), (0, 0))
+        api.get.return_value = dict(pod, metadata=dict(pod["metadata"], uid="b"))
+        self.assertEqual(prune(api, now, True), (1, 0))
+        api.get.return_value = pod
+        for phase in ("Failed", "Running"):
+            pod["status"]["phase"] = phase
+            self.assertEqual(prune(api, now, True), (0, 0))
+        api.delete_pod.assert_not_called()
+        pod["status"]["phase"] = "Succeeded"
+        self.assertEqual(prune(api, now, True), (1, 1))
+        api.delete_pod.assert_called_once_with("car-care-backup-20261001", "a")
+        api.call.return_value = dict(items=[pod] * 6)
+        self.assertEqual(prune(api, now, True), (6, 5))
+        pod["spec"]["containers"][0]["command"][0] = "other"
+        self.assertEqual(prune(api, now, True), (0, 0))
+
+
+class OpsDigestTest(unittest.TestCase):
+    def test_no_raw_lines_and_rotation(self):
+        import runpy
+        ops = runpy.run_path(str(TOOLS / "ops_digest.py"))
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        end = start.replace(minute=10)
+        data = b"2026-01-01T00:01:00Z ERROR private\n2026-01-01T00:10:00Z warning\n"
+        row = ops["summarize"](data, start, end)
+        self.assertEqual(row, dict(lines=1, errors=1, warnings=0, partial=False))
+        self.assertTrue(ops["summarize"](data * 250, start, end)["partial"])
+        with tempfile.TemporaryDirectory() as folder, patch.object(subprocess, "run", side_effect=OSError):
+            path = Path(folder) / "history"
+            path.write_text('{"2025-01-01T00:00:00+00:00":{}}')
+            self.assertEqual(ops["record"](end, path), len(ops["SERVICES"]))
+            self.assertEqual(list(json.loads(path.read_text())), [start.isoformat()])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+
+class OpsImagesTest(unittest.TestCase):
+    def test_isolated_scan_and_unavailable_result(self):
+        import runpy
+        from unittest.mock import Mock
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        report = dict(SchemaVersion=2, Results=[dict(Vulnerabilities=[dict(Severity="HIGH")])])
+        execute = Mock(side_effect=["", json.dumps(report)])
+        with tempfile.TemporaryDirectory() as folder, patch.dict(ops["scan"].__globals__,
+                STATE=Path(folder), execute=execute), patch("shutil.disk_usage") as usage:
+            usage.return_value.free = 10 * 1024**3
+            self.assertEqual(ops["scan"]("docker/image", "test"), {"HIGH": 1, "CRITICAL": 0})
+            cmd = execute.call_args.args[0]
+            self.assertIn("--network=none", cmd)
+            self.assertIn("--offline-scan", cmd)
+            self.assertNotIn("docker.sock", " ".join(cmd))
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        with self.assertRaises(ValueError):
+            ops["summarize"]({"SchemaVersion": 2})
+
+    def test_failed_inventory_never_reports_clean(self):
+        import runpy
+        from unittest.mock import Mock
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        with tempfile.TemporaryDirectory() as folder, patch.dict(ops["main"].__globals__,
+                STATE=Path(folder), inventory=Mock(side_effect=OSError)):
+            self.assertEqual(ops["main"](), 2)
+            self.assertEqual(json.loads((Path(folder) / "images.json").read_text())["missing"], 1)
+
+    def test_replicas_cannot_substitute_missing_workloads(self):
+        import runpy
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        pod = dict(metadata=dict(ownerReferences=[dict(kind="ReplicaSet", controller=True, name="portal-web-abcdef")]))
+        self.assertEqual(ops["workloads"]([pod, pod]), {"portal-web"})

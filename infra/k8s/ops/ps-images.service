@@ -1,0 +1,12 @@
+[Unit]
+ConditionUser=!root
+Description=Personal server images
+
+[Service]
+Type=oneshot
+WorkingDirectory=/mnt/c/personal-server
+ExecStart=/usr/bin/python3 -I -B infra/k8s/tools/ops_images.py
+TimeoutStartSec=75min
+Nice=10
+UMask=0077
+LimitCORE=0

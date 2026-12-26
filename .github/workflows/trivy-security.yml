@@ -37,3 +37,23 @@ jobs:
           format: table
           severity: CRITICAL,HIGH
           exit-code: "1"
+
+  python-security:
+    name: Check Python security rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Ruff for Linux x86-64
+        run: |
+          python3 -m venv "$RUNNER_TEMP/security"
+          echo 'ruff==0.14.10 --hash=sha256:59aabd2e2c4fd614d2862e7939c34a532c04f1084476d6833dddef4afab87e9f' |
+            "$RUNNER_TEMP/security/bin/python" -m pip install --only-binary=:all: --no-deps --require-hashes -r /dev/stdin
+      - name: Check Python sources without printing snippets
+        run: |
+          "$RUNNER_TEMP/security/bin/ruff" check --isolated --ignore-noqa --no-cache \
+            --select S2,S3,S5,S6,S7 --ignore S310,S603,S607,S608,S704 \
+            --exclude tests --statistics .
