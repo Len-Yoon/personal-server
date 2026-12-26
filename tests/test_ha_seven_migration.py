@@ -673,6 +673,19 @@ class NativeGuestRestoreTests(unittest.TestCase):
 
 
 class NativeFrozenCaptureTests(unittest.TestCase):
+    def test_transport_pins_validated_leaf_and_rejects_duplicate_or_non_leaf_names(self):
+        names = {"manifest.json"}
+        value = {"file": "a-1.blob", "sha256": "a" * 64, "bytes": 2}
+        entry = frozen_transport._entry(value, names, 2)
+        self.assertEqual(entry, value)
+        for name in ("manifest.json", "a-1.blob", "..", "/abs", "dir/leaf", "dir\\leaf",
+                     "bad\n", "", None, "a" * 151):
+            value["file"] = name
+            with self.subTest(name=name), self.assertRaises(TransitionBlocked):
+                frozen_transport._entry(value, names, 2)
+            self.assertEqual(entry["file"], "a-1.blob")
+
+
     def test_migration_ingress_checks_challenge_and_exact_http_body(self):
         manifest, challenge = "1" * 64, "2" * 64
         body = b"x" * (frozen_ingress.OVERHEAD + 1)
