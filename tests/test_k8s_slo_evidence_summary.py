@@ -1354,5 +1354,49 @@ class SloObservationHealthTests(unittest.TestCase):
             self.assertEqual(panel['fieldConfig']['defaults']['noValue'], '확인 필요')
 
 
+class SloJobStatusTests(unittest.TestCase):
+    def job(self, name, condition, hour, uid='original'):
+        created = f'2026-12-25T{hour:02}:00:00Z'
+        owner = {'kind': 'CronJob', 'controller': True, 'name': 'slo-observation-archive', 'uid': uid}
+        return {'kind': 'Job', 'metadata': {'name': name, 'uid': name, 'namespace': 'monitoring',
+                'creationTimestamp': created, 'ownerReferences': [owner]},
+                'status': {'conditions': [{'type': condition, 'status': 'True', 'lastTransitionTime': created}]}}
+
+    def run_status(self, items, code):
+        result = subprocess.run([sys.executable, str(ROOT / 'infra/k8s/tools/slo-job-status.py')],
+                                input=json.dumps({'kind': 'List', 'items': items}), capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        self.assertNotIn('private-data', result.stdout + result.stderr)
+        if code != 1:
+            return json.loads(result.stdout)['failed_jobs']
+
+    def test_only_completion_created_after_failure_under_same_owner_proves_recovery(self):
+        failed = self.job('original-failure', 'Failed', 8)
+        failed['status']['conditions'][0]['lastTransitionTime'] = '2026-12-25T09:00:00Z'
+        items = [self.job('overlap', 'Complete', 9), self.job('replacement', 'Complete', 11, 'new'),
+                 self.job('retrying', 'FailureTarget', 10), failed]
+        self.assertEqual(self.run_status(items, 2)[0]['state'], 'unresolved')
+        items.extend([self.job('success', 'Complete', 10), self.job('recent', 'Failed', 11)])
+        self.assertEqual([row['state'] for row in self.run_status(items, 2)], ['historical', 'unresolved'])
+        items.pop()
+        self.assertEqual(self.run_status(items, 0)[0]['state'], 'historical')
+        del failed['metadata']['ownerReferences']
+        self.assertEqual(self.run_status(items, 2)[0]['state'], 'unresolved')
+
+    def test_partial_requires_exact_archive_pod_and_stays_unresolved(self):
+        failed = self.job('archive-job', 'Failed', 9)
+        owner = {'kind': 'Job', 'name': 'archive-job', 'uid': 'other', 'controller': True}
+        terminated = {'exitCode': 2, 'message': 'private-data'}
+        pod = {'kind': 'Pod', 'metadata': {'namespace': 'monitoring', 'ownerReferences': [owner]},
+               'status': {'phase': 'Failed', 'containerStatuses': [
+                   {'name': 'archive', 'state': {'terminated': terminated}}]}}
+        self.assertEqual(self.run_status([failed, pod], 2)[0]['result'], 'failed')
+        owner['uid'] = 'archive-job'
+        self.assertEqual(self.run_status([pod, failed], 2)[0]['result'], 'partial')
+        terminated['exitCode'] = 1
+        self.assertEqual(self.run_status([failed, pod], 2)[0]['result'], 'failed')
+        self.run_status([{'kind': 'private-data'}], 1)
+
+
 if __name__ == '__main__':
     unittest.main()
