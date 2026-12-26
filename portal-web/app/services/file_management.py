@@ -261,10 +261,11 @@ def _tree_snapshot(fd, *, depth=0, budget=None):
         for entry in entries:
             if len(names) >= 10000 - budget[0]:
                 raise SnapshotLimitError('항목이 너무 큽니다. 휴지통을 별도로 점검해주세요.')
-            names.append(entry.name)
-    names.sort()
-    for name in names:
-        child = file_store._open_child_fd(fd, name)
+            names.append(entry)
+    names.sort(key=lambda item: item.name)
+    for entry in names:
+        name = entry.name
+        child = file_store._open_scanned_child_fd(fd, entry)
         try:
             size, snapshot = _tree_snapshot(child, depth=depth+1, budget=budget)
             total += size
