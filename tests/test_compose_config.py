@@ -139,7 +139,7 @@ class ComposeConfigTests(unittest.TestCase):
             if ".worktrees" not in path.relative_to(ROOT).parts
         }
         self.assertEqual(DOCKERFILE_DIGEST_POLICY_EXCLUSIONS, {"caddy/Dockerfile"})
-        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 29)
+        self.assertEqual(len(DOCKERFILE_DIGEST_TARGETS), 30)
         self.assertIn("sre-telegram-relay/Dockerfile", DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(set(EXPECTED_DOCKERFILE_BASE_IMAGES), DOCKERFILE_DIGEST_TARGETS)
         self.assertEqual(

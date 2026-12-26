@@ -1,5 +1,5 @@
 # Preserve the v3.16.0 UI, configuration and distroless runtime while rebuilding both binaries.
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 
 WORKDIR /src
 ADD --checksum=sha256:5691de55569c79ac40b5ddef0336cfd13f8b50ae85e541f401af16be45b9a270 https://codeload.github.com/prometheus/prometheus/tar.gz/e2e28adeee2c5883d000fc82aca6008cfbf7e96d /tmp/source.tar.gz
@@ -11,7 +11,7 @@ RUN tar -xzf /tmp/source.tar.gz --strip-components=1 \
 
 ENV GOTOOLCHAIN=local GODEBUG=http2client=0
 RUN --mount=type=cache,target=/go/pkg/mod \
-    go get golang.org/x/net@v0.62.0 && go mod verify
+    go get golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2 && go mod verify
 
 ARG TARGETARCH
 ARG TARGETOS

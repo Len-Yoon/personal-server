@@ -518,7 +518,8 @@ class IncidentHistoryTests(unittest.TestCase):
         self.end = self.start + timedelta(minutes=17, seconds=4)
         self.alert = {"fingerprint": "hidden-id", "labels": {"alertname": "hidden-name"},
                       "annotations": {"message": "hidden-text"}, "startsAt": self.start.isoformat()}
-        self.snapshot = patch("app.incident_diagnostics._bounded_snapshot", return_value={"memory": 95})
+        from app.incident_diagnostics import Snapshot
+        self.snapshot = patch("app.alert_notifications.bounded_snapshot", return_value=Snapshot({"memory": 95}))
         self.fetch = self.snapshot.start()
         self.addCleanup(self.snapshot.stop)
 
@@ -532,6 +533,25 @@ class IncidentHistoryTests(unittest.TestCase):
         )
         return relay.handle_alert({"status": status, "alerts": [self.alert]}, "Bearer expected")
 
+    def test_pressure_details_are_transient_and_resolution_requires_collection_check(self):
+        from app.incident_diagnostics import Snapshot
+        from app.incident_history import HISTORY_KEY
+        self.fetch.return_value = Snapshot(dict(memory_psi=3, io_psi=12, cpu=91, restarts=4))
+        for name in ("N100MemoryPressureWarning", "N100DiskIOPressureWarning"):
+            self.alert["labels"]["alertname"] = name
+            self.alert["fingerprint"] = name
+            self.alert.pop("endsAt", None)
+            self.assertIn("메모리 대기 증가·디스크 입출력 지연", self.notify("firing")[1])
+            for row in json.loads(self.client.data[HISTORY_KEY])["rows"]:
+                self.assertEqual(row["codes"], ["cpu", "restarts"])
+            self.alert["endsAt"] = self.end.isoformat()
+            message = self.notify("resolved")[1]
+            self.assertIn("[경고 해제]", message)
+            self.assertIn("수집 상태 확인 필요", message)
+            self.assertIn("→ 경고 해제", message)
+            self.assertNotIn("정상으로", message)
+            self.assertNotIn("복구", message)
+
     def test_recovery_across_restart_and_report_boundary(self):
         from app.incident_history import HISTORY_KEY, weekly_incidents
 
@@ -540,7 +560,8 @@ class IncidentHistoryTests(unittest.TestCase):
         self.assertEqual(self.notify("firing")[0], 200)
         self.assertEqual(self.notify("firing"), (200, "duplicate suppressed"))
         self.alert["endsAt"] = self.end.isoformat()
-        self.fetch.return_value = {"disk": 99}
+        from app.incident_diagnostics import Snapshot
+        self.fetch.return_value = Snapshot({"disk": 99})
         self.assertEqual(self.notify("resolved", False)[0], 503)
         self.assertEqual(weekly_incidents(self.client.data, self.start, self.end + timedelta(days=1))["resolved"], 0)
         status, message = self.notify("resolved")
@@ -717,6 +738,47 @@ class IncidentDiagnosticsTests(unittest.TestCase):
         self.assertIn("== 1", QUERY)
         self.assertIn(">= 0) <= 2100", QUERY)
         self.assertLessEqual(request.call_args.kwargs["timeout"], 0.5)
+
+    @patch("app.incident_diagnostics.urlopen")
+    def test_pressure_warnings_report_stalls_without_forwarding_labels(self, request):
+        request.return_value.__enter__.return_value.read.return_value = self.response(
+            memory_psi="2.3", io_psi="14", memory="86")
+        status, message = self.notify("N100MemoryPressureWarning", "N100DiskIOPressureWarning")
+        self.assertEqual(status, 200)
+        for part in ("메모리 사전 경보", "디스크 입출력 사전 경보", "메모리 2.3% · 입출력 14.0%",
+                     "메모리 대기 증가·디스크 입출력 지연 가능성"):
+            self.assertIn(part, message)
+        self.assertNotIn("hidden-", message)
+
+    @patch("app.incident_diagnostics.urlopen")
+    def test_restart_cause_is_scoped_to_the_exact_container_and_never_inferred_from_exit_code(self, request):
+        from app.incident_diagnostics import QUERY
+        self.assertIn("increase(kube_pod_container_status_restarts_total", QUERY)
+        self.assertIn("[15m]) > 0", QUERY)
+        self.assertIn("time() - kube_pod_container_status_last_terminated_timestamp", QUERY)
+        self.assertIn(">= 0) < 900", QUERY)
+        identity = dict(namespace="personal-server", pod="hidden-pod", uid="hidden-id", container="portal-web")
+        labels = dict(identity, alertname="PodRestartIncrease")
+        rows = [
+            {"metric": dict(identity, signal="reason", reason="OOMKilled"), "value": [123, "1"]},
+            {"metric": dict(identity, signal="exit"), "value": [123, "137"]},
+            {"metric": dict(identity, uid="new", signal="reason", reason="hidden-reason"), "value": [123, "1"]},
+            {"metric": dict(identity, uid="new", signal="exit"), "value": [123, "137"]},
+        ]
+        request.return_value.__enter__.return_value.read.return_value = json.dumps({
+            "status": "success", "data": {"resultType": "vector", "result": rows}
+        }).encode()
+        alerts = [{"labels": labels}, {"labels": dict(labels, uid="new")}, {"labels": dict(labels, container="sidecar")}]
+        status, message = self.relay.handle_alert({"status": "firing", "alerts": alerts}, "Bearer expected")
+        self.assertEqual(status, 200)
+        self.assertEqual(message.count("OOMKilled"), 1)
+        self.assertIn("원인 확인 필요 · 종료 코드 137", message)
+        self.assertIn("최근 15분 마지막 종료: 원인 확인 필요\n", message)
+        self.assertNotIn("hidden-", message)
+        self.assertNotIn("hidden-", request.call_args.args[0])
+        _, recovery = self.relay.handle_alert({"status": "resolved", "alerts": alerts}, "Bearer expected")
+        self.assertNotIn("마지막 종료", recovery)
+        request.assert_called_once()
 
     @patch("app.incident_diagnostics.urlopen")
     def test_invalid_or_missing_samples_never_imply_normal_or_cause(self, request):

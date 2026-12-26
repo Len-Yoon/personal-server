@@ -1,5 +1,5 @@
 # Preserve the v0.35.1 UI and runtime while rebuilding Alertmanager and amtool.
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 
 WORKDIR /src
 ADD --checksum=sha256:b229c3d4791e9aaf9c836f54f386a5f939ab80380c899487421387ce565d861f https://codeload.github.com/prometheus/alertmanager/tar.gz/cc2a702d3833dcdb115465827b2820cdef8a0a38 /tmp/source.tar.gz
@@ -10,7 +10,7 @@ RUN tar -xzf /tmp/source.tar.gz --strip-components=1 \
 
 ENV GOTOOLCHAIN=local GODEBUG=http2client=0
 RUN --mount=type=cache,target=/go/pkg/mod \
-    go get golang.org/x/net@v0.62.0 && go mod verify
+    go get golang.org/x/net@v0.64.0 && go mod verify
 
 ARG TARGETARCH
 ARG TARGETOS

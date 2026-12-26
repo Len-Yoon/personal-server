@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: n100-pressure
+  namespace: monitoring
+  labels:
+    release: personal-server-monitoring
+spec:
+  groups:
+    - name: n100-pressure
+      interval: 1m
+      rules:
+        - alert: N100MemoryPressureWarning
+          expr: min(node_memory_MemAvailable_bytes / (node_memory_MemTotal_bytes > 0)) < 0.15 or max(rate(node_pressure_memory_stalled_seconds_total[5m])) > 0.02
+          for: 5m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: 'true'
+          annotations:
+            summary: 가용 메모리 15% 미만 또는 메모리 전체 대기율 2% 초과가 5분 지속됐습니다.
+        - alert: N100DiskIOPressureWarning
+          expr: max(rate(node_pressure_io_stalled_seconds_total[5m])) > 0.10
+          for: 5m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: 'true'
+          annotations:
+            summary: 입출력 전체 대기율 10% 초과가 5분 지속됐습니다.

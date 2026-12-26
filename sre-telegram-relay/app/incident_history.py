@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .incident_diagnostics import CAUSES, hypothesis
+from .incident_diagnostics import CAUSES, PRESSURE_ALERTS, hypothesis
 from .main import RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP
 
 HISTORY_KEY = "incident_history"
@@ -116,14 +116,17 @@ def _local(value):
     return _timestamp(value).astimezone(SEOUL).strftime("%Y-%m-%d %H:%M") if value else "확인 필요"
 
 
-def _recovery(index, row):
+def _recovery(index, row, item):
+    labels = item.get("labels")
+    pressure = isinstance(labels, dict) and labels.get("alertname") in PRESSURE_ALERTS
+    end_label = "경고 해제" if pressure else "복구"
     duration = "확인 필요"
     if row["start"]:
         minutes, seconds = divmod(_duration(row), 60)
         duration = f"{minutes}분 {seconds}초"
     note = " (수신 시각 포함)" if row["estimated"] else ""
     return (
-        f"{index}번 발생 {_local(row['start'])} → 복구 {_local(row['end'])} (KST){note}\n"
+        f"{index}번 발생 {_local(row['start'])} → {end_label} {_local(row['end'])} (KST){note}\n"
         f"소요 {duration} · 발생 당시 추정 원인: {hypothesis(row['codes'])}"
     )
 
@@ -195,5 +198,5 @@ def prepare_history(history, state, items, fingerprints, codes, now):
         if state == "resolved":
             if row["end"] is None:
                 row.update(end=(end or now).isoformat(), estimated=row["estimated"] or end is None)
-            lines.append(_recovery(index, row))
+            lines.append(_recovery(index, row, item))
     return history, "\n".join(lines)

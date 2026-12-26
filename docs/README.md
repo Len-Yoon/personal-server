@@ -4,6 +4,7 @@
 
 | 문서 | 내용 |
 |---|---|
+| [N100 자원 산정](n100-resources.md) · [압박 경보와 재시작 분석](pressure-alerts.md) | 모니터링 자원 기준과 Telegram 진단 |
 | [운영 점검과 보존 정책](ops-housekeeping.md) | 로그 집계·차량 백업 Pod 정리·주간 이미지 검사 |
 | [N100 재구축 런북](20261203_N100_재구축_런북.md) | 현재 Windows·WSL 운영의 설정, 암호화 보관, 서비스별 복원과 공개 전환 순서 |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | WSL Tunnel·Caddy의 공개 진입 경로와 외부 접속 확인 |

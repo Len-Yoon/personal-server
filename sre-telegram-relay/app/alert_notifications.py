@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timezone
 
 from .alert_batches import plan_batches
-from .incident_diagnostics import diagnose
+from .incident_diagnostics import bounded_snapshot, diagnose
 from .incident_history import load_history, prepare_history, save_history
 
 
@@ -41,14 +41,17 @@ def deliver_notifications(
     if not batches:
         return 200, "duplicate suppressed"
 
+    diagnostics = None
     summary = None
     codes = []
     for state, items, fingerprints, keys in batches:
-        reply = format_alert(state, items)
-        if state == "firing" and _has_incident(items):
-            if summary is None:
-                summary, codes = diagnose(prometheus)
-                summary = redact(summary)
+        active = state == "firing" and _has_incident(items)
+        if active and summary is None:
+            diagnostics = bounded_snapshot(prometheus)
+            summary, codes = diagnose(diagnostics)
+            summary = redact(summary)
+        reply = format_alert(state, items, diagnostics if active else None)
+        if active:
             reply += "\n\n" + summary
 
         history = None

@@ -28,26 +28,29 @@ def load_values():
     return yaml.safe_load(values_path.read_text())
 
 
+def load_release():
+    return yaml.safe_load((ROOT / "infra/k8s/monitoring/release.n100.yaml").read_text())
+
+
 class MonitoringValuesContractTests(unittest.TestCase):
     def test_upgrade_overlay_only_changes_reviewed_values(self):
-        release_path = ROOT / "infra/k8s/monitoring/release.n100.yaml"
-        release = yaml.safe_load(release_path.read_text())
+        release = load_release()
         self.assertEqual(set(release), {"grafana", "prometheus", "alertmanager", "prometheusOperator", "kube-state-metrics"})
         state_metrics = release["kube-state-metrics"]
-        self.assertEqual(set(state_metrics), {"image"})
+        self.assertEqual(set(state_metrics), {"image", "resources"})
         self.assert_release_image(state_metrics["image"], "personal-server-kube-state-metrics", r"v\d+\.\d+\.\d+")
         operator = release["prometheusOperator"]
-        self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks"})
+        self.assertEqual(set(operator), {"image", "prometheusConfigReloader", "admissionWebhooks", "resources"})
         self.assertEqual(operator["admissionWebhooks"], {"patch": {"secretType": ""}})
-        self.assertEqual(set(operator["prometheusConfigReloader"]), {"image"})
+        self.assertEqual(set(operator["prometheusConfigReloader"]), {"image", "resources"})
         self.assertEqual(release["prometheus"]["serviceAccount"], {"createTokenSecret": False})
         self.assertEqual(release["prometheus"]["controlPlaneScrapeClass"], {"enabled": True})
         grafana = release["grafana"]
-        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy"})
+        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy", "resources", "goMemLimit"})
         self.assertEqual(grafana["replicas"], 1)
         self.assertEqual(grafana["autoscaling"], {"enabled": False})
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
-        self.assertEqual(set(grafana["sidecar"]), {"image"})
+        self.assertEqual(set(grafana["sidecar"]), {"image", "resources"})
         image = grafana["image"]
         self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+")
         reloader = operator["prometheusConfigReloader"]["image"]
@@ -70,12 +73,12 @@ class MonitoringValuesContractTests(unittest.TestCase):
                 component_keys.update({"serviceAccount", "controlPlaneScrapeClass"})
             self.assertEqual(set(release[component]), component_keys)
             spec = release[component][spec_key]
-            self.assertEqual(set(spec), {"version", "image"})
+            self.assertEqual(set(spec), {"version", "image", "resources"})
             self.assertRegex(spec["version"], r"^v\d+\.\d+\.\d+$")
             image = spec["image"]
             self.assertEqual(set(image), {"registry", "repository", "tag", "sha"})
-            self.assertEqual(image["registry"], "quay.io")
-            self.assertEqual(image["repository"], f"prometheus/{component}")
+            self.assertEqual(image["registry"], "docker.io")
+            self.assertEqual(image["repository"], f"library/personal-server-{component}")
             self.assertEqual(image["tag"], spec["version"] + suffix)
             self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
 
@@ -101,11 +104,26 @@ class MonitoringValuesContractTests(unittest.TestCase):
             "keep",
         )
 
-    def test_values_reserve_enough_memory_for_grafana_runtime(self):
-        resources = load_values()["grafana"]["resources"]
-
-        self.assertEqual(resources["requests"]["memory"], "256Mi")
-        self.assertEqual(resources["limits"]["memory"], "512Mi")
+    def test_release_resources_cover_n100_working_sets_and_bound_memory(self):
+        release = load_release()
+        grafana = release["grafana"]
+        operator = release["prometheusOperator"]
+        self.assertEqual(grafana["goMemLimit"], {"enabled": True, "factor": 0.8})
+        # See docs/n100-resources.md for the 7-day baseline and replica counts.
+        budgets = [
+            (grafana, "100m", "416Mi", "512Mi"),
+            (grafana["sidecar"], "50m", "96Mi", "192Mi"),
+            (operator, "25m", "96Mi", "256Mi"),
+            (operator["prometheusConfigReloader"], "5m", "32Mi", "128Mi"),
+            (release["prometheus"]["prometheusSpec"], "100m", "768Mi", "1Gi"),
+            (release["alertmanager"]["alertmanagerSpec"], "10m", "64Mi", "192Mi"),
+            (release["kube-state-metrics"], "25m", "80Mi", "256Mi"),
+        ]
+        for component, cpu, memory, cap in budgets:
+            with self.subTest(component=component["image"]["repository"]):
+                resources = component["resources"]
+                self.assertEqual(resources["requests"], {"cpu": cpu, "memory": memory})
+                self.assertEqual(resources["limits"]["memory"], cap)
 
     def test_values_keep_prometheus_retention_and_local_storage(self):
         spec = load_values()["prometheus"]["prometheusSpec"]
@@ -197,9 +215,25 @@ class MonitoringValuesContractTests(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_n100_pressure_rules_with_promtool(self):
+        promtool = find_promtool()
+        documents = yaml.safe_load_all((ROOT / "infra/k8s/monitoring/n100-pressure.yaml").read_text())
+        manifest = next(doc for doc in documents if doc and doc["kind"] == "PrometheusRule")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / "n100-pressure.rules.yaml").write_text(
+                yaml.safe_dump({"groups": manifest["spec"]["groups"]}, allow_unicode=True)
+            )
+            fixture = base / "n100-pressure.test.yaml"
+            shutil.copyfile(ROOT / "tests/fixtures/n100-pressure.test.yaml", fixture)
+            result = subprocess.run([promtool, "test", "rules", str(fixture)], cwd=base,
+                                    capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_missing_promtool_fails_when_ci_requires_it(self):
         with patch.dict(os.environ, {"REQUIRE_PROMTOOL": "1"}, clear=True), patch.object(shutil, "which", return_value=None):
-            for test in (self.test_disk_rules_evaluate_threshold_duration_and_recovery_with_promtool,
+            for test in (self.test_n100_pressure_rules_with_promtool,
+                         self.test_disk_rules_evaluate_threshold_duration_and_recovery_with_promtool,
                          self.test_host_disk_rules_and_expiring_notification_evaluate_with_promtool):
                 with self.subTest(test=test.__name__), self.assertRaisesRegex(AssertionError, "must not be skipped"):
                     test()
@@ -210,7 +244,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
                 find_promtool()
 
     def test_values_set_kube_state_metrics_resources(self):
-        resources = load_values()["kube-state-metrics"]["resources"]
+        resources = load_release()["kube-state-metrics"]["resources"]
 
         self.assertIn("requests", resources)
         self.assertIn("limits", resources)
@@ -275,8 +309,9 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertNotIn("initContainers", pod)
         self.assertEqual(len(pod["containers"]), 1)
         container = pod["containers"][0]
-        self.assertRegex(container["image"], r"^quay\.io/prometheus/node-exporter:[^@]+@sha256:[0-9a-f]{64}$")
-        self.assertEqual(container["image"], "quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3")
+        self.assertRegex(container["image"], r"^docker\.io/library/personal-server-node-exporter:[^@]+@sha256:[0-9a-f]{64}$")
+        self.assertEqual(container["imagePullPolicy"], "Never")
+        self.assertEqual(container["image"], "docker.io/library/personal-server-node-exporter:patch-782@sha256:7479fd37bb747358dcc7218d2816b0173b819b71db3c5fe4b904eedc793a810f")
         security = container["securityContext"]
         self.assertIs(security["readOnlyRootFilesystem"], True)
         self.assertIs(security["runAsNonRoot"], True)
@@ -288,7 +323,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertFalse(container.get("volumeDevices"))
         self.assertFalse(any("hostPort" in port for port in container["ports"]))
         collector_args = [arg for arg in container["args"] if arg.startswith("--collector.")]
-        self.assertEqual(collector_args, ["--collector.disable-defaults", "--collector.cpu", "--collector.meminfo"])
+        self.assertEqual(collector_args, ["--collector.disable-defaults", "--collector.cpu", "--collector.meminfo", "--collector.pressure"])
         self.assertIn("--path.procfs=/proc", container["args"])
         self.assertIn("--path.sysfs=/sys", container["args"])
         self.assertFalse(any(arg.startswith("--path.rootfs") for arg in container["args"]))
