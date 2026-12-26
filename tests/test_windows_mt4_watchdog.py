@@ -116,3 +116,24 @@ Check 7
 if ($messages -match '123|Demo|11:59') { throw 'Private data leaked' }
 if ($messages[0] -ne $messages[1]) { throw 'Retry missing' }
 """)
+
+
+class LogonLockTests(unittest.TestCase):
+    def test_preview_only_and_fixed_interactive_lock_action(self):
+        path = ROOT / "infra/k8s/host/lock-after-logon.ps1"
+        source = path.read_text()
+        self.assertIn("$trigger.Delay = 'PT2M'", source)
+        self.assertIn("-LogonType Interactive -RunLevel Limited", source)
+        self.assertNotIn("Start-ScheduledTask", source)
+        self.assertNotIn("-Force", source)
+        self.assertNotIn("-Password", source)
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command",
+             "$a = & ./infra/k8s/host/lock-after-logon.ps1; "
+             "if ($a -notmatch ' -Command \"([^\"]+)\"$') {exit 1}; "
+             "[void][scriptblock]::Create($Matches[1]); $a"],
+            cwd=ROOT, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::LockWorkStation()", result.stdout)
+        self.assertNotIn("terminal.exe", result.stdout)
