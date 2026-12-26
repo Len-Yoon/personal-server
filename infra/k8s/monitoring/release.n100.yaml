@@ -35,8 +35,8 @@ grafana:
     image:
       registry: docker.io
       repository: library/personal-server-k8s-sidecar
-      tag: "2.14.3-20261208-minimal"
-      sha: "847dcb9ad9734e0253dc3d630e6e2974b9d961027da2d3670e4f69f46a8f12bd"
+      tag: "2.14.3-20261226-minimal"
+      sha: "835ddcff4daa465587d2bf130194c43661521fcf687fb99813bbac37a30b70e5"
 prometheus:
   # Reuse the kubelet-rotated projected token for control-plane scrapes.
   serviceAccount:
@@ -53,10 +53,10 @@ prometheus:
         memory: 1Gi
     version: "v3.16.0"
     image:
-      registry: quay.io
-      repository: prometheus/prometheus
+      registry: docker.io
+      repository: library/personal-server-prometheus
       tag: "v3.16.0-distroless"
-      sha: "9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
+      sha: "92979fb7864427c40fa05602c0bddcff05e86358d71721ae9f273d15918dc433"
 alertmanager:
   alertmanagerSpec:
     resources:
@@ -67,10 +67,10 @@ alertmanager:
         memory: 192Mi
     version: "v0.35.1"
     image:
-      registry: quay.io
-      repository: prometheus/alertmanager
+      registry: docker.io
+      repository: library/personal-server-alertmanager
       tag: "v0.35.1"
-      sha: "03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09"
+      sha: "43fdd80d362bca3785b888798f1ee16b3396f8362a7affed74c7abc1c86a150b"
 prometheusOperator:
   resources:
     requests:
@@ -81,8 +81,8 @@ prometheusOperator:
   image:
     registry: docker.io
     repository: library/personal-server-prometheus-operator
-    tag: v0.95.2-go12612
-    sha: 580c6ac0216be27ed3782167f6d867ce26f28be3a6e466fc02b0969af3477dca
+    tag: v0.95.2-go1275
+    sha: 528c424ccd32be0094116f7e5c4775e0555151394da1bb906ded11f8569dbb91
   prometheusConfigReloader:
     resources:
       requests:
@@ -93,8 +93,8 @@ prometheusOperator:
     image:
       registry: docker.io
       repository: library/personal-server-prometheus-config-reloader
-      tag: v0.95.2-go12612
-      sha: 515e2049e75147adf62801bb8572189f68901552957c42cb495f389b7e135471
+      tag: v0.95.2-go1275
+      sha: df8e232427c4dd5ffc59c7689d43c2079a20c67ae1c10d9fbc3bf11764af77f3
   admissionWebhooks:
     patch:
       # Keep the existing certificate Secret and its legacy keys.
@@ -111,4 +111,4 @@ kube-state-metrics:
     registry: docker.io
     repository: library/personal-server-kube-state-metrics
     tag: v2.20.0
-    sha: 0c127dba8956acadf966150d6f7c98673222082eb111998e6fd1564b5d79c212
+    sha: 4b9c0e7624d3863d22cc75fef58a8aa3bd4954ae050df7aedce293147943f7fb

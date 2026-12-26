@@ -77,8 +77,8 @@ class MonitoringValuesContractTests(unittest.TestCase):
             self.assertRegex(spec["version"], r"^v\d+\.\d+\.\d+$")
             image = spec["image"]
             self.assertEqual(set(image), {"registry", "repository", "tag", "sha"})
-            self.assertEqual(image["registry"], "quay.io")
-            self.assertEqual(image["repository"], f"prometheus/{component}")
+            self.assertEqual(image["registry"], "docker.io")
+            self.assertEqual(image["repository"], f"library/personal-server-{component}")
             self.assertEqual(image["tag"], spec["version"] + suffix)
             self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
 
