@@ -91,10 +91,10 @@ def save_portfolio(request: Request, content: str = Form(default=""), expected_r
     except portfolio_store.PortfolioConflict as conflict:
         if wants_json:
             return _disable_cache(JSONResponse(status_code=409, content={
-                "detail": str(conflict), "current_content": conflict.current_content,
+                "detail": portfolio_store.CONFLICT_MESSAGE, "current_content": conflict.current_content,
                 "current_revision": conflict.current_revision,
             }))
-        return _editor_response(request, content, conflict.current_revision, error=str(conflict),
+        return _editor_response(request, content, conflict.current_revision, error=portfolio_store.CONFLICT_MESSAGE,
                                 current_content=conflict.current_content, status_code=409)
     append_security_event("portfolio_content_saved", client=_client_id(request), length=len(content))
     if wants_json:

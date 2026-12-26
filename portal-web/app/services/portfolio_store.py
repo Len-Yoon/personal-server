@@ -18,9 +18,12 @@ _MARKDOWN_RENDERER = MarkdownIt("commonmark", {"html": False})
 _SAVE_LOCK = RLock()
 
 
+CONFLICT_MESSAGE = "다른 창에서 저장한 내용이 있습니다. 최신 내용과 비교한 뒤 다시 저장해주세요."
+
+
 class PortfolioConflict(ValueError):
     def __init__(self, content: str, revision: str):
-        super().__init__("다른 창에서 저장한 내용이 있습니다. 최신 내용과 비교한 뒤 다시 저장해주세요.")
+        super().__init__(CONFLICT_MESSAGE)
         self.current_content = content
         self.current_revision = revision
 
