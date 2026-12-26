@@ -716,6 +716,20 @@ class NativeFrozenCaptureTests(unittest.TestCase):
             self.assertEqual(receive.call_args.kwargs, {"max_bytes": 100, "wire_bytes": len(body)})
             self.assertEqual(exchange("Bearer " + challenge, fail_ack=True), (200, b"", None))
 
+    def test_source_catalog_uses_only_existing_regular_children(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            leaf = root / "first.blob"
+            leaf.write_bytes(b"fixture")
+            (root / "link.blob").symlink_to(leaf)
+            (root / "folder").mkdir()
+            files = frozen_transport._source_files(root)
+            (root / "later.blob").write_bytes(b"new")
+            self.assertEqual(frozen_transport._source_path(files, {"file": leaf.name}), leaf)
+            for name in ("link.blob", "folder", "later.blob", "missing.blob"):
+                with self.subTest(name=name), self.assertRaises(TransitionBlocked):
+                    frozen_transport._source_path(files, {"file": name})
+
     def test_frozen_transfer_rejects_tampering_before_publishing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

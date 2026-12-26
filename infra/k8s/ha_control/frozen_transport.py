@@ -89,10 +89,24 @@ def _publish(staging, target):
         os.close(fd)
 
 
+def _source_files(root):
+    """Resolve catalog keys against one directory listing, never against the filesystem."""
+    with os.scandir(root) as children:
+        return {child.name: root / child.name for child in children
+                if NAME.fullmatch(child.name) and child.is_file(follow_symlinks=False)}
+
+
+def _source_path(files, entry):
+    path = files.get(entry["file"])
+    _need(path is not None, "frozen_transport_source_missing")
+    return path
+
+
 def send_bundle(source, manifest_sha256, stream, *, wire_limit=None):
     """Send from a private directory into a blocking, buffered binary stream."""
     root = seven_capture.trusted(Path(source), directory=True)
     expected = _manifest_digest(manifest_sha256)
+    files = _source_files(root)
     manifest = root / "manifest.json"
     raw = read_verified(manifest, expected, manifest.stat().st_size)
     stream.write(MAGIC)
@@ -102,7 +116,7 @@ def send_bundle(source, manifest_sha256, stream, *, wire_limit=None):
 
     def send_metadata(entry):
         nonlocal written
-        value = read_verified(root / entry["file"], entry["sha256"], entry["bytes"])
+        value = read_verified(_source_path(files, entry), entry["sha256"], entry["bytes"])
         stream.write(value)
         written += len(value)
         return value
@@ -112,7 +126,7 @@ def send_bundle(source, manifest_sha256, stream, *, wire_limit=None):
           "frozen_transport_wire_size_invalid")
     for entry in entries:
         with tempfile.TemporaryFile(dir=root) as checked:
-            read_verified(root / entry["file"], entry["sha256"], entry["bytes"], load=False, sink=checked)
+            read_verified(_source_path(files, entry), entry["sha256"], entry["bytes"], load=False, sink=checked)
             checked.seek(0)
             shutil.copyfileobj(checked, stream, 65536)
     stream.write(END)
