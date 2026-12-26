@@ -125,3 +125,28 @@ tests:
       - eval_time: 16m
         alertname: N100HealthLatencyWarning
         exp_alerts: []
+  - name: health-volume-counts-distinct-pods-once
+    interval: 1m
+    input_series:
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-a",method="GET",route="/health",le="0.5",job="primary"}
+        values: 0+2x17
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-a",method="GET",route="/health",le="+Inf",job="primary"}
+        values: 0+3x17
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-a",method="GET",route="/health",le="0.5",job="duplicate"}
+        values: 0+2x17
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-a",method="GET",route="/health",le="+Inf",job="duplicate"}
+        values: 0+3x17
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-b",method="GET",route="/health",le="0.5",job="primary"}
+        values: 0x8 0+2x8
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",pod="pod-b",method="GET",route="/health",le="+Inf",job="primary"}
+        values: 0x8 0+3x8
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: N100HealthLatencyWarning
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: N100HealthLatencyWarning
+        exp_alerts:
+          - exp_labels: *id001
+            exp_annotations:
+              summary: 최근 5분 Portal 상태 점검 20건 이상 중 10% 초과가 0.5초보다 느린 상태가 2분 지속됐습니다.
