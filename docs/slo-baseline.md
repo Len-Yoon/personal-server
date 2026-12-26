@@ -227,3 +227,22 @@ python3 infra/k8s/tools/slo-evidence-summary.py --input /tmp/slo-records.json --
 - 신선도 30분은 기존 운영 경보와 목표 초안에 정합화한 새 측정 기준임. 초기화 미완료·연속 실패 3회·30분 초과는 계속 실패함. 24시간 최솟값과 Portal replica 0을 성공으로 완화하지 않음.
 - 과거 무버전 15분 행은 보존함. 새 행만 기준 버전을 추가하며 집계·알림은 15분·30분 혼합을 표시함. 과거 기록을 새 기준으로 재평가하거나 30일 시간 기반 SLO를 측정했다고 주장하지 않음.
 - 배포 순서는 새 relay → 감사 runner → 제한 RBAC 복구·확인 → 수집기임. 새 기준 행 생성 후에는 이를 읽을 수 없는 과거 runner로 되돌리지 않음. 과거 collector는 병합 시 새 행의 기준 버전을 제거하므로 재실행·이미지 원복을 금지함. 장애 시 승인된 collector 임시 중단으로 쓰기를 멈추고, 버전 보존 호환 writer를 검증한 뒤 재개함. 호환 reader도 유지함.
+
+## 실패 Job 이력과 최신 관측 결측 판정
+
+운영 조회 권한이 있는 환경에서 아래 명령으로 보존된 실패 Job을 대조함. 전체 JSON은 메모리에서만 처리하고 파일이나 로그에 복사하지 않음. Kubernetes 리소스 수정·삭제나 경보 무음 처리는 수행하지 않음.
+
+```bash
+set -o pipefail
+sudo -n k3s kubectl get jobs,pods -A -o json | python3 infra/k8s/tools/slo-job-status.py
+```
+
+- `Failed=True`만 실패 이력으로 분류함. 동일 namespace·CronJob 이름·controller UID에 속하고, 실패 전환 시각보다 늦게 생성된 `Complete=True` Job이 있으면 `historical`로 표시함. 후속 실행의 성공은 과거 실패 일자의 보충을 뜻하지 않음.
+- 후속 실행 중, 시간 정보 부족, 수동 Job, CronJob 재생성 등은 `unresolved`로 남김. 서비스 장애 여부는 외부 health와 개별 로그로 확인함. 목록에 없는 실행이나 일정 누락은 이 도구로 판정할 수 없음. 도구 종료 코드는 미해결 건이 있으면 2, 입력 오류는 1, 그 외에는 0임.
+- `monitoring/slo-observation-archive`의 실패 Job에 UID로 연결된 유일한 실패 Pod에서 `archive` 컨테이너 종료 코드 2가 확인되면 `partial`로 구분함. 코드 1이나 Pod 증거 부족은 `failed`로 유지함. 원본 로그의 UTC 날짜·요약·해시와 파일 검증 결과를 대조함. 전원 중단 등 원인은 별도 기록으로 확인하며 결측을 0이나 정상으로 채우지 않음.
+
+읽기 전용 검증기는 검증한 최신 보존 파일에 대해 `slo_observation_archive_latest_partial`을 제공함. 같은 접두사의 `latest_replica_unknown_samples`, `latest_search_unobserved`, `latest_news_unobserved`로 누락 범위를 구분함. 검색은 기존 시계열 보존 기준을 사용함. 구형 파일의 미수집 블록도 미관측으로 표시하며 파일이 없으면 최신 지표를 내보내지 않음.
+
+`ObservationArchiveCoveragePartial`은 검증 성공 상태에서 최신 파일의 결측이 10분 지속되면 경고함. 후속 파일이 온전하면 과거 결측 수는 남고 최신 결측 경보는 해제됨. 검증 실패·수집 단절·파일 누락으로 경보가 사라질 수도 있으므로 복구는 검증 성공과 최신 보존 날짜, 최신 결측 0, 의무 일자 누락 지표를 함께 대조함. 기존 `KubeJobFailed`와 무결성·누락·용량 경보는 유지함.
+
+운영 반영 시 기존 뉴스 대응 이미지 digest와 의무 시작일·누락 확인 구간을 유지해 `slo-observation-health.py --render`로 렌더링함. 승인 후 relay 매핑, 새 불변 코드 ConfigMap과 검증기 Deployment 참조, 최신 지표 수집, PrometheusRule 순으로 확인함. CronJob·PVC·Helm·일정은 변경하지 않음. 복구할 때 이전 Rule과 Deployment의 코드 참조·SHA를 복원하고 보존 파일은 유지함. 실제 운영 경보 발송과 후속 완전 수집은 별도 확인이 필요함.
