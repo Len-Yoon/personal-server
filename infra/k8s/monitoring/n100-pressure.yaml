@@ -28,3 +28,32 @@ spec:
             sre_telegram: 'true'
           annotations:
             summary: 입출력 전체 대기율 10% 초과가 5분 지속됐습니다.
+        - alert: N100SwapSurgeWarning
+          expr: >-
+            max(
+              (node_memory_SwapFree_bytes{job="node-exporter"} offset 5m - node_memory_SwapFree_bytes{job="node-exporter"})
+              and (node_memory_SwapTotal_bytes{job="node-exporter"} > 0)
+              and (node_memory_SwapTotal_bytes{job="node-exporter"} == node_memory_SwapTotal_bytes{job="node-exporter"} offset 5m)
+            ) > 256 * 1024 * 1024
+          for: 2m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: 'true'
+          annotations:
+            summary: 최근 5분 스왑 사용량 증가폭이 256 MiB를 넘는 상태가 2분 지속됐습니다.
+        - alert: N100HealthLatencyWarning
+          expr: >-
+            sum(max by (namespace, pod, method, route, le) (
+              increase(portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="0.5"}[5m])
+            ))
+            < 0.9 * (sum(max by (namespace, pod, method, route, le) (
+              increase(portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="+Inf"}[5m])
+            )) >= 20)
+          for: 2m
+          labels:
+            namespace: personal-server
+            severity: warning
+            sre_telegram: 'true'
+          annotations:
+            summary: 최근 5분 Portal 상태 점검 20건 이상 중 10% 초과가 0.5초보다 느린 상태가 2분 지속됐습니다.

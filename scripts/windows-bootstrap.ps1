@@ -238,15 +238,17 @@ namespace PersonalServer {
 }
 
 function Send-TunnelTelegramNotification([string]$Transition) {
-    $configuration = Get-TunnelTelegramConfiguration
-    if ($null -eq $configuration) {
-        return $false
-    }
     $message = switch ($Transition) {
         "down" { "[개인서버 장애] Cloudflare Tunnel 연결 실패를 확인했습니다. 자동복구를 진행합니다." }
         "recovered" { "[개인서버 복구] Cloudflare Tunnel 연결이 정상 복구되었습니다." }
         default { return $false }
     }
+    return (Send-OperationalTelegram $message)
+}
+
+function Send-OperationalTelegram([string]$Message) {
+    $configuration = Get-TunnelTelegramConfiguration
+    if ($null -eq $configuration) { return $false }
     try {
         $payload = @{
             chat_id = [string]$configuration.chat_id
@@ -711,6 +713,7 @@ function Register-RecoveryAttempt([string]$Component) {
 }
 
 function Start-InitialKeepAlive {
+    param([ref]$Dispatched)
     $task = Get-ScheduledTask -TaskName $KeepAliveTaskName -ErrorAction SilentlyContinue
     if ($null -eq $task -or $task.State -ne "Ready") {
         return
@@ -729,6 +732,7 @@ function Start-InitialKeepAlive {
     Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "requested" -Action "start_keepalive"
     try {
         Start-ScheduledTask -TaskName $KeepAliveTaskName -ErrorAction Stop
+        if ($null -ne $Dispatched) { $Dispatched.Value = $true }
         Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "dispatched" -Action "start_keepalive"
     } catch {
         Write-RecoveryEvent -Component "keepalive" -Event "startup_keepalive" -Status "failed" -Action "start_keepalive"
@@ -1360,6 +1364,67 @@ function Exit-DaemonLock($LockStream) {
     }
 }
 
+function Invoke-GuestResumeProbe($State) {
+    $task = Get-ScheduledTask -TaskName $KeepAliveTaskName -ErrorAction Stop
+    if ($task.State -eq "Ready" -and $State.wasRunning) {
+        $State.pending = 0
+        $State.stopped++
+        if ($State.stopped -ge 2) {
+            # One fast request per observed Running -> Ready transition.
+            $State.wasRunning = $false
+            Invoke-LegacyBootstrapAdmission {
+                $sent = $false
+                Start-InitialKeepAlive -Dispatched ([ref]$sent)
+                if ($sent -and -not $RecoveryStateDirty) { $State.pending = 8 }
+            }
+        }
+        return
+    }
+    if ($task.State -eq "Running" -and $State.wasRunning -and $State.stopped -gt 0) {
+        $State.pending = 8
+    }
+    $State.stopped = 0
+    $State.wasRunning = ($task.State -eq "Running")
+    if (-not $State.wasRunning -or $State.pending -le 0) { return }
+    $State.pending--
+    Invoke-LegacyBootstrapAdmission {
+        if ($RecoveryStateDirty) { return }
+        Load-RecoveryFailureState
+        if ($RecoveryStateDirty -or -not (Test-RecoveryAttemptAvailable "tunnel")) { return }
+        if (-not (Test-PortalNodePort)) { return }
+        $response = Invoke-WslWithTimeout -Arguments @(
+            "-d", $WslDistribution, "--exec", "curl", "--noproxy", "*",
+            "--resolve", "len.pe.kr:443:127.0.0.1", "--silent", "--max-time", "8",
+            "--output", "/dev/null", "--write-out", "%{http_code}", "https://len.pe.kr/health"
+        ) -Operation "Resume Caddy check" -CaptureOutput
+        if ($response -ne "200") { return }
+        $argsPrefix = @("-d", $WslDistribution, "-u", $WslServiceUser, "--", "bash", "-lc")
+        $check = "test `$(systemctl --user show -p ActiveState --value '$CloudflareTunnelService') = inactive && { pgrep -x cloudflared >/dev/null; test `$? = 1; }"
+        if (-not (Invoke-WslWithTimeout -Arguments ($argsPrefix + $check) -Operation "Confirm inactive tunnel")) { return }
+        $State.pending = 0
+        Assert-HaLegacyAllowed
+        if (-not (Register-RecoveryAttempt "tunnel") -or $RecoveryStateDirty) { return }
+        $start = "$check && systemctl --user start '$CloudflareTunnelService'"
+        $ok = Invoke-WslWithTimeout -Arguments ($argsPrefix + $start) -Operation "Resume tunnel"
+        $result = "unconfirmed"
+        if ($ok -and (Test-CloudflareTunnelService) -and (Test-CloudflareTunnelRunning)) { $result = "active" }
+        Write-RecoveryEvent -Component "tunnel" -Event "resume_start" -Status $result -Action "start_tunnel"
+    }
+}
+
+function Wait-RecoveryInterval($State, [int]$Seconds) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
+        Start-Sleep -Seconds ([Math]::Min(15, [int][Math]::Ceiling($Seconds - $timer.Elapsed.TotalSeconds)))
+        try {
+            Invoke-GuestResumeProbe $State
+        } catch {
+            $State.stopped = 0
+            Write-Info "Guest resume check deferred."
+        }
+    }
+}
+
 function Start-Daemon {
     $lockStream = Enter-DaemonLock
     if ($null -eq $lockStream) {
@@ -1367,16 +1432,36 @@ function Start-Daemon {
         return
     }
     try {
+        $resumeState = @{ wasRunning = $false; stopped = 0; pending = 0 }
+        $watchdogLoaded = $false
+        try {
+            . (Join-Path $ProjectRoot 'scripts\windows-mt4-watchdog.ps1')
+            $watchdogLoaded = $true
+        } catch {
+            Write-Info "MT4 watchdog unavailable."
+        }
         while ($true) {
             try {
                 Update-HostMetrics
+            } catch {
+                Write-Info "Host metrics unavailable; continuing recovery checks."
+            }
+            try {
                 Invoke-RecoveryCycle
             } catch {
                 Write-Info "Recovery check failed: $($_.Exception.Message)"
                 Write-RecoveryEvent -Component "system" -Event "recovery_cycle" -Status "failed" -Action "none"
             }
+            if ($watchdogLoaded) {
+                try {
+                    Assert-HaLegacyAllowed
+                    Invoke-Mt4Watchdog -Notify { param($Message) Send-OperationalTelegram $Message }
+                } catch {
+                    Write-Info "MT4 observation unavailable."
+                }
+            }
             Write-Info "Sleeping 3 minutes before the next recovery check."
-            Start-Sleep -Seconds $RecoveryIntervalSeconds
+            Wait-RecoveryInterval $resumeState $RecoveryIntervalSeconds
         }
     } finally {
         Exit-DaemonLock $lockStream

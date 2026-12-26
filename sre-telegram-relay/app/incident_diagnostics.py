@@ -142,7 +142,10 @@ def bounded_snapshot(client) -> Snapshot:
     return Snapshot() if worker.is_alive() else snapshot
 
 
-PRESSURE_ALERTS = ("N100MemoryPressureWarning", "N100DiskIOPressureWarning")
+PRESSURE_ALERTS = (
+    "N100MemoryPressureWarning", "N100DiskIOPressureWarning",
+    "N100SwapSurgeWarning", "N100HealthLatencyWarning",
+)
 
 # Persist only codes understood by previous relay versions, in their original order.
 CAUSES = {

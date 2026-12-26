@@ -55,6 +55,8 @@ ALERT_STATE_TTL_SECONDS = 4 * 60 * 60
 ALERT_PRESENTATIONS = {
     "N100MemoryPressureWarning": ("N100 메모리 사전 경보", "가용량 15% 미만 또는 전체 대기율 2% 초과가 5분 지속되면 서비스가 지연될 수 있음"),
     "N100DiskIOPressureWarning": ("N100 디스크 입출력 사전 경보", "전체 대기율 10% 초과가 5분 지속되면 읽기와 쓰기가 지연될 수 있음"),
+    "N100SwapSurgeWarning": ("N100 스왑 급증 사전 경보", "5분간 스왑 사용량이 256 MiB 넘게 증가한 상태가 2분 지속돼 메모리 압박 확인 필요"),
+    "N100HealthLatencyWarning": ("Portal 응답 지연 사전 경보", "최근 5분 상태 점검 20건 이상 중 10% 넘게 0.5초를 초과하는 상태가 2분 지속됨"),
     "N100DiskExhaustionPredicted": ("N100 디스크 공간 소진 예상", "현재 추세가 지속되면 데이터 저장이 실패할 수 있음"),
     "PortalLatencyRegression": ("Portal 응답 속도 저하", "평소보다 화면이 늦게 열릴 수 있음"),
     "PortalObservationGap": ("서비스 관측 공백", "Portal·뉴스·배포 중 일부 상태를 확인할 수 없음"),
@@ -85,6 +87,8 @@ ALERT_PRESENTATIONS = {
 ALERT_TARGETS_BY_NAME = {
     "N100MemoryPressureWarning": "N100 메모리",
     "N100DiskIOPressureWarning": "N100 디스크 입출력",
+    "N100SwapSurgeWarning": "N100 스왑",
+    "N100HealthLatencyWarning": "Portal /health",
     "N100DiskExhaustionPredicted": "N100 디스크",
     "PortalLatencyRegression": "Portal",
     "PortalObservationGap": "서비스 관측",
