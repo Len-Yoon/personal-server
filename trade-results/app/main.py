@@ -6,11 +6,12 @@ from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, HTTPException, Path as RoutePath, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from starlette.datastructures import URL
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
@@ -71,8 +72,7 @@ JournalFilters = Annotated[dict, Depends(_journal_filters)]
 
 
 def _report_location(path: str, filters: dict) -> str:
-    query = urlencode(filters)
-    return f"{path}?{query}" if query else path
+    return str(URL(path).include_query_params(**filters))
 
 
 def _login_page(request: Request, filters: dict, error: str = "", status: int = 200, review_ticket=None):
@@ -82,8 +82,12 @@ def _login_page(request: Request, filters: dict, error: str = "", status: int = 
     }, status_code=status)
 
 
+def _review_path(ticket: str) -> str:
+    return str(app.url_path_for("review_trade", ticket=int(ticket)))
+
+
 def _after_login(filters, review_ticket):
-    path = f"/trades/{review_ticket}/review" if review_ticket else "/"
+    path = _review_path(review_ticket) if review_ticket else "/"
     return _report_location(path, filters)
 
 
@@ -210,7 +214,7 @@ async def save_trade_review(request: Request, ticket: Ticket, filters: JournalFi
             raise HTTPException(404, "청산 거래를 찾을 수 없습니다.") from None
         return _review_page(request, trade, filters, {"note": note, "tags": tags}, error=str(error),
                             revision=revision, conflict=isinstance(error, ledger.ReviewConflict))
-    return RedirectResponse(_report_location(f"/trades/{ticket}/review", {**filters, "saved": "true"}), status_code=303)
+    return RedirectResponse(_report_location(_review_path(ticket), {**filters, "saved": "true"}), status_code=303)
 
 
 @app.get("/reports/monthly.csv", dependencies=[Depends(require_access)])
@@ -250,7 +254,8 @@ async def change_trade_history(request: Request, operation: Literal["reset", "re
         return await run_in_threadpool(_history_page, request, error="확인 항목을 선택한 뒤 다시 시도해주세요.", status=400)
     if not await run_in_threadpool(ledger.update_history, revision, reset=operation == "reset"):
         return await run_in_threadpool(_history_page, request, error="기록 상태가 변경됐습니다. 현재 상태를 확인해주세요.", status=409)
-    return RedirectResponse(f"/history?changed={operation}", status_code=303)
+    path = "/history?changed=reset" if operation == "reset" else "/history?changed=restore"
+    return RedirectResponse(path, status_code=303)
 
 
 @app.post("/reports", dependencies=[Depends(require_access)])

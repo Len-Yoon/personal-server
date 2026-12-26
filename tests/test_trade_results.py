@@ -209,6 +209,8 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertIn("review_ticket=12", login.text)
             response = client.post(target, headers={"Origin": origin}, data={"password": "review-fixture"}, follow_redirects=False)
             self.assertEqual(response.headers["location"], "/trades/12/review?month=2026-12-01")
+            response = client.get("/auth/login", params={"review_ticket": "12", "symbol": "A/B+#"}, follow_redirects=False)
+            self.assertEqual(response.headers["location"], "/trades/12/review?symbol=A%2FB%2B%23")
             self.assertEqual(client.get("/auth/login?review_ticket=https://outside.invalid").status_code, 422)
 
     def test_ready_is_read_only_and_rejects_corrupt_or_locked_sources(self):
