@@ -1053,11 +1053,13 @@ class OpsImagesTest(unittest.TestCase):
         report = dict(SchemaVersion=2, Results=[dict(Vulnerabilities=[dict(Severity="HIGH")])])
         execute = Mock(side_effect=["", json.dumps(report)])
         with tempfile.TemporaryDirectory() as folder, patch.dict(ops["scan"].__globals__,
-                STATE=Path(folder), execute=execute), patch("shutil.disk_usage") as usage:
+                STATE=Path(folder), execute=execute, defer_reason=lambda _: None), patch("shutil.disk_usage") as usage:
             usage.return_value.free = 10 * 1024**3
             self.assertEqual(ops["scan"]("docker/image", "test"), {"HIGH": 1, "CRITICAL": 0})
             cmd = execute.call_args.args[0]
             self.assertIn("--network=none", cmd)
+            self.assertIn("--memory-swap=896m", cmd)
+            self.assertIn("GOMEMLIMIT=560MiB", cmd)
             self.assertIn("--offline-scan", cmd)
             self.assertNotIn("docker.sock", " ".join(cmd))
             self.assertEqual(list(Path(folder).iterdir()), [])
@@ -1096,3 +1098,32 @@ class OpsImagesTest(unittest.TestCase):
         summarize = runpy.run_path(str(TOOLS / "ops_images.py"))["summarize"]
         self.assertEqual(summarize(dict(SchemaVersion=2, ArtifactType="container_image", Results=None)),
                          {"unassessed": True})
+
+    def test_host_pressure_and_large_images_defer_before_export(self):
+        import runpy
+        check = runpy.run_path(str(TOOLS / "ops_images.py"))["defer_reason"]
+        for app in ("grafana", "prometheus"):
+            self.assertEqual(check("docker.io/library/personal-server-" + app + ":tag@sha256:test"), "large_image")
+        with patch.object(Path, "read_text", return_value="MemAvailable: 2500000 kB\nfull avg10=5.00 avg60=0"):
+            self.assertEqual(check("other"), "pressure")
+        with patch.object(Path, "read_text", return_value="MemAvailable: 2500000 kB\nfull avg10=0.00 avg60=0"):
+            self.assertIsNone(check("personal-server-prometheus-operator"))
+
+    def test_large_digest_alias_and_pressure_stop(self):
+        import runpy
+        from unittest.mock import Mock
+        ops = runpy.run_path(str(TOOLS / "ops_images.py"))
+        scope = ops["main"].__globals__
+        with patch.dict(scope, execute=Mock(return_value="ref type hash 2.1 GiB linux/amd64")):
+            self.assertGreater(ops["image_size"]("k3s/id", "ref"), 200 * 1024**2)
+        scan = Mock(side_effect=ops["HostBusy"])
+        with tempfile.TemporaryDirectory() as folder, patch("time.sleep"), patch.dict(
+                scope, STATE=Path(folder), inventory=lambda: (dict(a="one", b="two", c="three"), 0),
+                execute=Mock(), defer_reason=lambda _: None, image_size=Mock(side_effect=[300*1024**2, 100]),
+                scan=scan):
+            self.assertEqual(ops["main"](), 2)
+            scan.assert_called_once_with("b", "two")
+            result = json.loads((Path(folder) / "images.json").read_text())
+            self.assertEqual(result["unassessed"], 3)
+            self.assertEqual(result["images"]["a"]["reason"], "large_image")
+            self.assertEqual(result["images"]["c"]["reason"], "pressure")
