@@ -1,7 +1,8 @@
 import asyncio
 import copy
 import inspect
-import hashlib
+import hmac
+import secrets
 import html
 import json
 import os
@@ -30,8 +31,14 @@ MAX_QUERY_LENGTH = 500
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _CACHE = OrderedDict()
 _CACHE_LOCK = RLock()
+_CACHE_KEY = secrets.token_bytes(32)
 _CLIENT = ContextVar("book_search_client")
 _BROKER = ContextVar("book_search_broker",default=False)
+
+
+def _provider_tag(value: str) -> bytes:
+    """Partition this process's search cache without retaining provider keys."""
+    return hmac.digest(_CACHE_KEY, value.encode("utf-8"), "sha256")
 
 
 def _cache_get(key):
@@ -72,7 +79,7 @@ async def search_books_async(query: str, limit: int = 12) -> list[dict[str, Any]
         raise ValueError('도서 검색 서비스를 이용할 수 없습니다. 잠시 후 다시 검색해주세요.') from None
     yes24_key = '' if broker else api_key()
     yes24_enabled = broker or bool(yes24_key)
-    key = (query, limit, 'broker' if broker else hashlib.sha256(yes24_key.encode()).hexdigest())
+    key = (query, limit, 'broker' if broker else _provider_tag(yes24_key))
     cached = _cache_get(key)
     if cached is not None:
         return cached
