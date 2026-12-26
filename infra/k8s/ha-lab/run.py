@@ -27,6 +27,17 @@ class FixtureError(RuntimeError):
     pass
 
 
+def write_private(path, text):
+    """Publish a complete 0600 libpq fixture, including on role rotation."""
+    fd, pending = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(pending, path)
+    finally:
+        Path(pending).unlink(missing_ok=True)
+
+
 def render_runner(base):
     if not re.fullmatch(r"python:3\.(?:11|12)-alpine3\.24@sha256:[0-9a-f]{64}", base):
         raise FixtureError("immutable_approved_app_base_required")
@@ -181,10 +192,8 @@ class Fixture:
         for service in SERVICES:
             for node in ("a", "b"):
                 self.passwords[service.replace("-", "_") + "_" + node] = secrets.token_urlsafe(32)
-        (fixture / "postgres-password").write_text(self.passwords["postgres"])
-        (fixture / "postgres-password").chmod(0o600)
-        (fixture / "repl.pgpass").write_text("ha-a:5432:replication:ha_repl:" + self.passwords["ha_repl"] + "\nha-b:5432:replication:ha_repl:" + self.passwords["ha_repl"] + "\n")
-        (fixture / "repl.pgpass").chmod(0o600)
+        write_private((fixture / "postgres-password"), self.passwords["postgres"])
+        write_private((fixture / "repl.pgpass"), "ha-a:5432:replication:ha_repl:" + self.passwords["ha_repl"] + "\nha-b:5432:replication:ha_repl:" + self.passwords["ha_repl"] + "\n")
         self.network = self.docker("network", "create", "--internal", "--label", self.label, "ha-app-" + self.owner)
         self.owned("network", self.network)
         self.image = self.docker("image", "inspect", "postgres:17-bookworm", "--format", "{{.Id}}")
@@ -242,8 +251,7 @@ class Fixture:
         fixture = self.directory / "fixture"
         for role, password in self.passwords.items():
             path = fixture / (role + ".pgpass")
-            path.write_text("ha-a:5432:ha:" + role + ":" + password + "\nha-b:5432:ha:" + role + ":" + password + "\n")
-            path.chmod(0o600)
+            write_private(path, "ha-a:5432:ha:" + role + ":" + password + "\nha-b:5432:ha:" + role + ":" + password + "\n")
         def endpoint(role, host):
             return {"host": host, "port": 5432, "dbname": "ha", "user": role, "sslmode": "verify-full", "sslrootcert": "/fixture/ca.crt", "passfile": "/fixture/" + role + ".pgpass"}
         (fixture / "admin.json").write_text(json.dumps(endpoint("postgres", "ha-" + primary_node.lower())))

@@ -24,6 +24,16 @@ class FixtureRuntimeContextTests(unittest.TestCase):
         self.directory=Path(self.temp.name)
         self.platform=patch.object(self.runner.sys,'platform','darwin');self.platform.start();self.addCleanup(self.platform.stop)
 
+    def test_private_role_rotation_replaces_only_the_named_entry(self):
+        path = self.directory / "role.pgpass"
+        self.runner.write_private(path, "first")
+        with path.open() as old:
+            self.runner.write_private(path, "second")
+            self.assertEqual(old.read(), "first")
+        self.assertEqual(path.read_text(), "second")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(self.directory.iterdir()), [path])
+
     def endpoint(self,context):
         if context=='orbstack':return 'unix://'+str(Path.home()/'.orbstack/run/docker.sock')
         return 'unix://'+str(Path.home()/'.colima'/context.removeprefix('colima-')/'docker.sock')

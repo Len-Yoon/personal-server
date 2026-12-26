@@ -477,7 +477,8 @@ def main():
             fresh_roles.append(role)
             if node == 'A':
                 passfile = Path('/fixture/fresh-probe.pgpass')
-                passfile.write_text('ha-a:5432:ha:' + role + ':' + password + '\n'); passfile.chmod(0o600)
+                from run import write_private
+                write_private(passfile, 'ha-a:5432:ha:' + role + ':' + password + '\n')
                 fresh_endpoint = dict(endpoint, user=role, passfile=str(passfile))
         enforcement.install_namespace(admin, SCHEMA, 'book-memo', fresh_roles)
         lease(admin)

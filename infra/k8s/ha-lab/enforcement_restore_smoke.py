@@ -33,9 +33,9 @@ def configure(fresh=False, recovered=False):
             if fresh or recovered:
                 role = service.replace('-', '_') + ('_recovered_' if recovered else '_next_') + node.lower()
                 passfile = Path('/fixture') / (role + '.pgpass')
-                passfile.write_text(''.join(host + ':5432:ha:' + role + ':' + fresh_password(role) + '\n'
+                from run import write_private
+                write_private(passfile, ''.join(host + ':5432:ha:' + role + ':' + fresh_password(role) + '\n'
                                             for host in ('ha-a', 'ha-b')))
-                passfile.chmod(0o600)
                 for endpoint in ('primary', 'partner'):
                     value[endpoint].update(user=role, passfile=str(passfile))
             if recovered:
