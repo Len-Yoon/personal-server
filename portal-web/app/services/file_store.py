@@ -404,9 +404,27 @@ def _open_storage_item(relative_path: str) -> Iterator[int]:
 
 
 def _open_child_fd(parent_fd: int, name: str) -> int:
+    # O_NOFOLLOW protects only the final path component.
+    entry = os.path.basename(name)
+    if entry != name or entry in ("", ".", "..") or "\x00" in entry:
+        raise ValueError("허용되지 않는 경로입니다.")
+    # A dup would share the cursor with an in-progress directory analysis.
+    scan_fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent_fd)
+    try:
+        with os.scandir(scan_fd) as entries:
+            for candidate in entries:
+                if candidate.name == name:
+                    return _open_scanned_child_fd(parent_fd, candidate)
+    finally:
+        os.close(scan_fd)
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
+def _open_scanned_child_fd(parent_fd: int, entry: os.DirEntry) -> int:
+    # Open the directory-provided name relative to the same pinned parent.
     try:
         return os.open(
-            name,
+            entry.name,
             os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
             dir_fd=parent_fd,
         )
@@ -418,9 +436,9 @@ def _open_child_fd(parent_fd: int, name: str) -> int:
 
 def _preflight_directory_fd(directory_fd: int) -> None:
     with os.scandir(directory_fd) as entries:
-        names = [entry.name for entry in entries]
-    for name in names:
-        child_fd = _open_child_fd(directory_fd, name)
+        children = list(entries)
+    for entry in children:
+        child_fd = _open_scanned_child_fd(directory_fd, entry)
         try:
             mode = os.fstat(child_fd).st_mode
             if stat.S_ISDIR(mode):
@@ -433,16 +451,16 @@ def _preflight_directory_fd(directory_fd: int) -> None:
 
 def _delete_directory_fd(directory_fd: int) -> None:
     with os.scandir(directory_fd) as entries:
-        names = [entry.name for entry in entries]
-    for name in names:
-        child_fd = _open_child_fd(directory_fd, name)
+        children = list(entries)
+    for entry in children:
+        child_fd = _open_scanned_child_fd(directory_fd, entry)
         try:
             mode = os.fstat(child_fd).st_mode
             if stat.S_ISDIR(mode):
                 _delete_directory_fd(child_fd)
-                os.rmdir(name, dir_fd=directory_fd)
+                os.rmdir(entry.name, dir_fd=directory_fd)
             elif stat.S_ISREG(mode):
-                os.unlink(name, dir_fd=directory_fd)
+                os.unlink(entry.name, dir_fd=directory_fd)
             else:
                 raise ValueError("일반 파일과 폴더만 삭제할 수 있습니다.")
         finally:

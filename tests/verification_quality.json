@@ -4,7 +4,7 @@
   "timeout_seconds": 120,
   "baseline": {
     "commit": "2aa95d2d9f006eb3cb5caa0efc7b4ca19ea662bd",
-    "note": "All measured statements/branches in the three fixed targets are exercised except one structurally unreachable format_size fallback. Missing lines/arcs remain in the denominator and must match exactly; source SHA256 pins the proof. No exclusion pragmas. Defensive decoder/type and OS-error seams use explicit test injection; line/arc coverage does not mean all condition combinations or production integration. Upload write/cleanup/bulk critical functions each require 100 percent. HA dispatch is exercised through the actual security/session/file APIs with a commit-or-rollback PG boundary double and real immutable local object operations. Security measures 246/246 statements and 76/76 branches, including the bounded audit file reader and public authentication audit sampling. File-store measures 456/457 statements and 193/194 branches; its sole unreachable fallback moved to line 556/arc 550 to 556. All existing floors are retained. Actual TLS/PG/replication/provider integration is separate evidence, not inferred from this fixture.",
+    "note": "All measured statements/branches in the three fixed targets are exercised except one structurally unreachable format_size fallback. Missing lines/arcs remain in the denominator and must match exactly; source SHA256 pins the proof. No exclusion pragmas. Defensive decoder/type and OS-error seams use explicit test injection; line/arc coverage does not mean all condition combinations or production integration. Upload write/cleanup/bulk critical functions each require 100 percent. HA dispatch is exercised through the actual security/session/file APIs with a commit-or-rollback PG boundary double and real immutable local object operations. Security measures 246/246 statements and 76/76 branches, including the bounded audit file reader and public authentication audit sampling. File-store measures 468/469 statements and 199/200 branches; its sole unreachable fallback moved to line 574/arc 568 to 574. All existing floors are retained. Actual TLS/PG/replication/provider integration is separate evidence, not inferred from this fixture.",
     "environment": "CPython3.11;coverage7.16.2;isolated code-only fixture;no operational resources. Current audit tail and tracked upload baseline:87 tests, source SHA256 pinned below; commit retains original baseline provenance."
   },
   "targets": {
@@ -36,10 +36,10 @@
       "statement_min": 99.74,
       "branch_min": 99.35,
       "baseline_counts": {
-        "covered_lines": 456,
-        "num_statements": 457,
-        "covered_branches": 193,
-        "num_branches": 194
+        "covered_lines": 468,
+        "num_statements": 469,
+        "covered_branches": 199,
+        "num_branches": 200
       },
       "functions": {
         "_save_upload": {
@@ -74,17 +74,17 @@
         }
       },
       "expected_missing_lines": [
-        556
+        574
       ],
       "expected_missing_branches": [
         [
-          550,
-          556
+          568,
+          574
         ]
       ],
       "unreachable_proof": {
-        "source_sha256": "07c207a8f6e37692468a45bea27d12c3c2d53e58ec207f5a30b37b44b8545da5",
-        "reason": "format_size iterates the nonempty fixed units list through TB. Every earlier unit either returns or advances; TB always returns because unit == units[-1], so loop exhaustion and fallback line 556 are unreachable for normal numeric inputs. No source rewrite, fake float/units, coverage exclusion or denominator adjustment."
+        "source_sha256": "99fb71066248a61b7c75ffb0038da80ddbd776cb751c57b5b68dfcb8a3826cbb",
+        "reason": "format_size iterates the nonempty fixed units list through TB. Every earlier unit either returns or advances; TB always returns because unit == units[-1], so loop exhaustion and fallback line 574 are unreachable for normal numeric inputs. No source rewrite, fake float/units, coverage exclusion or denominator adjustment."
       }
     },
     "infra/k8s/tools/validate-backup-evidence.py": {

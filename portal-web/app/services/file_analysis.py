@@ -5,7 +5,7 @@ import os
 import stat
 import time
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from app.services import file_management, file_store, ha_files
 
@@ -31,7 +31,9 @@ def _open_at(root, parts):
     descriptor = os.dup(root)
     try:
         for part in parts:
-            child = file_store._open_child_fd(descriptor, part)
+            child = (file_store._open_scanned_child_fd(descriptor, part)
+                     if isinstance(part, os.DirEntry)
+                     else file_store._open_child_fd(descriptor, part))
             os.close(descriptor)
             descriptor = child
         yield descriptor
@@ -46,6 +48,13 @@ def _check_deadline(deadline):
 
 def _local_entries(parts, deadline):
     records, folders, snapshots = [], [], {}
+    # Keep directory-provided names, never cached file descriptors or stat results.
+    # Reopening every file must not scan all its siblings again.
+    scanned = {}
+
+    def reopen_parts(path):
+        return (scanned[path[:i]] for i in range(len(parts) + 1, len(path) + 1))
+
     visited = 0
 
     def visit(fd, prefix, depth):
@@ -64,8 +73,9 @@ def _local_entries(parts, deadline):
                     continue
                 info = entry.stat(follow_symlinks=False)
                 path = prefix + (entry.name,)
+                scanned[path] = entry
                 if stat.S_ISDIR(info.st_mode):
-                    with _open_at(fd, (entry.name,)) as child:
+                    with _open_at(fd, (entry,)) as child:
                         if _identity(os.fstat(child)) != _identity(info):
                             raise AnalysisIncomplete('분석 중 파일함이 변경되었습니다. 다시 시도해주세요.')
                         folders.append('/'.join(path))
@@ -74,7 +84,7 @@ def _local_entries(parts, deadline):
                     snapshots[path] = _identity(info)
                     records.append({'path': '/'.join(path), 'size': info.st_size})
 
-    with file_store._open_storage_item('') as root:
+    with file_store._open_storage_item('') as root, ExitStack() as stack:
         try:
             # Serialize expensive analyses and namespace mutations across workers.
             # A busy writer or another analysis never makes this request wait.
@@ -82,10 +92,10 @@ def _local_entries(parts, deadline):
         except BlockingIOError:
             raise AnalysisIncomplete('파일함이 사용 중입니다. 잠시 후 다시 시도해주세요.') from None
         try:
-            with _open_at(root, parts) as folder:
-                if not stat.S_ISDIR(os.fstat(folder).st_mode):
-                    raise NotADirectoryError('폴더 경로가 아닙니다.')
-                visit(folder, parts, 0)
+            folder = stack.enter_context(_open_at(root, parts))
+            if not stat.S_ISDIR(os.fstat(folder).st_mode):
+                raise NotADirectoryError('폴더 경로가 아닙니다.')
+            visit(folder, parts, 0)
 
             sizes = defaultdict(list)
             for record in records:
@@ -96,7 +106,7 @@ def _local_entries(parts, deadline):
                 for record in candidates:
                     _check_deadline(deadline)
                     path = tuple(record['path'].split('/'))
-                    with _open_at(root, path) as fd:
+                    with _open_at(folder, reopen_parts(path)) as fd:
                         if _identity(os.fstat(fd)) != snapshots[path]:
                             raise AnalysisIncomplete('분석 중 파일함이 변경되었습니다. 다시 시도해주세요.')
                         digest = hashlib.sha256()
@@ -116,9 +126,12 @@ def _local_entries(parts, deadline):
             # Verify the scanned files and directory namespace again before returning.
             for path, identity in snapshots.items():
                 _check_deadline(deadline)
-                with _open_at(root, path) as fd:
+                with _open_at(folder, reopen_parts(path)) as fd:
                     if _identity(os.fstat(fd)) != identity:
                         raise AnalysisIncomplete('분석 중 파일함이 변경되었습니다. 다시 시도해주세요.')
+            with _open_at(root, parts) as current_folder:
+                if _identity(os.fstat(current_folder)) != snapshots[parts]:
+                    raise AnalysisIncomplete('분석 중 파일함이 변경되었습니다. 다시 시도해주세요.')
             with file_store._open_storage_item('') as current_root:
                 if _identity(os.fstat(current_root))[:2] != _identity(os.fstat(root))[:2]:
                     raise AnalysisIncomplete('분석 중 파일함이 변경되었습니다. 다시 시도해주세요.')

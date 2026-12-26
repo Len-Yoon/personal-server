@@ -1,6 +1,5 @@
 import asyncio
 import importlib
-import hashlib
 import os
 import socket
 import time
@@ -56,8 +55,8 @@ class BookSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
             await search.search_books_async('두번째')
             await search.search_books_async('세번째')
             self.assertEqual(len(search._CACHE), 2)
-            self.assertNotIn(('책',12,hashlib.sha256(b'test').hexdigest()), search._CACHE)
-            key = ('세번째', 12, hashlib.sha256(b'test').hexdigest())
+            self.assertNotIn(('책',12,search._provider_tag('test')), search._CACHE)
+            key = ('세번째', 12, search._provider_tag('test'))
             search._CACHE[key] = (time.monotonic() - 1, search._CACHE[key][1])
             await search.search_books_async('세번째')
             self.assertEqual(yes24.await_count, 4)
@@ -76,7 +75,7 @@ class BookSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
             for _ in range(2):
                 with self.assertRaisesRegex(ValueError, '이용할 수 없습니다'):
                     await search.search_books_async('failed')
-        self.assertNotIn(('failed',12,hashlib.sha256(b'').hexdigest()), search._CACHE)
+        self.assertNotIn(('failed',12,search._provider_tag('')), search._CACHE)
 
     async def test_invalid_fallback_cannot_replace_a_successful_empty_result(self):
         search = self.search
@@ -242,6 +241,14 @@ class Yes24ContractTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {'YES24_API_KEY': 'fixture-key'}), patch.object(self.search, '_get_json', AsyncMock(return_value=payload)):
             with self.assertRaises(ValueError):
                 await self.search._search_yes24('책', 12)
+
+    def test_provider_generation_is_opaque_and_never_reused_after_rotation(self):
+        search = self.search
+        tag = search._provider_tag('fixture')
+        self.assertIs(search._provider_tag('fixture'), tag)
+        self.assertNotIn('fixture', repr(tag))
+        self.assertIsNot(search._provider_tag(''), tag)
+        self.assertIsNot(search._provider_tag('fixture'), tag)
 
     async def test_rotated_key_does_not_reuse_old_cache(self):
         search = self.search

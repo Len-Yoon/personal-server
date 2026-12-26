@@ -453,6 +453,14 @@ class FileStoreFullPathsTests(unittest.TestCase):
         with self.store._open_storage_item('') as fd:
             with self.assertRaises(ValueError):
                 self.store._open_child_fd(fd, 'link')
+            with patch.object(os, "open", side_effect=PermissionError("denied")) as opened:
+                with os.scandir(fd) as children:
+                    link = next(child for child in children if child.name == "link")
+                with self.assertRaises(PermissionError):
+                    self.store._open_scanned_child_fd(fd, link)
+                opened.assert_called_once()
+            with self.assertRaises(ValueError):
+                self.store._open_child_fd(fd, '..')
             with self.assertRaises(FileNotFoundError):
                 self.store._open_child_fd(fd, 'absent')
         (self.root / 'folder/link').symlink_to(sentinel)

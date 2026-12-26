@@ -1,5 +1,4 @@
 """Browser sessions and password attempt limits for the trade dashboard."""
-import hashlib
 import hmac
 import secrets
 from collections import OrderedDict, deque
@@ -12,24 +11,33 @@ FAILURE_WINDOW = 60
 MAX_FAILURES = 12
 MAX_SESSIONS = 1024
 MAX_TRACKED_CLIENTS = 1024
-_sessions: dict[str, tuple[float, bytes]] = {}
+_sessions: dict[str, float] = {}
 _failures: OrderedDict[str, deque[float]] = OrderedDict()
 _lock = Lock()
+# Keep only the active server configuration, never a submitted password.
+# All accesses are under _lock. Rotation invalidates even unexpired tokens.
+_configured: bytes | None = None
 
 
-def _password_key(password: str) -> bytes:
-    return hashlib.sha256(password.encode()).digest()
+def _sync_configuration(password: str) -> bytes:
+    global _configured
+    current = password.encode("utf-8")
+    if _configured is None or not hmac.compare_digest(current, _configured):
+        _sessions.clear()
+        _configured = current
+    return current
 
 
 def login(client: str, candidate: str, password: str) -> tuple[str, int]:
     with _lock:
+        configured = _sync_configuration(password)
         now = monotonic()
         failures = _failures.get(client, deque())
         while failures and failures[0] <= now - FAILURE_WINDOW:
             failures.popleft()
         if len(failures) >= MAX_FAILURES:
             return "", 429
-        if not hmac.compare_digest(_password_key(candidate), _password_key(password)):
+        if not hmac.compare_digest(candidate.encode("utf-8"), configured):
             failures.append(now)
             _failures[client] = failures
             _failures.move_to_end(client)
@@ -37,21 +45,21 @@ def login(client: str, candidate: str, password: str) -> tuple[str, int]:
                 _failures.popitem(last=False)
             return "", 403
         _failures.pop(client, None)
-        for token, (expiry, _) in list(_sessions.items()):
+        for token, expiry in list(_sessions.items()):
             if expiry <= now:
                 del _sessions[token]
         while len(_sessions) >= MAX_SESSIONS:
             del _sessions[next(iter(_sessions))]
         token = secrets.token_urlsafe(32)
-        _sessions[token] = (now + SESSION_AGE, _password_key(password))
+        _sessions[token] = now + SESSION_AGE
         return token, 303
 
 
 def valid(token: str, password: str) -> bool:
     with _lock:
-        session = _sessions.get(token)
-        return bool(session and session[0] > monotonic()
-                    and hmac.compare_digest(session[1], _password_key(password)))
+        _sync_configuration(password)
+        expiry = _sessions.get(token)
+        return expiry is not None and expiry > monotonic()
 
 
 def logout(token: str) -> None:

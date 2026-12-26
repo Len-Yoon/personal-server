@@ -113,7 +113,7 @@ def diagnostics(service: str, x_homeops_executor_secret: str = Header(default=""
     try:
         return docker_ops.collect_diagnostics(service)
     except ValueError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail=docker_ops.diagnostic_error_code(exc)) from None
 
 
 @app.get("/v1/diagnostics")

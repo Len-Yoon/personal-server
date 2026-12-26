@@ -11,6 +11,16 @@ from tests.youtube_memo import test_ui_contract
 
 
 class YoutubeReliabilityTests(unittest.TestCase):
+    def test_logout_returns_only_to_local_library_pages(self):
+        with tempfile.TemporaryDirectory() as tmp, test_ui_contract.YoutubeMemoUiContractTests().loaded_app(tmp) as app:
+            client = TestClient(app, headers={"Origin": "http://testserver"})
+            for path in ("/import", "/?page=2&tag=a%2Fb&favorites=true", "/videos/12?trash_page=2#memo-trash"):
+                response = client.post("/auth/logout", data={"next_path": path}, follow_redirects=False)
+                self.assertEqual(response.headers["location"], path)
+            for path in ("//example.invalid", "/\\example.invalid", "/%2Fexample.invalid", "/unknown", "/videos/bad"):
+                response = client.post("/auth/logout", data={"next_path": path}, follow_redirects=False)
+                self.assertEqual(response.headers["location"], "/")
+
     def test_library_preferences_apply_before_pagination_without_changes_to_videos(self):
         with tempfile.TemporaryDirectory() as tmp, test_ui_contract.YoutubeMemoUiContractTests().loaded_app(tmp) as app:
             from app.services import memo_service as service

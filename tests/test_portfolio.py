@@ -196,6 +196,7 @@ class PortfolioRoutesTests(unittest.TestCase):
         self.assertIn('required', conflict.text)
         self.assertIn("no-store", conflict.headers['cache-control'])
         self.assertEqual(report.status_code, 409)
+        self.assertEqual(report.json()["detail"], "다른 창에서 저장한 내용이 있습니다. 최신 내용과 비교한 뒤 다시 저장해주세요.")
         self.assertEqual(report.json()['current_content'], "first saved")
         self.assertIn("first saved", public.text)
         self.assertNotIn("second draft", public.text)

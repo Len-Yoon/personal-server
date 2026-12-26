@@ -1,7 +1,7 @@
 import asyncio
 import copy
 import inspect
-import hashlib
+import hmac
 import html
 import json
 import os
@@ -30,8 +30,21 @@ MAX_QUERY_LENGTH = 500
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 _CACHE = OrderedDict()
 _CACHE_LOCK = RLock()
+_provider_config = b""
+_provider_generation = object()
 _CLIENT = ContextVar("book_search_client")
 _BROKER = ContextVar("book_search_broker",default=False)
+
+
+def _provider_tag(value: str) -> object:
+    """Cache entries hold only an opaque generation, never a credential."""
+    global _provider_config, _provider_generation
+    current = value.encode("utf-8")
+    with _CACHE_LOCK:
+        if not hmac.compare_digest(current, _provider_config):
+            _provider_config = current
+            _provider_generation = object()
+        return _provider_generation
 
 
 def _cache_get(key):
@@ -72,7 +85,8 @@ async def search_books_async(query: str, limit: int = 12) -> list[dict[str, Any]
         raise ValueError('도서 검색 서비스를 이용할 수 없습니다. 잠시 후 다시 검색해주세요.') from None
     yes24_key = '' if broker else api_key()
     yes24_enabled = broker or bool(yes24_key)
-    key = (query, limit, 'broker' if broker else hashlib.sha256(yes24_key.encode()).hexdigest())
+    generation = _provider_tag(yes24_key)
+    key = (query, limit, "broker" if broker else generation)
     cached = _cache_get(key)
     if cached is not None:
         return cached

@@ -149,12 +149,17 @@ def korean_news_home():
     return RedirectResponse(url="/", status_code=307)
 
 
+def _category_code(category: str) -> str:
+    requested = category.upper()
+    return next((entry["code"] for entry in get_korean_categories() if entry["code"] == requested), "KR_WORLD")
+
+
 @router.get("/news/category")
 def korean_category_page(
     category: str = Query(default="KR_WORLD"),
     refresh: bool = Query(default=False),
 ):
-    query = f"/category?category={category}"
+    query = f"/category?category={_category_code(category)}"
     if refresh:
         query += "&refresh=true"
     return RedirectResponse(
@@ -186,7 +191,7 @@ def korean_category_api(
     refresh: bool = Query(default=False),
 ):
     return RedirectResponse(
-        url=f"/api/category?category={category}&refresh={'true' if refresh else 'false'}",
+        url=f"/api/category?category={_category_code(category)}&refresh={'true' if refresh else 'false'}",
         status_code=307,
     )
 

@@ -19,6 +19,7 @@ import fcntl
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from starlette.datastructures import URL
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from app.services.write_safety import WriteConflict
@@ -233,7 +234,7 @@ def create_video_memo(
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"/videos/{video_id}",
+        url=_video_path(video_id),
         status_code=303,
     )
 
@@ -247,7 +248,7 @@ def update_video_memo_tags(request: Request, memo_id: int, tags: str = Form(defa
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
     if video_id is None:
         raise HTTPException(status_code=404, detail="Memo not found")
-    return RedirectResponse(url=f"/videos/{video_id}", status_code=303)
+    return RedirectResponse(url=_video_path(video_id), status_code=303)
 
 
 @app.post("/videos/{video_id}/delete")
@@ -287,7 +288,7 @@ def delete_video_memo(
         raise HTTPException(status_code=404, detail="Memo not found")
 
     return RedirectResponse(
-        url=f"/videos/{video_id}",
+        url=_video_path(video_id),
         status_code=303,
     )
 
@@ -313,7 +314,7 @@ def update_video_memo(
         raise HTTPException(status_code=404, detail="Memo not found")
 
     return RedirectResponse(
-        url=f"/videos/{video_id}",
+        url=_video_path(video_id),
         status_code=303,
     )
 
@@ -524,10 +525,23 @@ def _write_login_response(request: Request, error: str = "", status_code: int = 
     )
 
 
-def _safe_redirect(path: str) -> str:
-    if path.startswith("/") and not path.startswith("//"):
-        return path
-    return ""
+def _video_path(video_id: int) -> str:
+    return str(app.url_path_for("video_detail", video_id=video_id))
+
+
+def _safe_redirect(target: str) -> str:
+    if not target.startswith("/") or target.startswith("//") or re.search(r"[\x00-\x1f\x7f]", target):
+        return ""
+    parts = urlsplit(target)
+    if parts.path == "/":
+        path = "/"
+    elif parts.path == "/import":
+        path = "/import"
+    elif match := re.fullmatch(r"/videos/([1-9][0-9]{0,18})", parts.path):
+        path = _video_path(int(match[1]))
+    else:
+        return ""
+    return str(URL(path).replace(query=parts.query, fragment=parts.fragment))
 
 
 def _auth_rate_limited(client: str) -> bool:
@@ -674,7 +688,7 @@ def purge_memo_trash(request: Request, video_id: int, selection: str = Form(defa
     except ValueError as error:
         message = str(error) if not isinstance(error, json.JSONDecodeError) else "선택한 메모 정보가 올바르지 않습니다."
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=message) from error
-    return RedirectResponse(url=f"/videos/{video_id}#memo-trash", status_code=303)
+    return RedirectResponse(url=_video_path(video_id) + "#memo-trash", status_code=303)
 
 
 @app.post("/memos/{memo_id}/restore")

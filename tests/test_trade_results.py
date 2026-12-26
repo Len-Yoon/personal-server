@@ -209,6 +209,8 @@ class Mt4StandaloneAppTests(unittest.TestCase):
             self.assertIn("review_ticket=12", login.text)
             response = client.post(target, headers={"Origin": origin}, data={"password": "review-fixture"}, follow_redirects=False)
             self.assertEqual(response.headers["location"], "/trades/12/review?month=2026-12-01")
+            response = client.get("/auth/login", params={"review_ticket": "12", "symbol": "A/B+#"}, follow_redirects=False)
+            self.assertEqual(response.headers["location"], "/trades/12/review?symbol=A%2FB%2B%23")
             self.assertEqual(client.get("/auth/login?review_ticket=https://outside.invalid").status_code, 422)
 
     def test_ready_is_read_only_and_rejects_corrupt_or_locked_sources(self):
@@ -512,6 +514,16 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertEqual(client.post("/auth/logout").status_code, 403)
                 self.assertIn('name="password"', client.post("/auth/logout", headers=origin).text)
                 self.assertEqual(client.post(uri, headers=origin, content=report).status_code, 401)
+
+    def test_password_rotation_permanently_revokes_existing_sessions(self):
+        from app import auth
+        token, status = auth.login("local-session", "가나다", "가나다")
+        self.assertEqual(status, 303)
+        self.addCleanup(auth.logout, token)
+        self.assertTrue(auth.valid(token, "가나다"))
+        self.assertFalse(auth.valid(token, "변경"))
+        self.assertNotIn(token, auth._sessions)
+        self.assertFalse(auth.valid(token, "가나다"))
 
     def test_failed_login_is_limited_per_client(self):
         from uuid import uuid4

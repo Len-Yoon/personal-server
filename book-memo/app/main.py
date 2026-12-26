@@ -19,6 +19,7 @@ import fcntl
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from starlette.datastructures import URL
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -323,7 +324,7 @@ def update_book_progress(
     if not saved:
         raise HTTPException(status_code=404, detail="Book not found")
 
-    return RedirectResponse(url=_safe_redirect(redirect_to) or f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_safe_redirect(redirect_to) or _book_path(book_id), status_code=303)
 
 
 @app.post("/books/{book_id}/chapters")
@@ -342,7 +343,7 @@ def create_book_chapter(
     except ValueError as error:
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
 
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/books/{book_id}/chapters/bulk")
@@ -360,7 +361,7 @@ def create_book_chapters_bulk(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/books/{book_id}/chapter-statuses")
@@ -392,7 +393,7 @@ def update_book_chapter_statuses(
     except ValueError as error:
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
 
-    return RedirectResponse(url=_safe_redirect(redirect_to) or f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_safe_redirect(redirect_to) or _book_path(book_id), status_code=303)
 
 
 @app.get("/books/{book_id}/toc-candidates")
@@ -428,7 +429,7 @@ def update_book_chapter(
     if not book_id:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    return RedirectResponse(url=_safe_redirect(redirect_to) or f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_safe_redirect(redirect_to) or _book_path(book_id), status_code=303)
 
 
 @app.post("/chapters/{chapter_id}/comment")
@@ -450,7 +451,7 @@ def update_book_chapter_comment(
     if not book_id:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    return RedirectResponse(url=_safe_redirect(redirect_to) or f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_safe_redirect(redirect_to) or _book_path(book_id), status_code=303)
 
 
 @app.post("/chapters/{chapter_id}/delete")
@@ -465,7 +466,7 @@ def delete_book_chapter(
     if not book_id:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/books/{book_id}/memos")
@@ -496,7 +497,7 @@ def create_book_memo(
     except ValueError as error:
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
 
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/memos/{memo_id}")
@@ -513,7 +514,7 @@ def edit_book_memo(
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
     if book_id is None:
         raise HTTPException(status_code=404, detail="Memo not found")
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/memos/{memo_id}/tags")
@@ -525,7 +526,7 @@ def edit_book_memo_tags(request: Request, memo_id: int, tags: str = Form(default
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=str(error)) from error
     if book_id is None:
         raise HTTPException(status_code=404, detail="Memo not found")
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.post("/memos/{memo_id}/delete")
@@ -545,7 +546,7 @@ def delete_book_memo(
     if not book_id:
         raise HTTPException(status_code=404, detail="Memo not found")
 
-    return RedirectResponse(url=f"/books/{book_id}", status_code=303)
+    return RedirectResponse(url=_book_path(book_id), status_code=303)
 
 
 @app.get("/ready")
@@ -899,11 +900,23 @@ def _client_id(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _safe_redirect(redirect_to: str) -> str:
-    if redirect_to.startswith("/") and not redirect_to.startswith("//"):
-        return redirect_to
+def _book_path(book_id: int) -> str:
+    return str(app.url_path_for("book_detail", book_id=book_id))
 
-    return ""
+
+def _safe_redirect(target: str) -> str:
+    if not target.startswith("/") or target.startswith("//") or re.search(r"[\x00-\x1f\x7f]", target):
+        return ""
+    parts = urlsplit(target)
+    if parts.path == "/":
+        path = "/"
+    elif parts.path == "/import":
+        path = "/import"
+    elif match := re.fullmatch(r"/books/([1-9][0-9]{0,18})", parts.path):
+        path = _book_path(int(match[1]))
+    else:
+        return ""
+    return str(URL(path).replace(query=parts.query, fragment=parts.fragment))
 
 
 install_import_routes(app, _require_write_session, WRITE_AUTH_COOKIE, templates)
@@ -918,7 +931,7 @@ def purge_memo_trash(request: Request, book_id: int, selection: str = Form(defau
     except ValueError as error:
         message = str(error) if not isinstance(error, json.JSONDecodeError) else "선택한 메모 정보가 올바르지 않습니다."
         raise HTTPException(status_code=409 if isinstance(error, WriteConflict) else 400, detail=message) from error
-    return RedirectResponse(url=f"/books/{book_id}#memo-trash", status_code=303)
+    return RedirectResponse(url=_book_path(book_id) + "#memo-trash", status_code=303)
 
 
 @app.post("/memos/{memo_id}/restore")

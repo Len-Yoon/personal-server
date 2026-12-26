@@ -242,6 +242,24 @@ class FileManagementTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.manage.move(path)
 
+    def test_child_open_requires_one_directory_entry(self):
+        with patch.object(os, 'open', return_value=-1) as open_fd:
+            for name in ('', '.', '..', '/memo.txt', 'folder/memo.txt', 'memo.txt/', 'bad\x00name'):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    self.store._open_child_fd(123, name)
+            open_fd.assert_not_called()
+
+    def test_trash_preview_and_restore_require_canonical_ids(self):
+        token = '0' * 31 + 'a'
+        for invalid in (token.upper(), token[:-1], token + '0', token + '\n', None):
+            with self.subTest(invalid=invalid):
+                if invalid is not None:
+                    with self.assertRaises(ValueError):
+                        self.manage.preview_purge(item_id=invalid)
+                with self.assertRaises(ValueError):
+                    self.manage.restore(invalid)
+        self.assertEqual(self.manage._token(token), token)
+
     def test_trash_restore_conflict_does_not_overwrite(self):
         token = self.manage.trash('memo.txt')
         self.assertFalse((self.root/'memo.txt').exists())
