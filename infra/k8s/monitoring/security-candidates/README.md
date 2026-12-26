@@ -2,6 +2,14 @@
 
 이 디렉터리의 Dockerfile은 격리 빌드에 사용함. 일부 검증 이미지는 별도 검토 후 N100 운영에 적용함. 아래에 이미지별 검증 및 실제 적용 결과를 기록함.
 
+## 2026-12-26 패치 후보와 적용 경계
+
+Linux AMD64 후보는 Go 1.27.5와 x/net v0.64.0으로 빌드했다. Caddy와 Prometheus 계열에서 필요한 compress 버전은 v1.20.2로 올렸다. Alpine 이미지는 해당 패키지를 사용할 때 BusyBox 1.37.0-r35, Kerberos 1.22.5-r0, SQLite 3.54.1-r1 이상을 요구한다. 아래 이전 검사 표는 당시 기록이다.
+
+- [공통 설정](../release.n100.yaml)과 [node-exporter](../node-exporter.n100.yaml)는 로컬 이미지 참조를 사용한다. operator와 reloader는 같은 Dockerfile에서 각각 --target operator, --target reloader로 만든다. 새 빌드의 digest는 달라질 수 있다. 검사한 아카이브와 대상 플랫폼, 매니페스트, 설정 digest를 대조하고 일치하지 않으면 적용하지 않는다.
+- 2026-12-26 01:21 UTC 기준 DB와 Trivy 0.76.1로 노트북에서 최종 OCI 아카이브 16개를 개별 검사했다. HIGH·CRITICAL은 모두 0건이었다. 대상은 Compose 5개, 수집기·거래 모니터·관측 검증기·릴레이, 노드 수집기와 공통 설정의 변경 이미지 6개다. Grafana 본체와 패키지 평가가 불가능했던 BusyBox 초기화 이미지, 미실행 CronJob은 이 결과에 포함하지 않는다.
+- [자원 및 복구 절차](../../../../docs/n100-resources.md)와 [압박 경보](../../../../docs/pressure-alerts.md)를 따른다. node-exporter에서 CPU·메모리·PSI를 수집한 뒤 두 대기 시계열을 확인하고 경보를 적용한다. 검사 결과는 배포 증명이 아니다. N100 주간 전체 검사는 비활성 상태를 유지한다.
+
 ## N100 운영 적용과 재스캔
 
 | 기준 | 반영 결과 | Trivy 원본 결과 |

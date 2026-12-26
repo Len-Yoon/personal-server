@@ -24,6 +24,12 @@
 
 ## 적용 전후 확인과 복구
 
-1. 승인된 적용 전 기존 Helm revision과 이미지, PVC, 활성 Job, 노드 가용 메모리 및 I/O pressure를 확인한다. [설치 도구](../infra/k8s/tools/monitoring-install.sh)의 기존 릴리스 업그레이드 경로를 사용한다. 서버 dry-run에서 리소스와 Grafana의 GOMEMLIMIT을 대조하고, 별도 승인 없는 이미지·스토리지 변경이 섞이면 중지한다.
+1. 승인된 적용 전 기존 Helm revision과 이미지, PVC, 활성 Job, 노드 가용 메모리 및 I/O pressure를 확인한다. 실행 이미지와 Helm 값이 일치하면 [설치 도구](../infra/k8s/tools/monitoring-install.sh)의 기존 릴리스 업그레이드 경로를 사용한다. 서버 dry-run에서 리소스와 Grafana의 GOMEMLIMIT을 대조하고, 별도 승인 없는 이미지·스토리지 변경이 섞이면 중지한다.
 2. Grafana는 Recreate로 잠시 중단된다. Prometheus와 Alertmanager도 재기동될 수 있으므로 외부 감시를 유지한다. 적용 후 Pod의 실제 요청·상한, Ready, 수집 대상, 규칙 평가, 대시보드 로딩, 알림 경로와 외부 health를 확인한다.
 3. 첫 백업과 7일 관측 구간에서 이전 표와 같은 기준으로 비교한다. OOMKilled, Pending, 재시작 증가, 수집 누락, 지연 악화가 발생하면 추가 적용을 멈춘다. 승인된 복구 범위에서 이전 정상 Helm revision의 이미지와 PVC 호환성을 확인한 뒤 해당 revision으로 복구하고 같은 검사를 반복한다. 운영 값을 재사용하는 업그레이드에서는 새 키를 Git에서 삭제해도 기존 값이 남을 수 있다.
+
+### 실행 이미지와 Helm 기록이 다를 때
+
+- 2026-12-26 사전 점검에서 Prometheus·Alertmanager·Grafana 사이드카의 기존 실행 digest와 저장소 값이 달랐다. [보안 빌드 기록](../infra/k8s/monitoring/security-candidates/README.md)을 확인한다. 해당 노드에 검증한 이미지를 먼저 반입하고 로컬 이름, digest와 이미지 ID를 대조한다. 공개 레지스트리에서 로컬 패치 태그를 가져오지 않는다.
+- 이 경우 Helm 전체 적용을 보류하고 기존 리소스의 대상 필드만 별도 승인 후 변경한다. 변경 직전 Deployment·DaemonSet·Prometheus·Alertmanager의 이미지와 resources, 리로더 인자, Grafana GOMEMLIMIT을 보존한다. 이전 값이 일치할 때만 패치한다. 관리 대상 StatefulSet을 직접 편집하지 않는다. operator가 조정하는 일반·초기화 리로더까지 확인한다.
+- 실패한 경우 이후 작업을 중단하고 현재 값이 방금 적용한 값인지 확인한다. 변경한 필드만 역순으로 복구하며 원래 없던 필드는 제거한다. 실제 운영 버전과 다른 과거 Helm revision을 덮어쓰지 않는다. 롤아웃·수집 대상·경보·공개 상태를 재검증한 뒤 다음 Helm 작업 전 실제 필드와 차트를 다시 비교한다.
