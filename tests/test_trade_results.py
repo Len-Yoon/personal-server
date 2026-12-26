@@ -515,16 +515,15 @@ class Mt4StandaloneAppTests(unittest.TestCase):
                 self.assertIn('name="password"', client.post("/auth/logout", headers=origin).text)
                 self.assertEqual(client.post(uri, headers=origin, content=report).status_code, 401)
 
-    def test_session_is_bound_to_process_key_and_current_password(self):
+    def test_password_rotation_permanently_revokes_existing_sessions(self):
         from app import auth
-        from unittest.mock import patch
         token, status = auth.login("local-session", "가나다", "가나다")
         self.assertEqual(status, 303)
         self.addCleanup(auth.logout, token)
         self.assertTrue(auth.valid(token, "가나다"))
         self.assertFalse(auth.valid(token, "변경"))
-        with patch.object(auth, "_SESSION_KEY", bytes(32)):
-            self.assertFalse(auth.valid(token, "가나다"))
+        self.assertNotIn(token, auth._sessions)
+        self.assertFalse(auth.valid(token, "가나다"))
 
     def test_failed_login_is_limited_per_client(self):
         from uuid import uuid4
