@@ -50,6 +50,18 @@ class SupplyChainSecurityWorkflowTest(unittest.TestCase):
         self.assertTrue(all(re.search(r'(?m)^          exit-code: "1"$', step) for step in self.trivy_steps))
         self.assertTrue(all(re.search(r"(?m)^          format: table$", step) for step in self.trivy_steps))
 
+    def test_python_security_is_pinned_isolated_and_blocking(self):
+        job = yaml.safe_load(self.workflow_text)["jobs"]["python-security"]
+        checkout, install, check = job["steps"]
+        self.assertFalse(checkout["with"]["persist-credentials"])
+        self.assertRegex(install["run"], r"ruff==[0-9.]+ --hash=sha256:[a-f0-9]{64}'")
+        self.assertIn("--require-hashes", install["run"])
+        for flag in ("--isolated", "--ignore-noqa", "--statistics", "--select S2,S3,S5,S6,S7"):
+            self.assertIn(flag, check["run"])
+        self.assertNotIn("--exit-zero", check["run"])
+        self.assertNotIn("continue-on-error", job)
+        self.assertNotIn("continue-on-error", check)
+
 
 class ReliabilityBackupWorkflowTest(unittest.TestCase):
     def test_book_restore_skips_only_known_unrelated_changes(self):
