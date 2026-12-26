@@ -565,15 +565,23 @@ if (selectedExport) {
         const select = form.querySelector(".chapter-comment-target");
         const textarea = form.querySelector("textarea[name='comment']");
 
+        const setCommentAction = () => {
+            const chapterId = Number(select.value);
+            if (!Number.isSafeInteger(chapterId) || chapterId < 1 || String(chapterId) !== select.value) {
+                form.removeAttribute("action");
+                return false;
+            }
+            form.action = `/chapters/${chapterId}/comment`;
+            return true;
+        };
         select?.addEventListener("change", () => {
-            const chapterId = select.value;
-            form.action = chapterId ? `/chapters/${chapterId}/comment` : "";
+            setCommentAction();
             textarea.value = select.selectedOptions[0]?.dataset.comment || "";
             form.querySelector("input[name='expected_version']").value = select.selectedOptions[0]?.dataset.version || "0";
         });
 
         form.addEventListener("submit", (event) => {
-            if (!select.value) {
+            if (!setCommentAction()) {
                 event.preventDefault();
             }
         });

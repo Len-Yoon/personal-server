@@ -66,3 +66,30 @@ for (const detail of [false, true]) test(`${detail ? "detail" : "search"} previe
     assert.match(nodes.status.textContent, /목차가 없습니다/);
     assert.equal(nodes.candidates.querySelectorAll("input[name='titles']").length, 0);
 });
+
+test("chapter comment posts only to the selected positive integer chapter", () => {
+    const html = readFileSync("book-memo/app/templates/home.html", "utf8");
+    const code = html.slice(html.indexOf('    document.querySelectorAll(".library-comment-form")'),
+                            html.indexOf('document.querySelectorAll(".protected-delete-form")'));
+    const events = {};
+    const listen = (name, fn) => { events[name] = fn; };
+    const select = { value: "42", selectedOptions: [{dataset: {comment: "memo", version: "7"}}], addEventListener: listen };
+    const fields = { ".chapter-comment-target": select, "textarea[name='comment']": {}, "input[name='expected_version']": {} };
+    const form = { querySelector: name => fields[name], addEventListener: listen,
+                   removeAttribute(name) { delete this[name]; } };
+    vm.runInNewContext(code, {document: {querySelectorAll: () => [form]}});
+    events.change();
+    assert.equal(form.action, "/chapters/42/comment");
+    assert.equal(fields["textarea[name='comment']"].value, "memo");
+    assert.equal(fields["input[name='expected_version']"].value, "7");
+    for (const invalid of ["", "0", "-1", "1.5", "chapter", "9007199254740993"]) {
+        select.value = invalid;
+        let blocked = false;
+        events.submit({preventDefault() { blocked = true; }});
+        assert.equal(blocked, true);
+        assert.equal(form.action, undefined);
+    }
+    select.value = "23";
+    events.submit({preventDefault() { assert.fail("valid chapter blocked"); }});
+    assert.equal(form.action, "/chapters/23/comment");
+});
