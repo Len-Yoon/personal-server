@@ -30,6 +30,21 @@ FIELDS = frozenset(('present_days', 'stored_bytes', 'filesystem_available_bytes'
                     'latest_preserved_day_timestamp_seconds', 'partial_replica_days',
                     'search_series_unobserved_days', 'news_series_unobserved_days', 'required_days',
                     'missing_required_days', 'unacknowledged_missing_required_days'))
+LATEST_FIELDS = frozenset(('latest_partial', 'latest_replica_unknown_samples',
+                           'latest_search_unobserved', 'latest_news_unobserved'))
+
+
+def latest_coverage(rows):
+    if not rows:
+        return {}
+    summary = max(rows, key=lambda row: row['date'])['summary']
+    unknown = summary['samples']['unknown']
+    search = summary['search_archive']['status'] != 'preserved'
+    news = summary['news_archive']['status'] != 'preserved'
+    return {'latest_partial': int(bool(unknown or search or news)),
+            'latest_replica_unknown_samples': unknown,
+            'latest_search_unobserved': int(search),
+            'latest_news_unobserved': int(news)}
 
 
 def acknowledged_days(window, required_from, today):
@@ -130,7 +145,7 @@ def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=N
         wanted = {first + timedelta(days=i) for i in range(max(0, (last - first).days + 1))}
         observed = {r['date'] for r in rows}
         missing = wanted - observed
-        return {'present_days': len(rows), 'stored_bytes': sum(r['bytes'] for r in rows),
+        return {**latest_coverage(rows), 'present_days': len(rows), 'stored_bytes': sum(r['bytes'] for r in rows),
                 'filesystem_available_bytes': fs.f_bavail * fs.f_frsize,
                 'latest_preserved_day_timestamp_seconds': latest,
                 'partial_replica_days': sum(bool(r['summary']['samples']['unknown']) for r in rows),
@@ -159,7 +174,10 @@ def worker(path, required_from, *, acknowledged_window=None):
         if result.returncode == 3:
             return ('busy', None) if result.stdout == b'{"status":"busy"}\n' else ('invalid', None)
         values = json.loads(result.stdout)
-        if set(values) != FIELDS or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values.values()):
+        if not isinstance(values, dict):
+            return 'invalid', None
+        expected = FIELDS | LATEST_FIELDS if values.get('present_days') else FIELDS
+        if set(values) != expected or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values.values()):
             return 'invalid', None
         return 'verified', values
     except subprocess.TimeoutExpired:

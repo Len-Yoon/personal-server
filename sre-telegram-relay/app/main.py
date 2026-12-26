@@ -76,6 +76,7 @@ ALERT_PRESENTATIONS = {
     "PortalSearchInstrumentationMissing": ("검색 상태 지표 누락", "검색 품질을 정확히 판단할 수 없음"),
     "ObservationArchiveScrapeMissing": ("관측 보존 검증기의 수집 연결 누락", "관측 원본의 보존 상태를 확인할 수 없음"),
     "ObservationArchiveVerificationUnhealthy": ("관측 원본 검증 실패 또는 지연", "보존 자료의 무결성을 확인할 수 없음"),
+    "ObservationArchiveCoveragePartial": ("관측 원본 일부 결측", "해당 일자의 분석 범위가 불완전함"),
     "ObservationArchiveDayMissing": ("필수 일자의 관측 원본 누락", "신뢰성 분석에 필요한 기록이 빠질 수 있음"),
     "ObservationArchiveQuotaNearFull": ("관측 원본의 논리 용량 한도 임박", "다음 관측 원본의 보존이 실패할 수 있음"),
 }
@@ -100,6 +101,7 @@ ALERT_TARGETS_BY_NAME = {
     "PortalSearchInstrumentationMissing": "Portal 검색",
     "ObservationArchiveScrapeMissing": "관측 보존 감시",
     "ObservationArchiveVerificationUnhealthy": "관측 원본 보존",
+    "ObservationArchiveCoveragePartial": "관측 원본 보존",
     "ObservationArchiveDayMissing": "관측 원본 보존",
     "ObservationArchiveQuotaNearFull": "관측 원본 보존",
 }

@@ -225,3 +225,30 @@ tests:
   - eval_time: 17m
     alertname: ObservationArchiveDayMissing
     exp_alerts: []
+- name: alert on latest verified partial only until a complete successor
+  interval: 1m
+  input_series:
+  - series: slo_observation_archive_latest_partial{namespace="monitoring",pod="health"}
+    values: 1+0x25 0+0x10
+  - series: slo_observation_archive_verification_success{namespace="monitoring",pod="health"}
+    values: 0+0x9 1+0x30
+  - series: slo_observation_archive_partial_replica_days{namespace="monitoring",pod="health"}
+    values: 2+0x40
+  alert_rule_test:
+  - eval_time: 19m
+    alertname: ObservationArchiveCoveragePartial
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: ObservationArchiveCoveragePartial
+    exp_alerts:
+    - exp_labels:
+        namespace: monitoring
+        pod: health
+        severity: warning
+        sre_telegram: 'true'
+      exp_annotations:
+        summary: 최신 관측 원본 일부 결측
+        description: 최신 보존 파일의 복제본·검색·뉴스 중 일부 관측이 불완전함. 원본은 보존됐으며 서비스 장애 여부는 별도 확인함.
+  - eval_time: 26m
+    alertname: ObservationArchiveCoveragePartial
+    exp_alerts: []

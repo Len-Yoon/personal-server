@@ -1084,6 +1084,33 @@ class SloObservationHealthTests(unittest.TestCase):
             after = {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes()) for p in folder.iterdir()}
             self.assertEqual(before, after)
 
+    def test_partial_is_distinct_from_storage_failure_and_recovers_only_with_new_evidence(self):
+        fixtures = SloObservationArchiveTests()
+        with tempfile.TemporaryDirectory() as root:
+            module, folder = self.prepared(root)
+            def snapshot():
+                return module.snapshot(folder, required_from=date(2026, 10, 26), today=date(2026, 10, 29))
+
+            old = folder / '2026-10-26.json.gz'
+            original = old.read_bytes()
+            self.assertEqual(snapshot()['latest_partial'], 1)
+            partial = fixtures.news(fixtures.search(fixtures.payload('2026-10-27', complete=True)), complete=False)
+            result = module.ARCHIVE.archive(partial, folder, today=date(2026, 10, 29))
+            self.assertEqual(result['status'], 'partial')
+            out = snapshot()
+            self.assertEqual(out['missing_required_days'], 1)
+            self.assertEqual(out['latest_partial'], 1)
+            self.assertEqual(out['latest_news_unobserved'], 1)
+            self.assertEqual(out['latest_replica_unknown_samples'], 0)
+            self.assertEqual(out['latest_search_unobserved'], 0)
+            complete = fixtures.news(fixtures.search(fixtures.payload('2026-10-28', complete=True)))
+            module.ARCHIVE.archive(complete, folder, today=date(2026, 10, 29))
+            out = snapshot()
+            self.assertEqual(out['latest_partial'], 0)
+            self.assertEqual(out['partial_replica_days'], 1)
+            self.assertEqual(out['news_series_unobserved_days'], 2)
+            self.assertEqual(old.read_bytes(), original)
+
     def test_readonly_monitor_never_creates_missing_lock_or_archive(self):
         with tempfile.TemporaryDirectory() as root:
             module = self.module()
