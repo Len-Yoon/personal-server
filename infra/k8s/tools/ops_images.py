@@ -41,7 +41,21 @@ def workloads(pods):
     return names
 
 
+def resolve_ref(image, image_id, local):
+    """Keep pinned digests. Only use the matching runtime repository for tag-only specs."""
+    repository = re.sub(r":[^/:]+$", "", image.split("@")[0])
+    ref = image if "@" in image else image_id
+    if not re.fullmatch(r"[a-z0-9][\w.:/-]+@sha256:[a-f0-9]{64}", ref):
+        return None
+    canonical = re.sub(r":[^/:@]+@", "@", ref)
+    if canonical.split("@")[0] != repository:
+        return None
+    return next((name for name in (ref, canonical) if name in local), None)
+
+
 def inventory():
+    local = set(execute(["sudo", "-n", "k3s", "ctr", "-n", "k8s.io",
+                         "images", "ls", "-q"]).splitlines())
     images = {}
     missing = 0
     for namespace, expected in (("personal-server", OPS["APPS"]), ("monitoring", MONITORS)):
@@ -49,9 +63,12 @@ def inventory():
                                    "--field-selector=status.phase=Running", "-o", "json"]))["items"]
         missing += len(set(expected) - workloads(pods))
         for pod in pods:
+            status = pod.get("status", {})
+            ids = {c["name"]: c.get("imageID", "") for group in ("containerStatuses", "initContainerStatuses")
+                   for c in status.get(group, [])}
             for container in pod["spec"]["containers"] + pod["spec"].get("initContainers", []):
-                ref = container["image"]
-                if not re.fullmatch(r"[a-z0-9][\w.:/-]+@sha256:[a-f0-9]{64}", ref):
+                ref = resolve_ref(container["image"], ids.get(container["name"], ""), local)
+                if not ref:
                     missing += 1
                     continue
                 images["k3s/" + ref.split("@")[1]] = ref
@@ -68,6 +85,9 @@ def inventory():
 
 
 def summarize(report):
+    if (report.get("SchemaVersion") == 2 and report.get("ArtifactType") == "container_image"
+            and report.get("Results") in (None, [])):
+        return {"unassessed": True}
     if not report.get("Results") or report.get("SchemaVersion") != 2:
         raise ValueError
     counts = {"HIGH": 0, "CRITICAL": 0}
@@ -118,10 +138,12 @@ def main():
                 result["images"][key] = {"unavailable": True}
     except ERRORS:
         result["missing"] += 1
+    result["unassessed"] = sum(bool(row.get("unassessed")) for row in result["images"].values())
     OPS["save"](STATE / "images.json", result)
     findings = sum(row.get("HIGH", 0) + row.get("CRITICAL", 0) for row in result["images"].values())
-    print("images=%d missing=%d findings=%d" % (len(result["images"]), result["missing"], findings))
-    return 2 if result["missing"] else int(bool(findings))
+    print("images=%d missing=%d unassessed=%d findings=%d" %
+          (len(result["images"]), result["missing"], result["unassessed"], findings))
+    return 2 if result["missing"] or result["unassessed"] else int(bool(findings))
 
 
 if __name__ == "__main__":

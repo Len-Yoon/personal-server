@@ -1078,3 +1078,21 @@ class OpsImagesTest(unittest.TestCase):
         ops = runpy.run_path(str(TOOLS / "ops_images.py"))
         pod = dict(metadata=dict(ownerReferences=[dict(kind="ReplicaSet", controller=True, name="portal-web-abcdef")]))
         self.assertEqual(ops["workloads"]([pod, pod]), {"portal-web"})
+
+    def test_inventory_preserves_digest_and_resolves_tag_from_matching_status(self):
+        import runpy
+        resolve = runpy.run_path(str(TOOLS / "ops_images.py"))["resolve_ref"]
+        ref = "registry:5000/org/app@sha256:" + "1" * 64
+        tagged = ref.replace("@", ":v1@")
+        self.assertEqual(resolve(tagged, "", {ref}), ref)
+        self.assertEqual(resolve(tagged, "", {tagged}), tagged)
+        self.assertIsNone(resolve(tagged, ref, set()))
+        self.assertEqual(resolve("registry:5000/org/app:v1", ref, {ref}), ref)
+        self.assertIsNone(resolve("registry:5000/org/other:v1", ref, {ref}))
+        self.assertIsNone(resolve("registry:5000/org/app:v1", "", {ref}))
+
+    def test_no_package_results_are_explicitly_unassessed(self):
+        import runpy
+        summarize = runpy.run_path(str(TOOLS / "ops_images.py"))["summarize"]
+        self.assertEqual(summarize(dict(SchemaVersion=2, ArtifactType="container_image", Results=None)),
+                         {"unassessed": True})
