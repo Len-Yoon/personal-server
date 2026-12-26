@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import {inlineScript} from "./inline_script.mjs";
 
 const template = readFileSync(resolve("portal-web/app/templates/files.html"), "utf8");
 const stylesheet = readFileSync(resolve("portal-web/app/static/css/style.css"), "utf8");
-const clientScript = template.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+const clientScript = inlineScript(template);
 
 if (!clientScript) {
     throw new Error("파일함 클라이언트 스크립트를 찾을 수 없습니다.");
