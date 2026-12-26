@@ -1,14 +1,14 @@
 """Deliver Alertmanager batches, committing deduplication state only after success."""
 
 import time
+from datetime import datetime, timezone
 
 from .alert_batches import plan_batches
-from .incident_diagnostics import incident_summary
+from .incident_diagnostics import diagnose
+from .incident_history import load_history, prepare_history, save_history
 
 
-def _needs_summary(state, items):
-    if state != "firing":
-        return False
+def _has_incident(items):
     for item in items:
         labels = item.get("labels")
         if not isinstance(labels, dict) or labels.get("alertname") != "HostDiskNotificationTest":
@@ -17,15 +17,23 @@ def _needs_summary(state, items):
 
 
 def deliver_notifications(
-    status, alerts, *, store, limit, ttl, send, logger, format_alert, redact, prometheus,
+    status, alerts, *, store, limit, ttl, send, logger, format_alert, redact, prometheus, history_client=None,
 ) -> tuple[int, str]:
     """The caller serializes the entire read/send/save sequence."""
     if any(isinstance(item, dict) and item.get("status", status) not in ("firing", "resolved")
            for item in alerts):
         return 400, "unsupported alert status"
 
+    now = datetime.now(timezone.utc)
+    snapshot = None
     try:
-        batches = plan_batches(status, alerts, store, time.time(), limit)
+        if _has_incident(item for item in alerts if isinstance(item, dict)):
+            snapshot = load_history(history_client, now)
+    except Exception as exc:
+        logger.warning("incident_history_read_failed error_type=%s", type(exc).__name__)
+
+    try:
+        batches = plan_batches(status, alerts, store, time.time(), limit, snapshot)
     except Exception as exc:
         logger.warning("alert_state_read_failed error_type=%s", type(exc).__name__)
         return 503, "delivery failed"
@@ -34,12 +42,22 @@ def deliver_notifications(
         return 200, "duplicate suppressed"
 
     summary = None
-    for state, items, fingerprints in batches:
+    codes = []
+    for state, items, fingerprints, keys in batches:
         reply = format_alert(state, items)
-        if _needs_summary(state, items):
+        if state == "firing" and _has_incident(items):
             if summary is None:
-                summary = redact(incident_summary(prometheus))
+                summary, codes = diagnose(prometheus)
+                summary = redact(summary)
             reply += "\n\n" + summary
+
+        history = None
+        try:
+            history, recovery = prepare_history(snapshot, state, items, fingerprints, codes, now)
+            if recovery:
+                reply += "\n\n" + redact(recovery)
+        except Exception as exc:
+            logger.warning("incident_history_read_failed error_type=%s", type(exc).__name__)
 
         if send is not None:
             try:
@@ -52,9 +70,15 @@ def deliver_notifications(
                 return 503, "delivery failed"
 
         try:
-            for fingerprint in fingerprints:
-                store.save(fingerprint, state, time.time() + ttl)
+            for key in keys:
+                store.save(key, state, time.time() + ttl)
         except Exception as exc:
             logger.warning("alert_state_write_failed error_type=%s", type(exc).__name__)
             return 503, "delivery failed"
+
+        if history is not None:
+            try:
+                save_history(history_client, history, now)
+            except Exception as exc:
+                logger.warning("incident_history_write_failed error_type=%s", type(exc).__name__)
     return 200, reply

@@ -77,6 +77,26 @@ N100 감시기는 `cloudflared-personal-server.service`의 상태와 Tunnel 프�
 
 Windows 예약 작업은 `PersonalServer-WSL-KeepAlive`와 Supervisor를 각각 `BootTrigger`와 `Password` LogonType으로 등록해 로그인 없이 부팅 시 실행함. `-InstallTask` 등록 때 Task Scheduler 암호는 운영자가 N100 콘솔에서 직접 입력하며, 암호는 Git·문서·로그·명령 출력·환경 변수에 평문으로 저장하거나 출력하지 않음. Supervisor는 Docker와 Caddy의 준비 상태를 확인해 스택을 기동한 뒤 3분 주기 Daemon을 자식으로 관리함. Docker와 Caddy 준비 상태는 각각 5초 간격으로 최대 120초 동안 확인함. Daemon이 비정상 종료되면 15초 뒤 재기동하고, Supervisor·Daemon 잠금으로 중복 실행을 막음. N100 Tunnel은 로컬 NodePort·서비스·프로세스·공개 health가 모두 정상일 때만 정상으로 판정하며, NodePort 장애는 Tunnel 알림·재기동 대상에서 제외함. 이 구조는 Tunnel 감시가 Daemon 종료나 active-but-disconnected 상태에서 멈추지 않게 하는 보완 경로이며, N100 전원·네트워크·WSL 또는 Windows 작업 스케줄러 자체가 동작하지 않는 경우는 복구·직접 알림 범위 밖임.
 
+### 자동복구 실행 조건
+
+Portal과 터널은 연속 실패 임계치에 도달한 뒤 복구 시도를 차감하기 전에 재확인합니다. 같은 구성요소의 연속 복구 실패 상한은 3회입니다.
+
+- Portal은 K3s API와 WSL이 응답하고 단일 복제본의 배포가 이미 끝났지만 가용 복제본이 없음을 다시 확인해야 재시작합니다. 계획 정지, 변경 반영 중, 삭제·일시정지, 이미 정상, 상태 조회 불가일 때는 조치를 보류합니다.
+- 터널은 내부 NodePort 응답을 먼저 확인합니다. 내부가 실패하면 터널 재시작을 보류합니다. 로컬 서비스·프로세스와 공개 응답까지 정상으로 돌아오면 재시작하지 않습니다.
+- [장애 이력](operations-reference.md#장애-이력과-재시도)은 내부 Alertmanager 경고 기준입니다. Windows 복구 시도 기록은 아래 자동복구 이력에서 따로 확인합니다.
+
+### N100 전원 점검
+
+2026-12-26 확인한 전원 연결 상태의 일반 절전과 최대 절전 대기 시간은 모두 0초(사용 안 함)입니다. 예약 이벤트 등으로 사용자 없이 절전에서 깨어난 뒤 적용되는 [무인 절전 타이머](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-unattended-idle-timeout)는 120초입니다. 기존 값은 유지했습니다.
+
+2026-12-25 11:31 KST에 Windows 전원 끄기 요청이 기록됐으며 전원 전환 기록의 복귀 시각은 13:14입니다. Prometheus에 102분과 2분의 공백이 있었습니다. 이를 유휴 절전 타이머 때문으로 단정하거나 서비스 장애 104분으로 집계하지 않습니다.
+
+```powershell
+powercfg.exe /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE
+powercfg.exe /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE
+powercfg.exe /qh SCHEME_CURRENT SUB_SLEEP UNATTENDSLEEP
+```
+
 ### 재시작 뒤 초기 점검
 
 Supervisor가 잠금을 획득하고 시작되면 `supervisor_started` 이벤트를 기록함. `BootTrigger`에 의한 시작, 예약 작업 재시작, 수동 `-Supervisor` 실행은 모두 같은 이벤트를 기록하므로 Windows 부팅의 증명으로 사용하지 않음. WSL·K3s·Portal의 정상 여부는 별도 `post_boot_check` 결과로 확인함. Supervisor는 스택 준비를 확인하는 초기 대기 후 `post_boot_check`를 정확히 1회 수행함. 스택 기동이 실패한 경우에도 이 초기 점검을 수행함. 초기 점검은 WSL, K3s, Portal 상태를 확인하고, Tunnel이 정상인 경우 `https://len.pe.kr/health`를 10초 간격으로 3회 호출해 모두 HTTP 200인지 확인함. 시작·완료·실패 결과는 `recovery-events.jsonl`에 이벤트로만 기록하며, 초기 점검 자체에 대한 신규 Telegram 메시지는 발송하지 않음. Telegram은 기존 정책대로 Cloudflare Tunnel 장애·복구 전환에만 사용함.

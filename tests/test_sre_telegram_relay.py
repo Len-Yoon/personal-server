@@ -510,6 +510,155 @@ main._log_notification_delivery_receipt("portal_backup", {"run_id": "safe-run"},
                 self.assertFalse(store.contains(report["run_id"]))
 
 
+class IncidentHistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeConfigMapK8s()
+        self.sent = []
+        self.start = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(hours=2)
+        self.end = self.start + timedelta(minutes=17, seconds=4)
+        self.alert = {"fingerprint": "hidden-id", "labels": {"alertname": "hidden-name"},
+                      "annotations": {"message": "hidden-text"}, "startsAt": self.start.isoformat()}
+        self.snapshot = patch("app.incident_diagnostics._bounded_snapshot", return_value={"memory": 95})
+        self.fetch = self.snapshot.start()
+        self.addCleanup(self.snapshot.stop)
+
+    def notify(self, status, accepted=True):
+        # A fresh receiver must recover both deduplication and the original diagnosis.
+        relay = RelayService(
+            alertmanager_auth_token="expected", k8s_client=self.client, prometheus_client=FakePrometheus(),
+            alert_state_store=ConfigMapAlertStateStore(self.client, namespace=RELAY_NAMESPACE,
+                                                       name=RELAY_STATE_CONFIGMAP),
+            alert_callback=lambda msg: self.sent.append(msg) or accepted,
+        )
+        return relay.handle_alert({"status": status, "alerts": [self.alert]}, "Bearer expected")
+
+    def test_recovery_across_restart_and_report_boundary(self):
+        from app.incident_history import HISTORY_KEY, weekly_incidents
+
+        self.assertEqual(self.notify("firing", False)[0], 503)
+        self.assertNotIn(HISTORY_KEY, self.client.data)
+        self.assertEqual(self.notify("firing")[0], 200)
+        self.assertEqual(self.notify("firing"), (200, "duplicate suppressed"))
+        self.alert["endsAt"] = self.end.isoformat()
+        self.fetch.return_value = {"disk": 99}
+        self.assertEqual(self.notify("resolved", False)[0], 503)
+        self.assertEqual(weekly_incidents(self.client.data, self.start, self.end + timedelta(days=1))["resolved"], 0)
+        status, message = self.notify("resolved")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.notify("resolved"), (200, "duplicate suppressed"))
+        self.assertEqual(self.fetch.call_count, 2)
+        for stamp in (self.start, self.end):
+            self.assertIn(stamp.astimezone(relay_main.PVC_BACKUP_TIME_ZONE).strftime("%Y-%m-%d %H:%M"), message)
+        self.assertIn("소요 17분 4초", message)
+        self.assertIn("발생 당시 추정 원인: 메모리 부족 가능성", message)
+        self.assertNotIn("hidden-", message + self.client.data[HISTORY_KEY])
+        before = weekly_incidents(self.client.data, self.start, self.end)
+        self.assertEqual((before["firing"], before["resolved"], before["causes"]), (1, 0, {"메모리 부족": 1}))
+        after = weekly_incidents(self.client.data, self.end, self.end + timedelta(days=1))
+        self.assertEqual(after, {"firing": 0, "resolved": 1, "duration_seconds": 1024,
+                                 "timed": 1, "causes": {}, "truncated": False})
+
+    def test_corruption_and_write_failure_do_not_block_notifications(self):
+        from app.incident_history import HISTORY_KEY, weekly_incidents
+
+        write = self.client.patch_config_map
+
+        def fail_history(namespace, name, data):
+            if HISTORY_KEY in data:
+                raise OSError("hidden-error")
+            write(namespace, name, data)
+
+        with self.assertLogs(level="WARNING") as logs:
+            with patch.object(self.client, "patch_config_map", side_effect=fail_history):
+                self.assertEqual(self.notify("firing")[0], 200)
+                self.assertEqual(self.notify("firing"), (200, "duplicate suppressed"))
+            self.client.data[HISTORY_KEY] = '{"rows":[{"codes":["hidden-injected"]}],"truncated_at":null}'
+            with self.assertRaises(ValueError):
+                weekly_incidents(self.client.data, self.start, self.end)
+            self.assertEqual(self.notify("resolved")[0], 200)
+        self.assertNotIn("hidden-", str(logs.output) + str(self.sent))
+
+    def test_test_alerts_excluded_and_missing_timestamps_not_averaged(self):
+        from app.incident_history import HISTORY_KEY, weekly_incidents
+
+        self.alert = {"labels": {"alertname": "HostDiskNotificationTest"}}
+        self.notify("firing")
+        self.notify("resolved")
+        self.assertNotIn(HISTORY_KEY, self.client.data)
+        self.alert = {"fingerprint": "hidden-id", "startsAt": "invalid"}
+        self.notify("firing")
+        message = self.notify("resolved")[1]
+        self.assertIn("수신 시각 포함", message)
+        total = weekly_incidents(self.client.data, self.start, self.end + timedelta(days=1))
+        self.assertEqual((total["firing"], total["resolved"], total["timed"]), (1, 1, 0))
+
+    def test_missing_start_then_exact_repeat_and_new_outage(self):
+        from app.incident_history import HISTORY_KEY, weekly_incidents
+
+        del self.alert["startsAt"]
+        with patch("app.alert_notifications.datetime") as clock:
+            clock.now.return_value = self.start + timedelta(minutes=1)
+            self.notify("firing")
+        self.alert.update(startsAt=self.start.isoformat(), endsAt=self.end.isoformat())
+        self.assertIn("메모리 부족 가능성", self.notify("resolved")[1])
+        self.client.data.pop(relay_main.CONFIGMAP_ALERT_STATE_KEY)
+        self.notify("resolved")
+        self.alert["startsAt"] = (self.end + timedelta(minutes=1)).isoformat()
+        self.notify("firing")
+        self.assertEqual(len(json.loads(self.client.data[HISTORY_KEY])["rows"]), 2)
+        total = weekly_incidents(self.client.data, self.start, self.end + timedelta(hours=1))
+        self.assertEqual((total["firing"], total["resolved"], total["timed"]), (2, 1, 1))
+
+    def test_delayed_recovery_does_not_close_newer_incident(self):
+        from app.incident_history import HISTORY_KEY
+
+        current = self.end + timedelta(minutes=10)
+        for missing in ("firing", "resolved"):
+            with self.subTest(missing=missing):
+                self.client.data.clear()
+                self.alert = {"fingerprint": "hidden-id"}
+                if missing != "firing":
+                    self.alert["startsAt"] = current.isoformat()
+                with patch("app.alert_notifications.datetime") as clock:
+                    clock.now.return_value = current
+                    self.notify("firing")
+                self.alert = {"fingerprint": "hidden-id", "endsAt": self.end.isoformat()}
+                if missing != "resolved":
+                    self.alert["startsAt"] = self.start.isoformat()
+                message = self.notify("resolved")[1]
+                self.assertNotIn("메모리 부족", message)
+                older, newer = json.loads(self.client.data[HISTORY_KEY])["rows"]
+                self.assertEqual((older["end"], older["codes"]), (self.end.isoformat(), []))
+                self.assertEqual((newer["start"], newer["end"], newer["codes"]),
+                                 (current.isoformat(), None, ["memory"]))
+
+                self.assertEqual(self.notify("resolved"), (200, "duplicate suppressed"))
+                self.alert = {"fingerprint": "hidden-id", "startsAt": current.isoformat(),
+                              "endsAt": (current + timedelta(minutes=1)).isoformat()}
+                self.assertEqual(self.notify("firing"), (200, "duplicate suppressed"))
+                self.assertIn("메모리 부족", self.notify("resolved")[1])
+                self.assertEqual(self.notify("resolved"), (200, "duplicate suppressed"))
+                self.assertEqual(json.loads(self.client.data[HISTORY_KEY])["rows"][-1]["end"],
+                                 self.alert["endsAt"])
+
+    def test_trim_limit_age_and_preserve_unrelated_keys(self):
+        from app.incident_history import (HISTORY_KEY, MAX_ROWS, MAX_BYTES, load_history, prepare_history,
+                                          prune_history, save_history, weekly_incidents)
+
+        self.client.data["other"] = "unchanged"
+        keys = [str(index) for index in range(MAX_ROWS + 1)]
+        history, _ = prepare_history(load_history(self.client, self.end), "firing",
+                                     [self.alert] * len(keys), keys, ["cpu"], self.end)
+        save_history(self.client, history, self.end)
+        self.assertLessEqual(len(self.client.data[HISTORY_KEY].encode()), MAX_BYTES)
+        total = weekly_incidents(self.client.data, self.start, self.end)
+        self.assertEqual(total["firing"], MAX_ROWS)
+        self.assertTrue(total["truncated"])
+        prune_history(self.client, self.client.data, self.end + timedelta(days=14))
+        self.assertEqual(json.loads(self.client.data[HISTORY_KEY]), {"rows": [], "truncated_at": None})
+        self.assertEqual(self.client.data["other"], "unchanged")
+
+
 class IncidentDiagnosticsTests(unittest.TestCase):
     def setUp(self):
         self.sent = []
@@ -3199,6 +3348,77 @@ class DailyBackupCheckTests(unittest.TestCase):
         self.k8s.data["backup_daily_from"] = "invalid"
         run_polling(relay, FakePollingTelegram([]), "123", max_cycles=1, sleep_fn=lambda _: None)
         self.assertTrue(relay.is_healthy())
+
+
+class WeeklyReportTests(unittest.TestCase):
+    def setUp(self):
+        from app import weekly_report as report
+        self.report = report
+        self.data = {}
+        self.messages = []
+        self.end = datetime(2026, 12, 28, 0, 10, tzinfo=timezone.utc)
+        self.failed = False
+        self.reject = False
+        self.worker = self.new_worker()
+
+    def new_worker(self):
+        def send(message):
+            self.messages.append(message)
+            return not self.reject
+        return self.report.WeeklyReport(self, threading.Lock(), send)
+
+    def get_config_map(self, namespace, name):
+        self.assertEqual((namespace, name), (RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP))
+        return {"data": self.data.copy()}
+
+    def patch_config_map(self, namespace, name, fields):
+        self.assertEqual((namespace, name), (RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP))
+        if self.failed and "week_sent" in fields:
+            raise OSError
+        self.data.update(fields)
+
+    def test_monday_kst_retry_and_restart(self):
+        with patch.object(self.report, "read_metrics", return_value={"ready": 9976, "seen": 9976, "cpu": 16}):
+            self.worker.tick(self.end - timedelta(minutes=1))
+            self.assertFalse(self.messages)
+            self.reject = True
+            self.worker.tick(self.end)
+            self.assertNotIn("week_sent", self.data)
+            self.reject = False
+            self.failed = True
+            with self.assertRaises(OSError):
+                self.worker.tick(self.end + timedelta(minutes=5))
+            self.failed = False
+            self.worker.tick(self.end + timedelta(minutes=10))
+            self.new_worker().tick(self.end + timedelta(minutes=15))
+            self.assertEqual(len(self.messages), 2)
+            self.assertEqual(self.data["week_sent"], "2026-12-28")
+            for text in ("104분", "판정 보류", "확인 불가 49", "부분 집계", "16.0%"):
+                self.assertIn(text, self.messages[-1])
+            self.worker.tick(self.end + timedelta(days=7))
+            self.assertEqual(len(self.messages), 3)
+
+    def test_seven_days_ignore_stale_and_invalid_receipts(self):
+        results = dict.fromkeys(self.report.DAILY_TARGETS, "verified")
+        for offset in range(7):
+            self.worker.record(self.data, self.end.date() - timedelta(days=offset), results)
+        self.assertEqual(self.report.backup_counts(self.data, self.end.date()), (49, 0, 0))
+        results.update(portal="unknown", trade="missing")
+        self.worker.record(self.data, self.end.date(), results)
+        self.assertEqual(self.report.backup_counts(self.data, self.end.date()), (47, 1, 1))
+        self.data["week_backup_0"] = '["2026-12-28",8,5]'
+        self.assertEqual(self.report.backup_counts(self.data, self.end.date()), (42, 0, 7))
+        self.assertEqual(self.report.backup_counts(self.data, self.end.date()+timedelta(days=7)), (0, 0, 49))
+
+    def test_incomplete_inputs_never_leak_or_claim_success(self):
+        self.data["incident_history"] = "internal-private-value"
+        with patch.object(self.report, "read_metrics", side_effect=TimeoutError("internal-private-value")):
+            self.worker.tick(self.end)
+        self.assertIn("내부 경고 이력 · 확인 필요", self.messages[0])
+        self.assertIn("가용률 · 확인 필요", self.messages[0])
+        self.assertNotIn("internal-private-value", self.messages[0])
+        with self.assertRaises(ValueError):
+            self.worker.tick(self.end.replace(tzinfo=None))
 
 
 if __name__ == "__main__":

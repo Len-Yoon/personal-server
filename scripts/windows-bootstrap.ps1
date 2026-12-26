@@ -484,7 +484,7 @@ function Get-RecoveryHealth {
         }
     }
 
-    if (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--", "docker", "exec", $CaddyContainerName, "curl", "--fail", "--silent", "--show-error", "--max-time", "10", "http://host.docker.internal:30080/health") -Operation "Portal NodePort probe") {
+    if (Test-PortalNodePort) {
         $health.nodeport = "healthy"
     }
 
@@ -501,6 +501,10 @@ function Get-RecoveryHealth {
     }
 
     return $health
+}
+
+function Test-PortalNodePort {
+    return (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "--", "docker", "exec", $CaddyContainerName, "curl", "--fail", "--silent", "--show-error", "--max-time", "10", "http://host.docker.internal:30080/health") -Operation "Portal NodePort probe")
 }
 
 function Write-RecoveryEvent(
@@ -741,6 +745,28 @@ function Get-RecoveryActionName([string]$Component) {
     }
 }
 
+function Test-PortalRestartNeeded {
+    # Only the established single writer may restart. Read one bounded snapshot
+    # without capturing the pod template, annotations or container environment.
+    $projection = 'jsonpath={.metadata.generation}|{.status.observedGeneration}|{.metadata.deletionTimestamp}|{.spec.paused}|' +
+        '{.spec.replicas}|{.status.replicas}|{.status.updatedReplicas}|{.status.readyReplicas}|{.status.availableReplicas}|' +
+        '{.status.conditions[?(@.type=="Available")].status}|{.status.conditions[?(@.type=="Progressing")].status}|' +
+        '{.status.conditions[?(@.type=="Progressing")].reason}'
+    $snapshot = Invoke-WslWithTimeout -Arguments @(
+        "-d", $WslDistribution, "-u", "root", "--exec", "k3s", "kubectl", "-n", "personal-server",
+        "get", "deployment/portal-web", "-o", $projection
+    ) -Operation "Portal recovery deployment check" -CaptureOutput
+    if ($snapshot -isnot [string]) { return $false }
+    $fields = $snapshot.Split('|')
+    # Kubernetes omits zero replica counts and false paused flags.
+    return ($fields.Count -eq 12 -and
+        $fields[0] -cmatch '^[1-9][0-9]*$' -and $fields[1] -ceq $fields[0] -and
+        $fields[2] -eq '' -and $fields[3] -cin @('', 'false') -and
+        $fields[4] -eq '1' -and $fields[5] -eq '1' -and $fields[6] -eq '1' -and
+        $fields[7] -in @('', '0') -and $fields[8] -in @('', '0') -and
+        $fields[9] -ceq 'False' -and $fields[10] -ceq 'True' -and $fields[11] -ceq 'NewReplicaSetAvailable')
+}
+
 function Test-RecoveryActionNeeded([string]$Component) {
     if ($Component -in @("k3s", "portal", "tunnel") -and -not (Test-WslGuestResponding)) {
         Write-RecoveryEvent -Component "keepalive" -Event "wsl_guest_probe" -Status "unavailable"
@@ -759,14 +785,15 @@ function Test-RecoveryActionNeeded([string]$Component) {
             return ($serviceState -in @("inactive", "failed"))
         }
         "portal" {
-            return $true
+            return (Test-PortalRestartNeeded)
         }
         "nodeport" {
             Write-Info "NodePort is unhealthy; deferring to the next recovery cycle."
             return $false
         }
         "tunnel" {
-            return $true
+            if (-not (Test-PortalNodePort)) { return $false }
+            return -not ((Test-CloudflareTunnelService) -and (Test-CloudflareTunnelRunning) -and (Test-PublicPortalHealth))
         }
     }
     return $false
@@ -789,8 +816,7 @@ function Invoke-TargetedRecovery([string]$Component) {
             return ($health.k3s -eq "healthy")
         }
         "portal" {
-            [void](Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "-u", "root", "--", "k3s", "kubectl", "-n", "personal-server", "rollout", "restart", "deployment/portal-web") -Operation "Portal rollout restart")
-            return $true
+            return (Invoke-WslWithTimeout -Arguments @("-d", $WslDistribution, "-u", "root", "--", "k3s", "kubectl", "-n", "personal-server", "rollout", "restart", "deployment/portal-web") -Operation "Portal rollout restart")
         }
         "nodeport" {
             Write-Info "NodePort is unhealthy; deferring to the next recovery cycle."

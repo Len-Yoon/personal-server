@@ -1243,6 +1243,97 @@ foreach ($state in @(
         self.assertLess(cycle.index('if ($health[$component] -eq "deferred")'), cycle.index("Register-RecoveryFailure $component"))
         self.assertLess(cycle.index('if ($health[$component] -eq "deferred")'), cycle.index("Invoke-TargetedRecovery $component"))
 
+    def test_recovery_cycle_rechecks_stale_failures_before_reserving_attempts(self):
+        functions = (
+            SCRIPT[SCRIPT.index("function Test-PortalNodePort") : SCRIPT.index("function Write-RecoveryEvent")]
+            + SCRIPT[SCRIPT.index("function Register-RecoveryFailure") : SCRIPT.index("function Start-InitialKeepAlive")]
+            + SCRIPT[SCRIPT.index("function Get-RecoveryActionName") : SCRIPT.index("function Enter-RecoveryLock")]
+            + SCRIPT[SCRIPT.index("function Invoke-RecoveryCycle") : SCRIPT.index("function Install-EmergencyRebootTask")]
+        )
+        fixture = r'''
+$ErrorActionPreference = "Stop"
+$RecoveryComponents = @("portal", "tunnel")
+$RecoveryFailureThreshold = 2
+$RecoveryMaxAttempts = 3
+$RecoveryFailureCounts = @{}
+$RecoveryAttemptCounts = @{}
+$rollouts = $restarts = 0
+function Enter-RecoveryLock { return $true }
+function Exit-RecoveryLock {}
+function Assert-HaLegacyAllowed {}
+function Load-RecoveryFailureState {}
+function Save-RecoveryFailureState { return $true }
+function Write-Info {}
+function Write-RecoveryEvent {
+    param($Component, $Event, $Status, $Action)
+    if ($Event -eq "recovery_dispatch") { $script:dispatch[$Component] = $Status }
+}
+function Update-TunnelTelegramNotification {}
+function Get-RecoveryHealth { return @{k3s="healthy"; portal="unhealthy"; tunnel="unhealthy"} }
+function Test-WslGuestResponding { return $true }
+function Test-CloudflareTunnelService { return $service }
+function Test-CloudflareTunnelRunning { return $processRunning }
+function Test-PublicPortalHealth { return $public }
+function Start-CloudflareTunnel {
+    param([switch]$ForceRestart)
+    if (-not $ForceRestart) { throw "expected bounded restart" }
+    $script:restarts++
+    return $true
+}
+function Invoke-WslWithTimeout {
+    param($Arguments, $Operation, [switch]$CaptureOutput)
+    switch ($Operation) {
+        "Portal NodePort probe" { return $nodeport }
+        "Portal recovery deployment check" {
+            if (-not $CaptureOutput -or $Arguments[-1] -notlike "jsonpath=*") { throw "expected projection" }
+            return $snapshot
+        }
+        "Portal rollout restart" { $script:rollouts++; return $false }
+        default { throw "unexpected action $Operation" }
+    }
+}
+$dispatch = @{}
+$nodeport = $service = $processRunning = $public = $true
+$down = '7|7|||1|1|1|||False|True|NewReplicaSetAvailable'
+$snapshot = $down
+[void](Invoke-RecoveryCycle)
+if ($rollouts -or $restarts) { throw "first failure dispatched" }
+foreach ($snapshot in @(
+    $false, '', '7|7', '7|7|||0|1|1|||False|True|NewReplicaSetAvailable',
+    '8|7|||1|1|1|||False|True|NewReplicaSetAvailable',
+    '7|7|deleting||1|1|1|||False|True|NewReplicaSetAvailable',
+    '7|7||true|1|1|1|||False|True|NewReplicaSetAvailable',
+    '7|7|||1|1|0|||False|True|NewReplicaSetAvailable',
+    '7|7|||1|1|1|||False|True|ReplicaSetUpdated',
+    '7|7|||1|1|1|1|1|True|True|NewReplicaSetAvailable'
+)) {
+    [void](Invoke-RecoveryCycle)
+    if ($dispatch.Count -or $RecoveryAttemptCounts.Count) { throw "stale failure dispatched: $snapshot" }
+}
+$nodeport = $public = $false
+[void](Invoke-RecoveryCycle)
+if ($dispatch.Count -or $RecoveryAttemptCounts.Count) { throw "dependency failure consumed budget" }
+$nodeport = $true
+$snapshot = $down
+[void](Invoke-RecoveryCycle)
+if ($dispatch.portal -ne "failed" -or $dispatch.tunnel -ne "accepted") { throw "incorrect dispatch status" }
+$public = $true
+$processRunning = $false
+[void](Invoke-RecoveryCycle)
+$service = $false
+$processRunning = $true
+[void](Invoke-RecoveryCycle)
+[void](Invoke-RecoveryCycle)
+if ($rollouts -ne 3 -or $restarts -ne 3) { throw "incorrect action counts $rollouts/$restarts" }
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "recovery.ps1"
+            script.write_text(functions + fixture, encoding="utf-8")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(script)], capture_output=True, text=True, timeout=20
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_public_only_tunnel_failure_uses_existing_threshold_then_forces_restart(self):
         """A disconnected public path must take the same bounded Tunnel restart path as a local failure."""
         action_needed = SCRIPT[
@@ -1258,7 +1349,8 @@ foreach ($state in @(
             SCRIPT.index("function Invoke-RecoveryCycle") : SCRIPT.index("function Install-EmergencyRebootTask")
         ]
 
-        self.assertIn('"tunnel" {\n            return $true', action_needed)
+        self.assertIn("if (-not (Test-PortalNodePort))", action_needed)
+        self.assertIn("(Test-PublicPortalHealth)", action_needed)
         self.assertIn('return (Start-CloudflareTunnel -ForceRestart)', targeted)
         self.assertIn('function Start-CloudflareTunnel([switch]$ForceRestart)', start_tunnel)
         self.assertIn('if (-not $ForceRestart) {', start_tunnel)

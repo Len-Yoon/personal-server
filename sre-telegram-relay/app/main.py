@@ -653,6 +653,7 @@ class RelayService:
         )
         self._job_failure_delivery_store = job_failure_delivery_store
         self._missed_schedule_delivery_store = missed_schedule_delivery_store
+        self.weekly_report = None
         self._daily_check_after = 0.0
         self._pending_daily: str | None = None
         self._sequence_delivery_store = sequence_delivery_store
@@ -807,6 +808,11 @@ class RelayService:
         if start > today:
             return True
         results = _daily_results(self._k8s_client, now, today, data.get("backup_tail_v1"))
+        if self.weekly_report is not None:
+            try:
+                self.weekly_report.record(data, local.date(), results)
+            except Exception as exc:
+                LOGGER.warning("weekly_backup_snapshot_failed error_type=%s", type(exc).__name__)
         raw = self._pending_daily or data.get("backup_daily_sent", "")
         try:
             previous = json.loads(raw) if isinstance(raw, str) and len(raw) <= 512 and raw else {}
@@ -972,7 +978,7 @@ class RelayService:
                 status, alerts, store=self._alert_state_store, limit=MAX_ALERT_ITEMS,
                 ttl=ALERT_STATE_TTL_SECONDS, send=self._alert_callback, logger=LOGGER,
                 format_alert=self._format_alert, redact=self._redact,
-                prometheus=self._prometheus_client,
+                prometheus=self._prometheus_client, history_client=self._k8s_client,
             )
             if result[0] == 503:
                 self.mark_unhealthy()
@@ -1327,6 +1333,12 @@ def main() -> None:
         ),
         alert_callback=lambda message: telegram_client.send_message(allowed_chat_id, message),
     )
+    from .weekly_report import WeeklyReport
+    relay.weekly_report = WeeklyReport(
+        k8s_client, relay._alert_state_lock,
+        lambda message: telegram_client.send_message(allowed_chat_id, message),
+    )
+    threading.Thread(target=relay.weekly_report.run, daemon=True).start()
     polling_thread = threading.Thread(
         target=run_polling,
         args=(relay, telegram_client, allowed_chat_id),
