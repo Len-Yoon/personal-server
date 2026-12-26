@@ -124,6 +124,18 @@ class DockerOpsTests(unittest.TestCase):
             ],
         )
 
+    def test_diagnostics_exposes_only_known_failure_codes(self):
+        prepare_service_import("homeops-executor")
+        from app.services import docker_ops
+
+        for message, expected in (("service_container_not_found", "service_container_not_found"),
+                                  ("internal diagnostics context", "diagnostic_unavailable")):
+            with self.subTest(message=message), patch.object(
+                docker_ops, "collect_diagnostics", side_effect=ValueError(message)
+            ):
+                result = docker_ops.collect_all_diagnostics(managed_services=frozenset({"caddy"}))
+                self.assertEqual(result[0]["error"], expected)
+
     def test_all_diagnostics_keeps_other_results_when_one_service_cannot_be_collected(self):
         from app.services import docker_ops
 

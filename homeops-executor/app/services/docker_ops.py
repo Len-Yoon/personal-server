@@ -40,6 +40,14 @@ def collect_diagnostics(
     }
 
 
+def diagnostic_error_code(error: ValueError) -> str:
+    if error.args == ("service_container_not_found",):
+        return "service_container_not_found"
+    if error.args == ("service_not_allowed",):
+        return "service_not_allowed"
+    return "diagnostic_unavailable"
+
+
 def collect_all_diagnostics(
     client: Any | None = None,
     managed_services: frozenset[str] | None = None,
@@ -54,7 +62,7 @@ def collect_all_diagnostics(
                 collect_diagnostics(service, client=client, include_runtime_evidence=False)
             )
         except ValueError as exc:
-            diagnostics.append(_unavailable_diagnostics(service, str(exc)))
+            diagnostics.append(_unavailable_diagnostics(service, diagnostic_error_code(exc)))
         except Exception:
             diagnostics.append(_unavailable_diagnostics(service, "diagnostic_unavailable"))
     return diagnostics
