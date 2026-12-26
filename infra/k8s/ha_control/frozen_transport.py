@@ -134,6 +134,22 @@ def send_bundle(source, manifest_sha256, stream, *, wire_limit=None):
     return expected
 
 
+def _new_file(directory_fd, name):
+    # dir_fd anchors creation but does not itself reject absolute or nested paths.
+    leaf = os.path.basename(name)
+    if leaf != name or leaf in ("", ".", "..") or not NAME.fullmatch(leaf):
+        raise TransitionBlocked("frozen_transport_descriptor_invalid")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    return os.fdopen(os.open(leaf, flags, 0o600, dir_fd=directory_fd), "wb")
+
+
+def _write_metadata(directory_fd, name, raw):
+    with _new_file(directory_fd, name) as output:
+        output.write(raw)
+        output.flush()
+        os.fsync(output.fileno())
+
+
 def receive_bundle(destination, manifest_sha256, stream, *, max_bytes, wire_bytes=None):
     """Verify every file before publishing a new private restore directory."""
     target = Path(destination)
@@ -149,42 +165,42 @@ def receive_bundle(destination, manifest_sha256, stream, *, max_bytes, wire_byte
     consumed = size
     with tempfile.TemporaryDirectory(prefix=".frozen-transfer-", dir=target.parent) as directory:
         staging = Path(directory)
-        seven_capture._write(staging / "manifest.json", raw)
-
-        def receive_metadata(entry):
-            nonlocal consumed
-            consumed += entry["bytes"]
-            _need(consumed <= max_bytes, "frozen_transport_size_invalid")
-            data = _read(stream, entry["bytes"])
-            _need(hashlib.sha256(data).hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
-            seven_capture._write(staging / entry["file"], data)
-            return data
-
-        entries = _catalog(raw, receive_metadata)
-        remaining = sum(entry["bytes"] for entry in entries)
-        _need(consumed + remaining <= max_bytes and remaining <= shutil.disk_usage(staging).free,
-              "frozen_transport_size_invalid")
-        _need(wire_bytes is None or wire_bytes == consumed + remaining + len(MAGIC) + 8 + len(END),
-              "frozen_transport_wire_size_invalid")
-        for entry in entries:
-            path = staging / entry["file"]
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            digest = hashlib.sha256()
-            with os.fdopen(fd, "wb") as output:
-                left = entry["bytes"]
-                while left:
-                    chunk = _read(stream, min(left, 65536))
-                    output.write(chunk)
-                    digest.update(chunk)
-                    left -= len(chunk)
-                output.flush()
-                os.fsync(output.fileno())
-            _need(digest.hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
-        _need(_read(stream, len(END)) == END and not os.path.lexists(target), "frozen_transport_unconfirmed")
-        fd = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        directory_fd = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            os.fsync(fd)
+            _write_metadata(directory_fd, "manifest.json", raw)
+
+            def receive_metadata(entry):
+                nonlocal consumed
+                consumed += entry["bytes"]
+                _need(consumed <= max_bytes, "frozen_transport_size_invalid")
+                data = _read(stream, entry["bytes"])
+                _need(hashlib.sha256(data).hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
+                _write_metadata(directory_fd, entry["file"], data)
+                return data
+
+            entries = _catalog(raw, receive_metadata)
+            remaining = sum(entry["bytes"] for entry in entries)
+            _need(consumed + remaining <= max_bytes and remaining <= shutil.disk_usage(staging).free,
+                  "frozen_transport_size_invalid")
+            _need(wire_bytes is None or wire_bytes == consumed + remaining + len(MAGIC) + 8 + len(END),
+                  "frozen_transport_wire_size_invalid")
+            for entry in entries:
+                digest = hashlib.sha256()
+                with _new_file(directory_fd, entry["file"]) as output:
+                    left = entry["bytes"]
+                    while left:
+                        chunk = _read(stream, min(left, 65536))
+                        output.write(chunk)
+                        digest.update(chunk)
+                        left -= len(chunk)
+                    output.flush()
+                    os.fsync(output.fileno())
+                _need(digest.hexdigest() == entry["sha256"], "frozen_transport_hash_mismatch")
+            _need(_read(stream, len(END)) == END and not os.path.lexists(target), "frozen_transport_unconfirmed")
+            os.fsync(directory_fd)
+            before = os.fstat(directory_fd)
+            _need(os.path.samestat(before, staging.lstat()), "frozen_transport_unconfirmed")
         finally:
-            os.close(fd)
+            os.close(directory_fd)
         _publish(staging, target)
     return expected

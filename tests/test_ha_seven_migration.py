@@ -716,6 +716,26 @@ class NativeFrozenCaptureTests(unittest.TestCase):
             self.assertEqual(receive.call_args.kwargs, {"max_bytes": 100, "wire_bytes": len(body)})
             self.assertEqual(exchange("Bearer " + challenge, fail_ack=True), (200, b"", None))
 
+    def test_receiver_creates_only_new_files_under_the_pinned_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "incoming"
+            path.mkdir()
+            descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                path.rename(root / "original")
+                path.mkdir()
+                for name in ("..", "dir/file", str(root / "other")):
+                    with self.assertRaises(TransitionBlocked):
+                        frozen_transport._write_metadata(descriptor, name, b"invalid")
+                frozen_transport._write_metadata(descriptor, "audit.json", b"{}")
+                with self.assertRaises(FileExistsError):
+                    frozen_transport._write_metadata(descriptor, "audit.json", b"modified")
+                self.assertEqual((root / "original/audit.json").read_bytes(), b"{}")
+                self.assertEqual(list(path.iterdir()), [])
+            finally:
+                os.close(descriptor)
+
     def test_source_catalog_uses_only_existing_regular_children(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
