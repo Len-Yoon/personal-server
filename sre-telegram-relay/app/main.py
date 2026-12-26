@@ -559,7 +559,7 @@ class PrometheusClient:
         self._api_url = api_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
 
-    def incident_snapshot(self) -> dict[str, float]:
+    def incident_snapshot(self):
         from .incident_diagnostics import read_snapshot
 
         return read_snapshot(self._api_url, min(self._timeout_seconds, 0.5))
@@ -990,7 +990,7 @@ class RelayService:
                 self.mark_unhealthy()
             return result
 
-    def _format_alert(self, status: str, alerts: list[Any]) -> str:
+    def _format_alert(self, status: str, alerts: list[Any], diagnostics=None) -> str:
         heading = "[장애 감지]" if status == "firing" else "[복구 확인]"
 
         def only_alert(name: str) -> bool:
@@ -1024,6 +1024,8 @@ class RelayService:
             else:
                 state = "상태를 확인 중입니다." if status == "firing" else "정상으로 돌아왔습니다."
             lines = [f"문제: {problem}", f"영향: {impact}", f"대상: {target}", f"상태: {state}"]
+            if alert_name == "PodRestartIncrease" and diagnostics is not None:
+                lines.append("최근 15분 마지막 종료: " + diagnostics.restart_detail(safe_labels))
             entries.append("\n".join(lines))
         if not entries:
             entries.append("문제: 운영 상태 경고\n대상: 확인 대상 없음\n상태: 자동 확인이 필요합니다.")

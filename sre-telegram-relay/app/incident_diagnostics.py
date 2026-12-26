@@ -3,6 +3,7 @@
 import json
 import math
 import threading
+from dataclasses import dataclass, field
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -21,53 +22,110 @@ _EXPRESSIONS = {
     "io_psi": "100 * max(rate(node_pressure_io_stalled_seconds_total[5m]))",
     "restarts": 'sum(increase(kube_pod_container_status_restarts_total{namespace="personal-server"}[15m]))',
 }
+# Keep webhook labels out of PromQL. Only the exact alerted container can use a result.
+_SCOPE = '{namespace=~"personal-server|monitoring",uid!=""}'
+_RECENT = (
+    f'(increase(kube_pod_container_status_restarts_total{_SCOPE}[15m]) > 0)'
+    f' and ((time() - kube_pod_container_status_last_terminated_timestamp{_SCOPE} >= 0) < 900)'
+)
+_TERMINATIONS = {
+    "reason": f'(kube_pod_container_status_last_terminated_reason{_SCOPE} == 1) and ignoring(reason) ({_RECENT})',
+    "exit": f'kube_pod_container_status_last_terminated_exitcode{_SCOPE} and ({_RECENT})',
+}
 QUERY = " or ".join(
     f'label_replace({expr}, "signal", "{key}", "__name__", ".*")'
-    for key, expr in _EXPRESSIONS.items()
+    for key, expr in (_EXPRESSIONS | _TERMINATIONS).items()
 )
 _SLOT = threading.BoundedSemaphore(1)
 _WAIT_SECONDS = 0.7
 
 
-def read_snapshot(api_url: str, timeout: float) -> dict[str, float]:
+_REASONS = {
+    "OOMKilled": "메모리 부족으로 강제 종료(OOMKilled)",
+    "Error": "오류 종료(Error)",
+    "Completed": "정상 종료 후 재시작(Completed)",
+    "ContainerCannotRun": "컨테이너 실행 실패",
+}
+
+
+def _identity(labels):
+    fields = tuple(labels.get(name) for name in ("namespace", "pod", "uid", "container"))
+    if all(isinstance(value, str) and value for value in fields):
+        return fields
+    return None
+
+
+@dataclass
+class Snapshot:
+    metrics: dict[str, float] = field(default_factory=dict)
+    terminations: dict[tuple[str, ...], dict[str, str]] = field(default_factory=dict)
+
+    def add_termination(self, labels, signal, value):
+        identity = _identity(labels)
+        if not identity:
+            return
+        signals = self.terminations.setdefault(identity, {})
+        if signal in signals:
+            signals[signal] = ""  # Ambiguous sample
+        elif signal == "reason" and value == 1:
+            reason = labels.get("reason")
+            signals[signal] = _REASONS.get(reason, "") if isinstance(reason, str) else ""
+        elif signal == "exit" and value.is_integer() and 0 <= value <= 255:
+            signals[signal] = str(int(value))
+
+    def restart_detail(self, labels):
+        signals = self.terminations.get(_identity(labels), {})
+        reason = signals.get("reason") or "원인 확인 필요"
+        code = signals.get("exit")
+        return reason + (f" · 종료 코드 {code}" if code else "")
+
+
+def read_snapshot(api_url: str, timeout: float) -> Snapshot:
     query = urlencode({"query": QUERY, "timeout": "400ms"})
     with urlopen(f"{api_url}/api/v1/query?{query}", timeout=timeout) as response:
         payload = json.loads(response.read(16384))
     if payload.get("status") != "success" or payload.get("warnings"):
-        return {}
+        return Snapshot()
     data = payload["data"]
     rows = data["result"]
     if data.get("resultType") != "vector" or not isinstance(rows, list):
-        return {}
+        return Snapshot()
 
-    values = {}
+    snapshot = Snapshot()
+    values = snapshot.metrics
     for row in rows:
         try:
             key = row["metric"]["signal"]
             sample = row["value"]
-            if key not in _EXPRESSIONS or not isinstance(sample, list) or len(sample) != 2:
+            if not isinstance(key, str) or not isinstance(sample, list) or len(sample) != 2:
                 continue
             if not isinstance(sample[1], str):
                 continue
             value = float(sample[1])
         except (KeyError, TypeError, ValueError):
             continue
+        if key in _TERMINATIONS:
+            snapshot.add_termination(row["metric"], key, value)
+            continue
+        if key not in _EXPRESSIONS:
+            continue
         if key in values:
-            return {}
+            return Snapshot()
         if math.isfinite(value) and 0 <= value <= (1_000_000 if key == "restarts" else 100):
             values[key] = value
-    return values
+    return snapshot
 
 
-def _bounded_snapshot(client) -> dict[str, float]:
+def bounded_snapshot(client) -> Snapshot:
     # A socket timeout alone does not bound DNS resolution or trickling responses.
     if not _SLOT.acquire(blocking=False):
-        return {}
-    values = {}
+        return Snapshot()
+    snapshot = Snapshot()
 
     def fetch():
+        nonlocal snapshot
         try:
-            values.update(client.incident_snapshot())
+            snapshot = client.incident_snapshot()
         except Exception:
             # Raw Prometheus errors can contain infrastructure details.
             pass
@@ -79,9 +137,9 @@ def _bounded_snapshot(client) -> dict[str, float]:
         worker.start()
     except RuntimeError:
         _SLOT.release()
-        return {}
+        return Snapshot()
     worker.join(_WAIT_SECONDS)
-    return {} if worker.is_alive() else values
+    return Snapshot() if worker.is_alive() else snapshot
 
 
 CAUSES = {
@@ -98,8 +156,8 @@ def hypothesis(codes):
     return "·".join(CAUSES[key][1] for key in codes) + " 가능성" if codes else "확인 필요"
 
 
-def diagnose(client) -> tuple[str, list[str]]:
-    values = _bounded_snapshot(client)
+def diagnose(snapshot: Snapshot) -> tuple[str, list[str]]:
+    values = snapshot.metrics
 
     def percent(key):
         return f"{values[key]:.1f}%" if key in values else "확인 필요"
@@ -114,4 +172,4 @@ def diagnose(client) -> tuple[str, list[str]]:
 
 
 def incident_summary(client) -> str:
-    return diagnose(client)[0]
+    return diagnose(bounded_snapshot(client))[0]
