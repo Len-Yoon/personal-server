@@ -68,3 +68,60 @@ tests:
       - eval_time: 14m
         alertname: N100DiskIOPressureWarning
         exp_alerts: []
+  - name: swap-surge-slow-health-and-recovery
+    interval: 1m
+    input_series:
+      - series: node_memory_SwapTotal_bytes{job="node-exporter"}
+        values: 1073741824x16
+      - series: node_memory_SwapFree_bytes{job="node-exporter"}
+        values: 1073741824x4 805306368 700000000x10
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="0.5"}
+        values: 0+8x10 90+10x5
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="+Inf"}
+        values: 0+10x16
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: N100SwapSurgeWarning
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: N100SwapSurgeWarning
+        exp_alerts:
+          - exp_labels: *id001
+            exp_annotations:
+              summary: 최근 5분 스왑 사용량 증가폭이 256 MiB를 넘는 상태가 2분 지속됐습니다.
+      - eval_time: 11m
+        alertname: N100SwapSurgeWarning
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: N100HealthLatencyWarning
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: N100HealthLatencyWarning
+        exp_alerts:
+          - exp_labels: *id001
+            exp_annotations:
+              summary: 최근 5분 Portal 상태 점검 20건 이상 중 10% 초과가 0.5초보다 느린 상태가 2분 지속됐습니다.
+      - eval_time: 16m
+        alertname: N100HealthLatencyWarning
+        exp_alerts: []
+  - name: swap-resize-sparse-health-and-exact-latency-boundary
+    interval: 1m
+    input_series:
+      - series: node_memory_SwapTotal_bytes{job="node-exporter"}
+        values: 1073741824x4 536870912x12
+      - series: node_memory_SwapFree_bytes{job="node-exporter"}
+        values: 1073741824x4 536870912x12
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="0.5"}
+        values: 0x7 9+9x8
+      - series: portal_http_request_duration_seconds_bucket{namespace="personal-server",method="GET",route="/health",le="+Inf"}
+        values: 0+1x7 17+10x8
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: N100SwapSurgeWarning
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: N100HealthLatencyWarning
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: N100HealthLatencyWarning
+        exp_alerts: []

@@ -537,7 +537,8 @@ class IncidentHistoryTests(unittest.TestCase):
         from app.incident_diagnostics import Snapshot
         from app.incident_history import HISTORY_KEY
         self.fetch.return_value = Snapshot(dict(memory_psi=3, io_psi=12, cpu=91, restarts=4))
-        for name in ("N100MemoryPressureWarning", "N100DiskIOPressureWarning"):
+        for name in ("N100MemoryPressureWarning", "N100DiskIOPressureWarning",
+                     "N100SwapSurgeWarning", "N100HealthLatencyWarning"):
             self.alert["labels"]["alertname"] = name
             self.alert["fingerprint"] = name
             self.alert.pop("endsAt", None)
@@ -743,9 +744,11 @@ class IncidentDiagnosticsTests(unittest.TestCase):
     def test_pressure_warnings_report_stalls_without_forwarding_labels(self, request):
         request.return_value.__enter__.return_value.read.return_value = self.response(
             memory_psi="2.3", io_psi="14", memory="86")
-        status, message = self.notify("N100MemoryPressureWarning", "N100DiskIOPressureWarning")
+        status, message = self.notify("N100MemoryPressureWarning", "N100DiskIOPressureWarning",
+                                      "N100SwapSurgeWarning", "N100HealthLatencyWarning")
         self.assertEqual(status, 200)
         for part in ("메모리 사전 경보", "디스크 입출력 사전 경보", "메모리 2.3% · 입출력 14.0%",
+                     "스왑 급증 사전 경보", "Portal 응답 지연 사전 경보", "256 MiB", "0.5초",
                      "메모리 대기 증가·디스크 입출력 지연 가능성"):
             self.assertIn(part, message)
         self.assertNotIn("hidden-", message)
