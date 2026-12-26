@@ -1,0 +1,9 @@
+[Unit]
+Description=Personal server digest
+
+[Timer]
+OnCalendar=*-*-* *:00/10:30
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

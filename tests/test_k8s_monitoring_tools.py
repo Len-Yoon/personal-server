@@ -1025,3 +1025,21 @@ class CarRetentionTest(unittest.TestCase):
         self.assertEqual(prune(api, now, True), (6, 5))
         pod["spec"]["containers"][0]["command"][0] = "other"
         self.assertEqual(prune(api, now, True), (0, 0))
+
+
+class OpsDigestTest(unittest.TestCase):
+    def test_no_raw_lines_and_rotation(self):
+        import runpy
+        ops = runpy.run_path(str(TOOLS / "ops_digest.py"))
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        end = start.replace(minute=10)
+        data = b"2026-01-01T00:01:00Z ERROR private\n2026-01-01T00:10:00Z warning\n"
+        row = ops["summarize"](data, start, end)
+        self.assertEqual(row, dict(lines=1, errors=1, warnings=0, partial=False))
+        self.assertTrue(ops["summarize"](data * 250, start, end)["partial"])
+        with tempfile.TemporaryDirectory() as folder, patch.object(subprocess, "run", side_effect=OSError):
+            path = Path(folder) / "history"
+            path.write_text('{"2025-01-01T00:00:00+00:00":{}}')
+            self.assertEqual(ops["record"](end, path), len(ops["SERVICES"]))
+            self.assertEqual(list(json.loads(path.read_text())), [start.isoformat()])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
