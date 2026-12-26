@@ -271,6 +271,7 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(pod["serviceAccountName"], "personal-server-monitoring-prometheus-node-exporter")
         self.assertTrue(pod["securityContext"]["runAsNonRoot"])
         self.assertGreater(pod["securityContext"]["runAsUser"], 0)
+        self.assertEqual(pod["securityContext"]["seccompProfile"], {"type": "RuntimeDefault"})
         self.assertNotIn("initContainers", pod)
         self.assertEqual(len(pod["containers"]), 1)
         container = pod["containers"][0]
