@@ -12,6 +12,7 @@
 | [텔레그램 운영 보고](operations-reference.md#장애-알림과-복구) · [HetrixTools Portal 감시](public-uptime-monitor.md#hetrixtools-portal-감시) · [공개 상태 감시](public-uptime-monitor.md) | 장애·복구, 수집 지연, 백업·복원, 월간 점검의 알림 경로 |
 | [운영 로드맵](operations-roadmap.md) | 현재 Windows·WSL의 재기동·독립 복구·SLO 확인 기준 |
 | [변경·검증 절차](codex-work-loop.md) | 로컬 검증, 공식 CI, 운영 반영 증거 관리 |
+| [정적 보안 검사와 Trivy 경고](security-hardening.md) | CI 차단 기준, 남은 설정 경고와 재검토 조건 |
 | [작업 증적 보관 기준](agent-loop-evidence.md) | CI와 운영 결과의 보존 기준 |
 
 ## 면접·포트폴리오
