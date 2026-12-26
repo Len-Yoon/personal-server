@@ -142,18 +142,26 @@ def bounded_snapshot(client) -> Snapshot:
     return Snapshot() if worker.is_alive() else snapshot
 
 
+PRESSURE_ALERTS = ("N100MemoryPressureWarning", "N100DiskIOPressureWarning")
+
+# Persist only codes understood by previous relay versions, in their original order.
 CAUSES = {
     "cpu": (90, "CPU 과부하"),
     "memory": (90, "메모리 부족"),
     "disk": (90, "디스크 공간 부족"),
-    "memory_psi": (2, "메모리 대기 증가"),
-    "io_psi": (10, "디스크 입출력 지연"),
     "restarts": (3, "서비스 반복 재시작"),
 }
 
 
+_LIVE_CAUSES = {
+    **CAUSES,
+    "memory_psi": (2, "메모리 대기 증가"),
+    "io_psi": (10, "디스크 입출력 지연"),
+}
+
+
 def hypothesis(codes):
-    return "·".join(CAUSES[key][1] for key in codes) + " 가능성" if codes else "확인 필요"
+    return "·".join(_LIVE_CAUSES[key][1] for key in codes) + " 가능성" if codes else "확인 필요"
 
 
 def diagnose(snapshot: Snapshot) -> tuple[str, list[str]]:
@@ -163,12 +171,12 @@ def diagnose(snapshot: Snapshot) -> tuple[str, list[str]]:
         return f"{values[key]:.1f}%" if key in values else "확인 필요"
 
     count = f"약 {values['restarts']:.0f}회" if "restarts" in values else "확인 필요"
-    codes = [key for key, (threshold, _) in CAUSES.items() if values.get(key, 0) >= threshold]
+    codes = [key for key, (threshold, _) in _LIVE_CAUSES.items() if values.get(key, 0) >= threshold]
     return (
         f"노드 사용률 | CPU(5분) {percent('cpu')} · 메모리 {percent('memory')}\nWindows C: 디스크 사용률 {percent('disk')}\n"
         f"전체 대기율(5분) | 메모리 {percent('memory_psi')} · 입출력 {percent('io_psi')}\n"
         f"서비스 컨테이너 재시작(15분) {count}\n추정 원인: {hypothesis(codes)}"
-    ), codes
+    ), [code for code in codes if code in CAUSES]
 
 
 def incident_summary(client) -> str:

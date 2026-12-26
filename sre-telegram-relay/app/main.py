@@ -991,6 +991,8 @@ class RelayService:
             return result
 
     def _format_alert(self, status: str, alerts: list[Any], diagnostics=None) -> str:
+        from .incident_diagnostics import PRESSURE_ALERTS
+
         heading = "[장애 감지]" if status == "firing" else "[복구 확인]"
 
         def only_alert(name: str) -> bool:
@@ -1014,7 +1016,10 @@ class RelayService:
             presentation = ALERT_PRESENTATIONS.get(alert_name) if isinstance(alert_name, str) else None
             problem, impact = presentation or ("운영 상태 경고", "상태 확인이 필요합니다.")
             target = _format_alert_target(safe_labels, alert_name)
-            if alert_name == "HostDiskNotificationTest":
+            if alert_name in PRESSURE_ALERTS and status == "resolved":
+                heading = "[경고 해제]"
+                state = "경고 조건이 해제됐습니다. 지표 수집 상태 확인 필요"
+            elif alert_name == "HostDiskNotificationTest":
                 state = "알림 전송 경로를 시험 중입니다." if status == "firing" else "알림 시험이 종료되었습니다."
             elif alert_name == "NewsCollectionStale":
                 state = (

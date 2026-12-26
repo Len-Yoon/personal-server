@@ -533,6 +533,25 @@ class IncidentHistoryTests(unittest.TestCase):
         )
         return relay.handle_alert({"status": status, "alerts": [self.alert]}, "Bearer expected")
 
+    def test_pressure_details_are_transient_and_resolution_requires_collection_check(self):
+        from app.incident_diagnostics import Snapshot
+        from app.incident_history import HISTORY_KEY
+        self.fetch.return_value = Snapshot(dict(memory_psi=3, io_psi=12, cpu=91, restarts=4))
+        for name in ("N100MemoryPressureWarning", "N100DiskIOPressureWarning"):
+            self.alert["labels"]["alertname"] = name
+            self.alert["fingerprint"] = name
+            self.alert.pop("endsAt", None)
+            self.assertIn("메모리 대기 증가·디스크 입출력 지연", self.notify("firing")[1])
+            for row in json.loads(self.client.data[HISTORY_KEY])["rows"]:
+                self.assertEqual(row["codes"], ["cpu", "restarts"])
+            self.alert["endsAt"] = self.end.isoformat()
+            message = self.notify("resolved")[1]
+            self.assertIn("[경고 해제]", message)
+            self.assertIn("수집 상태 확인 필요", message)
+            self.assertIn("→ 경고 해제", message)
+            self.assertNotIn("정상으로", message)
+            self.assertNotIn("복구", message)
+
     def test_recovery_across_restart_and_report_boundary(self):
         from app.incident_history import HISTORY_KEY, weekly_incidents
 
