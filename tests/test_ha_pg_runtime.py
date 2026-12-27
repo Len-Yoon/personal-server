@@ -128,16 +128,17 @@ class PGGuardTests(unittest.TestCase):
             self.assertTrue(rendered.startswith("FROM " + base + "\n"))
             self.assertNotIn("@APP_BASE_IMAGE@", rendered)
             self.assertIn("USER 10001:10001", rendered)
-            self.assertEqual(runner.approved_base("311" if service == "portal-web" else "312"), base)
-        for base in ("python:latest", "python:3.11-alpine3.24", "untrusted@sha256:" + "a" * 64):
+            self.assertEqual(runner.approved_base("web" if service == "portal-web" else "ops"), base)
+        for base in ("python:latest", "python:3.11-alpine3.24@sha256:" + "a" * 64,
+                     "python:3.12-alpine3.24", "untrusted@sha256:" + "a" * 64):
             with self.assertRaises(runner.FixtureError):
                 runner.render_runner(base)
         with patch.object(Path, "read_text", return_value="FROM @APP_BASE_IMAGE@\nFROM untrusted\n"):
             with self.assertRaises(runner.FixtureError):
-                runner.render_runner("python:3.11-alpine3.24@sha256:" + "a" * 64)
+                runner.render_runner("python:3.12-alpine3.24@sha256:" + "a" * 64)
         for declarations in ("ARG BASE_IMAGE\nFROM ${BASE_IMAGE}", "FROM python:latest\nFROM python:latest"):
             with patch.object(Path, "read_text", return_value=declarations), self.assertRaises(runner.FixtureError):
-                runner.approved_base("311")
+                runner.approved_base("web")
 
     def test_proof_admission_diagnostic_keeps_only_static_contract_reason(self):
         before={'node':'A','primary':'A'};connection=MagicMock()

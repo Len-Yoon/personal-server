@@ -20,7 +20,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = ["portal-web", "book-memo", "youtube-memo", "crawler-worker", "car-care-worker", "homeops-executor", "system-agent"]
-GROUPS = {"311": SERVICES[:4], "312": SERVICES[4:]}
+# Separate application and operations fixtures even with the same Python base.
+GROUPS = {"web": SERVICES[:4], "ops": SERVICES[4:]}
 
 
 class FixtureError(RuntimeError):
@@ -39,7 +40,7 @@ def write_private(path, text):
 
 
 def render_runner(base):
-    if not re.fullmatch(r"python:3\.(?:11|12)-alpine3\.24@sha256:[0-9a-f]{64}", base):
+    if not re.fullmatch(r"python:3\.12-alpine3\.24@sha256:[0-9a-f]{64}", base):
         raise FixtureError("immutable_approved_app_base_required")
     template = (ROOT / "infra/k8s/ha-lab/Dockerfile.template").read_text()
     if (template.count("@APP_BASE_IMAGE@") != 1 or not template.startswith("FROM @APP_BASE_IMAGE@\n")
@@ -51,7 +52,7 @@ def render_runner(base):
 def approved_base(group):
     if group not in GROUPS:
         raise FixtureError("unknown_runner_group")
-    source = ROOT / ("portal-web" if group == "311" else "system-agent") / "Dockerfile"
+    source = ROOT / ("portal-web" if group == "web" else "system-agent") / "Dockerfile"
     declarations = re.findall(r"(?im)^\s*FROM\s+([^\r\n]+)", source.read_text())
     if len(declarations) != 1:
         raise FixtureError("single_approved_app_base_required")
@@ -313,7 +314,7 @@ class Fixture:
             self.runners[group] = runner
 
     def execute(self, service, node, phase):
-        group = "311" if service in GROUPS["311"] else "312"
+        group = "web" if service in GROUPS["web"] else "ops"
         runner = self.runners[group]
         script = "web_smoke.py" if service in {"portal-web", "book-memo", "youtube-memo"} else ("seed.py" if phase == "seed" else "app_smoke.py")
         command = ["exec", "-w", "/source/" + service,
@@ -362,14 +363,14 @@ class Fixture:
         self.phase = "permit_" + phase
         output = self.docker("exec", "-w", "/source/crawler-worker", "-e", "PYTHONPATH=/source/infra/k8s:/source/crawler-worker",
                              "-e", "APP_ENV=test", "-e", "HA_LOCAL_RUNTIME=1", "-e", "HA_PG_CONFIG=/fixture/config/crawler-worker-A.json",
-                             self.runners["311"], "/venvs/crawler-worker/bin/python", "/source/infra/k8s/ha-lab/permit_smoke.py", "--phase", phase, timeout=20)
+                             self.runners["web"], "/venvs/crawler-worker/bin/python", "/source/infra/k8s/ha-lab/permit_smoke.py", "--phase", phase, timeout=20)
         result = json.loads(output.splitlines()[-1])
         if result.get("status") != "PASS":
             raise FixtureError(self.phase + ":application_check_failed")
         return result
 
     def driver_faults(self):
-        runner = self.runners["311"]
+        runner = self.runners["web"]
         def check(phase):
             self.phase = "driver_" + phase
             output = self.docker("exec", "-w", "/source/book-memo", "-e", "PYTHONPATH=/source/infra/k8s:/source/book-memo",

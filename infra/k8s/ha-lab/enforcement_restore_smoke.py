@@ -253,13 +253,13 @@ def host_run():
         private_json(directory / 'owner.json', marker)
         private_json(directory / 'summary.json', report)
 
-    def phase(name, group='311'):
+    def phase(name, group='web'):
         fixture.phase = name
         runner = fixture.runners[group]
         fixture.owned('container', runner)
         output = fixture.docker('exec', '-w', '/source', '-e', 'PYTHONPATH=/source/infra/k8s',
             '-e', 'APP_ENV=test', '-e', 'HA_LOCAL_RUNTIME=1', runner,
-            '/venvs/' + ('book-memo' if group == '311' else 'system-agent') + '/bin/python',
+            '/venvs/' + ('book-memo' if group == 'web' else 'system-agent') + '/bin/python',
             '/source/infra/k8s/ha-lab/enforcement_restore_smoke.py', '--phase', name, timeout=150)
         value = json.loads(output.splitlines()[-1])
         need(value.get('status') == 'PASS')
@@ -286,7 +286,7 @@ def host_run():
             persist()
         if args.direct_sql_only:
             fixture.phase = 'direct_sql_enforcement'
-            runner = fixture.runners['311']
+            runner = fixture.runners['web']
             fixture.owned('container',runner)
             output=fixture.docker('exec','-w','/source','-e','PYTHONPATH=/source/infra/k8s',
                 '-e','APP_ENV=test','-e','HA_LOCAL_RUNTIME=1',runner,

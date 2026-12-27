@@ -591,14 +591,14 @@ def host_main(output, docker_context="orbstack"):
             fixture.execute(service,'A','seed')
             save()
         fixture.phase='fixture_synthetic_portal_objects_transfer'
-        donor=fixture.runners['311'];runner=fixture.runners['312']
+        donor=fixture.runners['web'];runner=fixture.runners['ops']
         fixture.owned('container',donor);fixture.owned('container',runner)
         transfer=directory/'synthetic-portal-objects';transfer.mkdir(mode=0o700)
         fixture.docker('cp',donor+':/fixture/objects/.',str(transfer))
         fixture.docker('cp',str(transfer)+'/.',runner+':/fixture/objects')
         fixture.docker('exec','--user','0:0',runner,'chown','-R','10001:10001','/fixture/objects')
         fixture.phase='effects_smoke'
-        runner=fixture.runners['312'];fixture.owned('container',runner)
+        runner=fixture.runners['ops'];fixture.owned('container',runner)
         raw=fixture.docker('exec','-e','APP_ENV=test','-e','HA_LOCAL_RUNTIME=1','-e','PYTHONPATH=/source/infra/k8s',runner,'python','/source/infra/k8s/ha-lab/effects_smoke.py',timeout=90)
         result=json.loads(raw.splitlines()[-1]);need(result['status']=='PASS');report['acceptance']=result
         report['source_owned_resources']={key:getattr(fixture,key,None) for key in ('network','a','b','runners')};save()

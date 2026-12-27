@@ -1,7 +1,7 @@
 [
   {
     "name": "portal",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "portal-web/requirements.txt",
     "extra_packages": [],
     "pythonpath": "portal-web",
@@ -19,7 +19,7 @@
   },
   {
     "name": "crawler-worker",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "crawler-worker/requirements.txt",
     "extra_packages": [
       "httpx==0.28.1"
@@ -39,7 +39,7 @@
   },
   {
     "name": "youtube-memo",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "youtube-memo/requirements.txt",
     "extra_packages": [
       "httpx==0.28.1"
@@ -49,7 +49,7 @@
   },
   {
     "name": "book-memo",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "book-memo/requirements.txt",
     "extra_packages": [
       "httpx==0.28.1"
@@ -67,7 +67,7 @@
   },
   {
     "name": "k8s-contracts",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "",
     "extra_packages": [
       "PyYAML"
@@ -77,7 +77,7 @@
   },
   {
     "name": "maintenance",
-    "python_version": "3.11",
+    "python_version": "3.12",
     "requirements": "",
     "extra_packages": [
       "PyYAML",

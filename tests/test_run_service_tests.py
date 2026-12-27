@@ -19,6 +19,17 @@ RUNNER = ROOT / "tests" / "run_service_tests.py"
 
 
 class ServiceTestRunnerTests(unittest.TestCase):
+    def test_matrix_rejects_mixed_python_versions(self):
+        matrix = runner.load_matrix()
+        matrix[0]["python_version"] = "3.11"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "matrix.json"
+            path.write_text(json.dumps(matrix), encoding="utf-8")
+            with mock.patch.object(runner, "MATRIX_PATH", path):
+                with self.assertRaisesRegex(ValueError, "Python version"):
+                    runner.load_matrix()
+
+
     def test_ci_selection_uses_documentation_subset_for_documentation(self):
         mode, names = runner.select_ci_suites(
             classify_paths(["README.md"]), runner.load_matrix()
@@ -296,10 +307,7 @@ class ServiceTestRunnerTests(unittest.TestCase):
         for item in matrix:
             if item["requirements"]:
                 self.assertEqual(item["requirements"], f'{item["pythonpath"]}/requirements.txt')
-            expected_version = "3.12" if item["name"] in {
-                "system-agent", "homeops-executor", "car-care-worker"
-            } else "3.11"
-            self.assertEqual(item["python_version"], expected_version)
+            self.assertEqual(item["python_version"], "3.12")
         runner.validate_matrix_coverage(matrix)
 
     def test_github_matrix_is_exactly_the_json_matrix(self):
@@ -378,8 +386,8 @@ class ServiceTestRunnerTests(unittest.TestCase):
     def test_runner_continues_after_a_group_failure_and_returns_failure(self):
         """Fails if one broken Python group hides later group results."""
         matrix = [
-            {"name": "first", "python_version": "3.11", "requirements": "", "extra_packages": [], "pythonpath": ".", "test_command": "python3 -m unittest tests.test_run_service_tests"},
-            {"name": "second", "python_version": "3.11", "requirements": "", "extra_packages": [], "pythonpath": ".", "test_command": "python3 -m unittest tests.test_run_service_tests"},
+            {"name": "first", "python_version": "3.12", "requirements": "", "extra_packages": [], "pythonpath": ".", "test_command": "python3 -m unittest tests.test_run_service_tests"},
+            {"name": "second", "python_version": "3.12", "requirements": "", "extra_packages": [], "pythonpath": ".", "test_command": "python3 -m unittest tests.test_run_service_tests"},
         ]
         with mock.patch.object(runner, "load_matrix", return_value=matrix), \
              mock.patch.object(runner, "validate_matrix_coverage", return_value=set()), \

@@ -841,7 +841,7 @@ class ComposeConfigTests(unittest.TestCase):
             ).group("version")
             for name, path in dockerfiles.items()
         }
-        expected_versions.update({"k8s-contracts": "3.11", "maintenance": "3.11"})
+        expected_versions.update({"k8s-contracts": "3.12", "maintenance": "3.12"})
 
         generated = json.loads(
             subprocess.check_output(

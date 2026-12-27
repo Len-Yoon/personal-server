@@ -414,7 +414,7 @@ class IngressPackageTest(unittest.TestCase):
         for package in ('haproxy=3.4.7-r0','musl=1.2.6-r3','musl-utils=1.2.6-r3','zlib=1.4-r0','libssl3=3.5.9-r0','libcrypto3=3.5.9-r0'):
             self.assertIn(package,recipe)
         self.assertIn('apk info -v | LC_ALL=C sort',recipe)
-        self.assertIn('python:3.11-alpine3.24@sha256:',base)
+        self.assertIn('python:3.12-alpine3.24@sha256:',base)
         self.assertIn('USER 10004:10004',recipe)
         self.assertIn('ENTRYPOINT ["/usr/sbin/haproxy"]',recipe)
         self.assertIn('CMD ["-W", "-db", "-f", "/etc/ha-ingress/haproxy.cfg"]',recipe)
