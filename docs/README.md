@@ -2,16 +2,18 @@
 
 ## 현재 운영 기준
 
+[운영 구조와 화면 출처](images/README.md) · [Windows 노트북에서 개발하기](n100-remote-development.md) · [12월 운영 검증](operations-reference.md#운영-상태-확인-기록)
+
 | 문서 | 내용 |
 |---|---|
 | [N100 자원 산정](n100-resources.md) · [압박 경보와 재시작 분석](pressure-alerts.md) | 모니터링 자원 기준과 Telegram 진단 |
-| [운영 점검과 보존 정책](ops-housekeeping.md) | 로그 집계·차량 백업 Pod 정리·주간 이미지 검사 |
+| [운영 점검과 보존 정책](ops-housekeeping.md) | 로그 집계·차량 백업 Pod 정리와 비활성 상태인 N100 이미지 검사 일정 |
 | [N100 재구축 런북](20261203_N100_재구축_런북.md) | 현재 Windows·WSL 운영의 설정, 암호화 보관, 서비스별 복원과 공개 전환 순서 |
 | [Cloudflare Tunnel](cloudflare-tunnel.md) | WSL Tunnel·Caddy의 공개 진입 경로와 외부 접속 확인 |
 | [N100 자동배포 정책](n100-github-auto-deploy.md) | GitHub 자동배포의 비활성 상태, 수동 운영 적용 기준과 자동배포용 허용 범위 |
-| [거래 원장 복원](trade-results-recovery.md) · [HomeOps 원장 백업](20261203_HomeOps_독립백업_준비.md) | 02:30 연속 백업의 후속 작업, 원격 사본과 Mac 격리 복원 |
+| [거래 원장 복원](trade-results-recovery.md) · [HomeOps 원장 백업](20261203_HomeOps_독립백업_준비.md) | 02:30 연속 백업의 후속 작업, 원격 사본과 과거 Mac 격리 복원 기록 |
 | [운영 참조](operations-reference.md) | 현재 백업·서비스 운영 경계와 이전 절차 조회 |
-| [텔레그램 운영 보고](operations-reference.md#장애-알림과-복구) · [HetrixTools Portal 감시](public-uptime-monitor.md#hetrixtools-portal-감시) · [공개 상태 감시](public-uptime-monitor.md) | 장애·복구, 수집 지연, 백업·복원, 월간 점검의 알림 경로 |
+| [텔레그램 운영 보고](operations-reference.md#장애-알림과-복구) · [HetrixTools Portal 감시](public-uptime-monitor.md#hetrixtools-portal-감시) · [공개 상태 감시](public-uptime-monitor.md) | 장애·복구, 수집 지연, 백업 7종 누락 감지, 주간 보고와 월간 점검의 알림 경로 |
 | [운영 로드맵](operations-roadmap.md) | 현재 Windows·WSL의 재기동·독립 복구·SLO 확인 기준 |
 | [변경·검증 절차](codex-work-loop.md) | 로컬 검증, 공식 CI, 운영 반영 증거 관리 |
 | [정적 보안 검사와 Trivy 경고](security-hardening.md) | CI 차단 기준, 남은 설정 경고와 재검토 조건 |
