@@ -1,5 +1,13 @@
 # 정적 보안 검사와 Trivy 경고
 
+## 2026-12-27 확인 범위
+
+- GitHub의 저장소 검사와 N100에서 실행할 이미지 검사를 분리합니다. [12월 21일 Trivy 예약 실행](https://github.com/Len-Yoon/personal-server/actions/runs/50765689734)은 성공했고 12월 27일 조회 당시 main의 열린 CodeQL 경고는 0건이었습니다.
+- [Python 3.12 전환](https://github.com/Len-Yoon/personal-server/pull/788)에서 앱과 백업·관측 이미지 14종을 빌드했습니다. [거래 백업의 SQLite 패키지 보완](https://github.com/Len-Yoon/personal-server/pull/789)과 [비루트 모듈 접근 권한 수정](https://github.com/Len-Yoon/personal-server/pull/790) 후 최종 이미지 14종의 OS·라이브러리 검사에서 HIGH·CRITICAL은 검출되지 않았습니다.
+- SLO 모니터 기동 실패 시 이전 이미지로 복구했습니다. 수정 후에는 UID 10001로 보조 모듈을 읽고 불러올 수 있는지 검증하고 교체했습니다. 백업 5종은 템플릿 검증과 실제 정기 실행 결과를 구분합니다.
+- [뉴스 보관 화면 수정](https://github.com/Len-Yoon/personal-server/pull/792)으로 다시 빌드한 `crawler-worker`도 Trivy의 HIGH·CRITICAL 검사를 통과했습니다. N100에서 반입 파일의 체크섬과 교체 후 실행 이미지의 다이제스트를 확인했습니다.
+- 위 결과는 해당 빌드 시점의 검사입니다. 기존 모니터링 이미지 전체나 아래 설정 경고까지 해소됐다는 의미는 아닙니다. [N100의 주간 검사 활성 상태와 보류 기준](ops-housekeeping.md)을 함께 확인합니다.
+
 ## 설정 검사
 
 추적 파일만 담은 임시 디렉터리에서 Trivy 0.76.1의 내장 규칙으로 아래 명령을 실행한다. 규칙 업데이트에 따라 GitHub 결과가 달라질 수 있다. 원문 JSON은 외부에 게시하지 않고 검사 ID와 건수만 공유한다.
