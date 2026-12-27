@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-SUPPORT_HASH = "f300996542b9249ce54887274b471d2be3df7cf48edd4055a37331e86cbf1d05"
+SUPPORT_HASH = "28f6810570d7a77ff105265b610dd8b52bd5f6943b82f262c09e6cf11106902f"
 SUPPORT = Path(__file__).with_name("slo-followup-verification.py")
 if hashlib.sha256(SUPPORT.read_bytes()).hexdigest() != SUPPORT_HASH:
     raise RuntimeError("support_fingerprint_mismatch")
