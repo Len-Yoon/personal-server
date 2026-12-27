@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1150" viewBox="0 0 1400 1150" role="img" aria-labelledby="title desc">
   <title id="title">N100 개인서버 운영 구조</title>
-  <desc id="desc">Cloudflare Tunnel에서 N100 WSL의 공용 Caddy를 거쳐 K3s 웹 서비스로 접속합니다. 파일함과 관리자 화면은 Portal에 포함됩니다. Windows MT4의 청산 CSV는 K3s 업로더가 2분마다 내부 거래 서비스로 보냅니다. 02:30 KST부터 Portal, 책 메모, 유튜브 메모, 뉴스, 차량 DB를 백업하고, 성공 후 거래 원장과 HomeOps 실행기 원장 백업을 이어갑니다.</desc>
+  <desc id="desc">Cloudflare Tunnel과 공용 Caddy가 웹 요청을 N100의 K3s 앱으로 전달합니다. Portal에는 파일함, 관리자 화면과 포트폴리오가 있습니다. Windows MT4 청산 CSV는 2분마다 거래 서비스에 전송됩니다. 매일 02:30부터 7종을 순차 백업해 Google Drive에 암호화 보관하고 09:00부터 누락을 확인합니다. HetrixTools와 GitHub Actions는 외부에서 점검하고, GitHub의 마지막 예약 점검 성공 후 20분이 넘거나 성공 이력을 확인할 수 없으면 N100이 공개 서비스 5곳을 대신 점검합니다. Prometheus와 Alertmanager가 내부 장애를 감지하고 Grafana는 7일 가용성을 표시합니다. SRE 릴레이는 Telegram으로 장애와 복구, 주간 보고와 월간 점검 결과를 보냅니다.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0b1729"/><stop offset="1" stop-color="#102638"/></linearGradient>
     <linearGradient id="accent"><stop stop-color="#55dfbc"/><stop offset="1" stop-color="#68a9ff"/></linearGradient>
@@ -8,70 +8,101 @@
     <marker id="data" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#64dfb9"/></marker>
     <style>
       text{font-family:system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;fill:#eaf4fd}
-      .title{font-size:43px;font-weight:750}.label{font-size:14px;font-weight:750;letter-spacing:1.4px;fill:#9dc2de}
-      .h{font-size:21px;font-weight:720}.p{font-size:16px;fill:#a9c1d6}.chip{font-size:16px;font-weight:620}
+      .title{font-size:43px;font-weight:750}.label{font-size:15px;font-weight:750;letter-spacing:1.4px;fill:#9dc2de}
+      .h{font-size:21px;font-weight:720}.p{font-size:18px;fill:#a9c1d6}.chip{font-size:18px;font-weight:620}
       .frame{fill:#0f2031;stroke:#31536c;stroke-width:1.5}.box{fill:#152b41;stroke:#365e7a;stroke-width:1.3}
       .route{fill:none;stroke:#65b7ff;stroke-width:2.5;marker-end:url(#web)}
       .flow{fill:none;stroke:#64dfb9;stroke-width:2.4;marker-end:url(#data)}
+      .watch{fill:none;stroke:#64dfb9;stroke-width:2.4;stroke-dasharray:6 5;marker-end:url(#data)}
+      .rule{stroke:#365e7a;stroke-width:1.3}
     </style>
   </defs>
-  <rect width="1400" height="900" rx="32" fill="url(#bg)"/>
+  <rect width="1400" height="1150" rx="32" fill="url(#bg)"/>
   <rect x="54" y="47" width="54" height="5" rx="2.5" fill="url(#accent)"/>
   <text x="54" y="101" class="title">N100 개인서버 운영 구조</text>
-  <text x="56" y="135" class="p">2026-12-05 운영 확인 · Windows / WSL · 공개 서비스, 내부 수집 및 복구 경로</text>
+  <text x="56" y="137" class="p">2026-12-27 운영 확인 · Windows / WSL · 모든 시각은 한국 시간(KST)</text>
+  <text x="1338" y="98" text-anchor="end" class="p"><tspan fill="#65b7ff">●</tspan> 웹 접속<tspan dx="24" fill="#64dfb9">●</tspan> 데이터·백업</text>
+  <path d="M1193 130H1236" class="watch"/>
+  <text x="1250" y="137" class="p">감시·알림</text>
 
-  <rect x="54" y="165" width="175" height="56" rx="13" class="box"/>
-  <text x="79" y="200" class="h">브라우저</text>
-  <path d="M229 193H263" class="route"/>
-  <rect x="267" y="165" width="245" height="56" rx="13" class="box"/>
-  <text x="289" y="200" class="h">Cloudflare Tunnel</text>
-  <text x="1060" y="199" class="p"><tspan fill="#65b7ff">●</tspan> 웹 접속<tspan dx="19" fill="#64dfb9">●</tspan> 데이터·백업</text>
+  <!-- Public access and independent external monitoring -->
+  <rect x="54" y="192" width="175" height="58" rx="13" class="box"/>
+  <text x="79" y="229" class="h">브라우저</text>
+  <path d="M229 221H262" class="route"/>
+  <rect x="267" y="192" width="245" height="58" rx="13" class="box"/>
+  <text x="289" y="229" class="h">Cloudflare Tunnel</text>
+  <path d="M554 221H517" class="watch"/>
+  <rect x="554" y="166" width="792" height="110" rx="15" class="box"/>
+  <text x="577" y="195" class="label">외부 감시 · 장애 및 복구 시 Telegram 직접 알림</text>
+  <text x="577" y="227" class="h">HetrixTools</text>
+  <text x="577" y="255" class="p">Portal 1분 간격 점검</text>
+  <path d="M860 207V258" class="rule"/>
+  <text x="886" y="227" class="h">GitHub Actions</text>
+  <text x="886" y="255" class="p">공개 서비스 5곳 상태·기능 점검 · 5분 간격 예약</text>
 
-  <rect x="54" y="259" width="1292" height="470" rx="24" class="frame"/>
-  <path d="M390 221V277H496V304" class="route"/>
-  <text x="79" y="291" class="label">N100 · 단일 운영 호스트</text>
+  <rect x="54" y="304" width="1292" height="673" rx="24" class="frame"/>
+  <text x="79" y="337" class="label">N100 · 단일 운영 호스트</text>
+  <path d="M390 250V324H496V351" class="route"/>
 
-  <rect x="79" y="335" width="269" height="147" rx="15" class="box"/>
-  <text x="98" y="364" class="label">WINDOWS</text>
-  <text x="98" y="400" class="h">MT4 · 자동매매</text>
-  <text x="98" y="438" class="p">읽기 전용 수집기 → 청산 CSV</text>
-  <path d="M348 458H632" class="flow"/>
+  <text x="660" y="337" class="p">WSL 터널 커넥터 · Windows 감시기가 Telegram으로 직접 알림</text>
 
-  <rect x="385" y="308" width="222" height="93" rx="15" class="box"/>
-  <text x="405" y="338" class="label">WSL · DOCKER</text>
-  <text x="405" y="373" class="h">공용 Caddy</text>
-  <path d="M607 355H632" class="route"/>
+  <!-- Ingress and collection -->
+  <rect x="79" y="357" width="282" height="178" rx="15" class="box"/>
+  <text x="99" y="389" class="label">WINDOWS</text>
+  <text x="99" y="429" class="h">MT4 · 자동매매</text>
+  <text x="99" y="468" class="p">로그인 시 자동 실행</text>
+  <text x="99" y="506" class="p">읽기 전용 수집 → 청산 CSV</text>
+  <path d="M361 500H633" class="flow"/>
+  <rect x="390" y="357" width="218" height="107" rx="15" class="box"/>
+  <text x="410" y="388" class="label">WSL · DOCKER</text>
+  <text x="410" y="430" class="h">공용 Caddy</text>
+  <path d="M608 422H633" class="route"/>
 
-  <rect x="638" y="301" width="681" height="205" rx="16" class="box"/>
-  <text x="658" y="334" class="label">WSL · KUBERNETES / K3S</text>
-  <text x="658" y="369" class="h">Portal(서비스 허브·파일함·관리자)</text>
-  <text x="658" y="398" class="chip">뉴스 허브 · 책 메모 · 유튜브 메모 · 거래 결과지</text>
-  <path d="M658 421H1297" stroke="#365e7a"/>
-  <text x="658" y="459" class="p">MT4 예약 업로더(2분) → 내부 거래 서비스 · 수집 감시</text>
-  <text x="658" y="485" class="p">서비스별 PVC · Prometheus · Grafana</text>
+  <rect x="638" y="357" width="681" height="178" rx="16" class="box"/>
+  <text x="660" y="388" class="label">WSL · KUBERNETES / K3S</text>
+  <text x="660" y="425" class="h">Portal · 서비스 허브 · 파일함 · 관리자 · 포트폴리오</text>
+  <text x="660" y="458" class="chip">뉴스 허브·수집기 · 책 메모 · 유튜브 메모 · 거래 결과지</text>
+  <path d="M660 477H1297" class="rule"/>
+  <text x="660" y="508" class="p">MT4 예약 업로더(2분) → 내부 거래 서비스 · 수집 지연 감시</text>
 
-  <rect x="79" y="532" width="505" height="163" rx="15" class="box"/>
-  <text x="99" y="563" class="label">WSL · DOCKER</text>
-  <text x="99" y="603" class="h">차량관리 · System Agent</text>
-  <text x="99" y="642" class="p">HomeOps 실행기 · Docker API 프록시</text>
-  <text x="99" y="672" class="p">실행기 원장은 Docker 전용 볼륨에 보관</text>
+  <!-- Operational data and backups -->
+  <rect x="79" y="570" width="510" height="168" rx="15" class="box"/>
+  <text x="100" y="602" class="label">WSL · DOCKER</text>
+  <text x="100" y="640" class="h">차량관리 · System Agent</text>
+  <text x="100" y="679" class="p">HomeOps 실행기 · Docker API 프록시</text>
+  <text x="100" y="711" class="p">실행기 원장은 Docker 전용 볼륨에 보관</text>
+  <path d="M589 654H633" class="flow"/>
+  <path d="M979 535V565" class="flow"/>
+  <rect x="638" y="570" width="681" height="168" rx="15" class="box"/>
+  <text x="660" y="602" class="label">WSL · 사용자 타이머 · 서비스별 PVC와 Docker 데이터</text>
+  <text x="660" y="640" class="h">매일 02:30 · 7종 순차 백업 시작</text>
+  <text x="660" y="679" class="p">Portal → 책 메모 → 유튜브 메모 → 뉴스 → 차량 DB</text>
+  <text x="660" y="711" class="p">성공 후 → 거래 원장 → HomeOps 실행기 원장</text>
 
-  <path d="M960 506V526" class="flow"/>
-  <path d="M584 613H612" class="flow"/>
-  <rect x="618" y="532" width="701" height="163" rx="15" class="box"/>
-  <text x="640" y="563" class="label">운영 데이터 · 새벽 백업</text>
-  <text x="640" y="603" class="h">02:30 KST · 연속 백업 시작</text>
-  <text x="640" y="636" class="p">Portal → 책 메모 → 유튜브 메모 → 뉴스 → 차량 DB</text>
-  <text x="640" y="666" class="p">성공 후 → 거래 원장 → HomeOps 실행기 원장</text>
+  <!-- Monitoring, fallback and reporting -->
+  <path d="M948 738V768" class="watch"/>
+  <rect x="79" y="773" width="510" height="172" rx="15" class="box"/>
+  <text x="100" y="805" class="label">K3S · 내부 모니터링</text>
+  <text x="100" y="844" class="h">Prometheus → Alertmanager</text>
+  <text x="100" y="882" class="p">서비스 장애 · 수집 지연 · 자원 사용량 감시</text>
+  <text x="100" y="917" class="p">Grafana · 최근 7일 Portal 가용성 대시보드</text>
+  <path d="M589 853H633" class="watch"/>
+  <rect x="638" y="773" width="573" height="172" rx="15" class="box"/>
+  <text x="660" y="805" class="label">K3S · 운영 알림</text>
+  <text x="660" y="840" class="h">SRE Telegram 릴레이</text>
+  <text x="660" y="872" class="p">GitHub 점검 성공 후 20분 초과 또는 성공 이력 미확인 시</text>
+  <text x="660" y="898" class="p">N100에서 공개 서비스 5곳 대체 점검</text>
+  <text x="660" y="926" class="p">매일 09:00부터 백업 7종 누락 확인 및 알림</text>
 
-  <path d="M970 695V764" class="flow"/>
-  <rect x="54" y="769" width="361" height="78" rx="15" class="box"/>
-  <text x="76" y="803" class="h">Telegram</text>
-  <text x="76" y="830" class="p">수집 지연 및 운영 알림</text>
-  <rect x="439" y="769" width="362" height="78" rx="15" class="box"/>
-  <text x="461" y="803" class="h">Windows 개발 노트북</text>
-  <text x="461" y="830" class="p">WSL 개발 환경과 암호화 이전 자료</text>
-  <rect x="825" y="769" width="521" height="78" rx="15" class="box"/>
-  <text x="849" y="803" class="h">Google Drive</text>
-  <text x="849" y="830" class="p">운영 볼륨 밖에 암호화 데이터 백업</text>
+  <path d="M824 945V1006" class="watch"/>
+  <path d="M1265 738V1006" class="flow"/>
+  <rect x="54" y="1011" width="385" height="103" rx="15" class="box"/>
+  <text x="76" y="1051" class="h">Windows 개발 노트북</text>
+  <text x="76" y="1087" class="p">WSL 개발 환경과 암호화 이전 자료</text>
+  <rect x="465" y="1011" width="470" height="103" rx="15" class="box"/>
+  <text x="487" y="1051" class="h">Telegram · 장애·복구 및 백업 알림</text>
+  <text x="487" y="1087" class="p">월요일 09:10 이후 주간 보고 · 월간 SRE 점검</text>
+  <rect x="961" y="1011" width="385" height="103" rx="15" class="box"/>
+  <text x="983" y="1051" class="h">Google Drive</text>
+  <text x="983" y="1087" class="p">운영 볼륨 밖에 암호화 백업 보관</text>
 </svg>
