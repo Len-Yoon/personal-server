@@ -12,8 +12,8 @@ RUN apk upgrade --no-cache \
     && addgroup -S -g 10001 observations \
     && adduser -S -u 10001 -G observations -H -h /nonexistent observations
 
-COPY infra/k8s/tools/slo-sample-summary.py /opt/observations/slo-sample-summary.py
-COPY infra/k8s/tools/slo-observation-archive.py /opt/observations/slo-observation-archive.py
+COPY --chmod=0555 infra/k8s/tools/slo-sample-summary.py /opt/observations/slo-sample-summary.py
+COPY --chmod=0555 infra/k8s/tools/slo-observation-archive.py /opt/observations/slo-observation-archive.py
 USER 10001:10001
 WORKDIR /tmp
 ENV PYTHONDONTWRITEBYTECODE=1
