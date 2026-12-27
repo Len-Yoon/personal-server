@@ -49,14 +49,14 @@ class TransitionFixture(lab.Fixture):
     def check_apps(self, stage, objects="/fixture/objects"):
         results = {}
         for service in lab.SERVICES:
-            group = "311" if service in lab.GROUPS["311"] else "312"
+            group = "web" if service in lab.GROUPS["web"] else "ops"
             self.phase = stage + "_" + service
             results[service] = self.script(self.runners[group], "post_transition.py", ("--stage", stage, "--service", service), service=service, objects=objects)
         return results
 
     def restore_all(self):
         self.phase = "whole_backup"
-        source_runner = self.runners["311"]
+        source_runner = self.runners["web"]
         self.report["whole_backup"] = self.script(source_runner, "restore_smoke.py", ("--phase", "backup"))
         # Keep the original cluster intact; a second private network isolates DNS
         # and a freshly initialized PG system from both old primary identities.
@@ -82,7 +82,7 @@ class TransitionFixture(lab.Fixture):
         self.docker("exec", "--user", "0:0", clone, "chown", "-R", "10001:10001", "/fixture")
         # The clone's admin must point to the newly initialized A, not old B.
         self.system_id = self.psql("SELECT system_identifier::text FROM pg_control_system()")
-        self.runners = {"311": clone, "312": self.runners["312"]}
+        self.runners = {"web": clone, "ops": self.runners["ops"]}
         self.configurations("A")
         self.docker("cp", str(self.directory / "fixture/config") + "/.", clone + ":/fixture/config")
         self.docker("cp", str(self.directory / "fixture/admin.json"), clone + ":/fixture/admin.json")
@@ -104,14 +104,14 @@ class TransitionFixture(lab.Fixture):
         self.wait(lambda: self.psql("SELECT count(*) FROM pg_stat_replication WHERE application_name='ha_b' AND sync_state='sync'") == "1")
         # Only the disposable fixture owner may rearm its newly recreated pair.
         self.psql("BEGIN; SELECT pg_advisory_xact_lock(7142026110601); UPDATE ha.control SET writes_open=true,history_safe=true; COMMIT")
-        # Create a separate 3.12 clone in the NEW network as well.
-        old312 = self.runners["312"]
-        image312 = self.docker("container", "inspect", old312, "--format", "{{.Image}}")
-        clone312 = self.docker("create", "--label", self.label, "--network", self.network, "--memory", "768m", "--cpus", "2", image312)
-        self.docker("cp", str(self.directory / "fixture") + "/.", clone312 + ":/fixture")
-        self.docker("start", clone312)
-        self.docker("exec", "--user", "0:0", clone312, "chown", "-R", "10001:10001", "/fixture")
-        self.runners["312"] = clone312
+        # Create a separate operations runner in the NEW network as well.
+        old_ops = self.runners["ops"]
+        ops_image = self.docker("container", "inspect", old_ops, "--format", "{{.Image}}")
+        ops_clone = self.docker("create", "--label", self.label, "--network", self.network, "--memory", "768m", "--cpus", "2", ops_image)
+        self.docker("cp", str(self.directory / "fixture") + "/.", ops_clone + ":/fixture")
+        self.docker("start", ops_clone)
+        self.docker("exec", "--user", "0:0", ops_clone, "chown", "-R", "10001:10001", "/fixture")
+        self.runners["ops"] = ops_clone
         self.report["restored_apps"] = self.check_apps("restored", objects="/fixture/restored-objects")
         self.report["restored_retry"] = self.script(clone, "retry_smoke.py", ("--phase", "reprotected"), service="book-memo")
 
@@ -200,7 +200,7 @@ def main():
                                                 "native_windows_test": False}
             fixture.report["promoted_apps"] = fixture.check_apps("promoted")
             fixture.phase = "native_pg_adapter"
-            fixture.report["native_pg_adapter"] = fixture.script(fixture.runners["311"], "native_pg_smoke.py")
+            fixture.report["native_pg_adapter"] = fixture.script(fixture.runners["web"], "native_pg_smoke.py")
             # Restore the local fixture's longer synthetic authority for the
             # independent full-backup/restore stage, after the native 5s test.
             fixture.psql("BEGIN; SELECT pg_advisory_xact_lock(7142026110601); UPDATE ha.control SET writes_open=true,history_safe=true,expires_at=clock_timestamp()+interval '2 hours'; COMMIT")

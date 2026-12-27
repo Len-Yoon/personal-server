@@ -28,7 +28,7 @@ CAR_PROVIDER_FILES = frozenset("car-care-worker/app/" + name for name in
      "services/ha_backend.py", "services/vehicle_types.py"))
 PORTAL_MIGRATION_FILES = frozenset({"portal-web/app/services/ha_files.py"})
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-BASE = re.compile(r"python:3\.(?:11|12)-alpine3\.24@sha256:[0-9a-f]{64}")
+BASE = re.compile(r"python:3\.12-alpine3\.24@sha256:[0-9a-f]{64}")
 APK_MINIMUMS = {"musl": "1.2.6-r3", "musl-utils": "1.2.6-r3", "zlib": "1.3.2-r1",
                 "krb5-libs": "1.22.3-r0"}
 APK_SECURITY_UPDATE = "RUN apk add --no-cache --upgrade 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' 'krb5-libs>=1.22.3-r0'\n"
@@ -147,10 +147,10 @@ def utility_recipe(files):
                 "USER 10001:10001\nCMD [\"python\", \"-m\", \"ha_runtime.backup_cli\", \"--help\"]\n")
     if template != expected:
         raise PackageError("invalid_utility_template")
-    # Reuse the literal immutable native Python 3.11 base of the committed Portal.
+    # Reuse the literal immutable native Python 3.12 base of the committed Portal.
     original = files["portal-web/Dockerfile"].decode()
     _, base = render(original, files["infra/k8s/ha-package/Dockerfile.template"].decode())
-    if not base.startswith("python:3.11-"):
+    if not base.startswith("python:3.12-"):
         raise PackageError("utility_native_python_base_required")
     return template.replace("@APP_BASE_IMAGE@", base), base
 
@@ -381,7 +381,9 @@ def build(bundle, *, runtime_context='orbstack'):
             target = "/opt/ha/" + relative.removeprefix("_ha/") if relative.startswith("_ha/") else "/app/" + relative
             expected_files[target] = digest
         metadata = manifest["utilities"] if service == UTILITY else manifest["services"]
-        native = "3.11" if "python:3.11-" in metadata[service]["base"] else "3.12"
+        if not BASE.fullmatch(metadata[service]["base"]):
+            raise PackageError("unsupported_native_python_base")
+        native = "3.12"
         expected_release = {"source_commit": manifest["source_commit"], "release_id": manifest["release_id"],
                             "source_files_sha256": sha(encode(manifest["source_files"]))}
         service_smoke = (smoke + "assert str(sys.version_info.major)+'.'+str(sys.version_info.minor)==" + repr(native) + "; "

@@ -149,7 +149,7 @@ def host(directory,context):
         build=directory/'context';build.mkdir();hashes={}
         for name in SOURCES:
             source=ROOT/name;need(source.is_file() and not source.is_symlink());target=build/'source'/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,target);hashes[name]=hashlib.sha256(source.read_bytes()).hexdigest()
-        base=module.approved_base("311");docker('pull',base,timeout=300);before=snapshot()
+        base=module.approved_base("web");docker('pull',base,timeout=300);before=snapshot()
         dockerfile=f'FROM {base}\nWORKDIR /source\nENV PYTHONPATH=/source/infra/k8s PYTHONDONTWRITEBYTECODE=1\nCOPY source/ /source/\nRUN python /source/infra/k8s/ha-lab/network_smoke.py --linux install\n'
         (build/'Dockerfile').write_text(dockerfile);report['source_sha256']=hashes;report['dockerfile_sha256']=hashlib.sha256(dockerfile.encode()).hexdigest();report['base_image']=base
         tag='ha-network-fixture:'+fixture.owner

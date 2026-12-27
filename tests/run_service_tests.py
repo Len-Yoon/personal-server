@@ -70,7 +70,7 @@ def load_matrix() -> list[dict[str, object]]:
             raise ValueError("CI test matrix entry schema is invalid")
         if not isinstance(entry["name"], str) or not entry["name"] or entry["name"] in names:
             raise ValueError("CI test matrix group names must be unique non-empty strings")
-        if entry["python_version"] not in {"3.11", "3.12"}:
+        if entry["python_version"] != "3.12":
             raise ValueError("CI test matrix Python version is invalid")
         if not all(isinstance(entry[field], str) for field in ("requirements", "pythonpath", "test_command")):
             raise ValueError("CI test matrix string field is invalid")
@@ -384,7 +384,7 @@ def main() -> int:
             files_for_test_command(DOCUMENTATION_COMMAND)
             include = [{
                 "name": "documentation",
-                "python_version": "3.11",
+                "python_version": "3.12",
                 "requirements": "",
                 "extra_packages": ["PyYAML"],
                 "pythonpath": ".",

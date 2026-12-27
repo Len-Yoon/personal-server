@@ -15,7 +15,7 @@ python3 infra/k8s/ha-package/build.py verify --bundle /tmp/ha-release
 | 원본 | 지정 커밋의 Git blob만 읽음 | 작업 트리 변경은 포함하지 않음 |
 | 앱 | Portal·Book·YouTube·Crawler·CarCare·HomeOps·System Agent | 릴리스 ID 하나로 묶음 |
 | 별도 백업 도구 | `ha-backup-utility` 이미지에 PostgreSQL 17 client·cryptography 50.0.0·psycopg 3.3.8을 포함함 | setuptools 84.0.0·wheel 0.48.0 사용. 기존 앱 이미지에 백업 전용 의존성을 추가하지 않음 |
-| 베이스 | 원본 Dockerfile의 literal SHA256 고정 Python 3.11/3.12 Alpine | ARG·다단계·root USER·템플릿 변조는 차단함 |
+| 베이스 | 원본 Dockerfile의 literal SHA256 고정 Python 3.12 Alpine | ARG·다단계·root USER·템플릿 변조는 차단함 |
 | OS 보안 하한 | HA 앱 7개와 백업 도구만 `musl`·`musl-utils` ≥ `1.2.6-r3`, `zlib` ≥ `1.3.2-r1`로 업그레이드함 | Alpine 3.24의 기존 서명 검증·저장소를 사용함. 원본 운영 Dockerfile·베이스 digest·pip 요구사항은 유지함 |
 | 원본 보존 | 의존성·CMD·환경·디렉터리·USER를 유지하고 공유 runtime·canonical contract·고정 psycopg를 추가함 | HomeOps Docker socket 권한은 기존 실행 설정을 별도 검토함 |
 | 컨텍스트 | 앱 Python·명시된 정적 자산 확장자·requirements·공유 runtime·계약만 포함함 | 숨김 경로·키·DB·data·secret 제외함 |

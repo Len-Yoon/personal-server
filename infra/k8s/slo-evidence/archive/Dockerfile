@@ -1,4 +1,4 @@
-FROM python:3.11-alpine3.24@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929
+FROM python:3.12-alpine3.24@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4
 
 RUN apk upgrade --no-cache \
     && apk add --no-cache --upgrade ca-certificates \
@@ -8,7 +8,7 @@ RUN apk upgrade --no-cache \
         'sqlite-libs>=3.54.1-r1' \
     && python -m pip install --no-cache-dir pip==26.3.1 setuptools==84.2.1 wheel==0.48.0 \
     && python -m pip uninstall --yes pip \
-    && rm -rf /usr/local/lib/python3.11/ensurepip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
     && addgroup -S -g 10001 observations \
     && adduser -S -u 10001 -G observations -H -h /nonexistent observations
 

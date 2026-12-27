@@ -52,7 +52,9 @@ class SupplyChainSecurityWorkflowTest(unittest.TestCase):
 
     def test_python_security_is_pinned_isolated_and_blocking(self):
         job = yaml.safe_load(self.workflow_text)["jobs"]["python-security"]
-        checkout, install, check = job["steps"]
+        checkout, setup, install, check = job["steps"]
+        self.assertTrue(setup["uses"].startswith("actions/setup-python@"))
+        self.assertEqual(setup["with"]["python-version"], "3.12")
         self.assertFalse(checkout["with"]["persist-credentials"])
         self.assertRegex(install["run"], r"ruff==[0-9.]+ --hash=sha256:[a-f0-9]{64}'")
         self.assertIn("--require-hashes", install["run"])
