@@ -23,7 +23,7 @@ Hyper-V A/B의 기동·단일 쓰기·장애 전환 검증은 [이전 VM 운영 
 
 02:30 KST에 Portal·책·유튜브·뉴스·차량 DB가 순차 백업됨. 성공 후 거래 원장과 HomeOps 실행기 원장 백업이 이어짐. 2026-12-06에는 새 거래 백업 이미지의 정기 실행과 Google Drive 사본의 Mac 격리 복원을 확인함. [현재 운영 기준](operations-reference.md#차량-db-백업과-자동-보관) · [거래 원장 복구](trade-results-recovery.md)
 
-현재 운영은 공개 경로 감시, K3s 상태·알림, Portal PVC 백업 검증, 격리된 Pod 복구 실습, 월간 SRE 통합 점검 자동화, P3 공급망 보안 검증을 제공함. 정기 실행은 공개 상태의 약 5분 간격 외부 감시, 매일 백업·복원 검증, 일일 SLO 증적 수집, 매월 1일의 단일 CronJob 통합 점검, GitHub의 주간 Trivy 검증으로 구분함. Trivy 주간 일정은 저장소 설정 기준이며 첫 예약 실행 결과는 확인 필요함. 코드 변경 검증은 이 정기 일정과 별도로 변경 시점에 수행함. 이 문서는 완료된 운영 기준과 향후 거버넌스 항목을 분리해 기록함.
+현재 운영은 공개 경로 감시, K3s 상태·알림, Portal PVC 백업 검증, 격리된 Pod 복구 실습, 월간 SRE 통합 점검 자동화, P3 공급망 보안 검증을 제공함. 정기 실행은 Portal의 1분 간격 외부 감시와 공개 5곳의 5분 간격 예약 점검, 매일 백업·복원 검증, 일일 SLO 증적 수집, 매월 1일의 단일 CronJob 통합 점검, GitHub의 주간 Trivy 검증으로 구분함. GitHub Trivy 예약 실행은 12월 7일·14일·21일 성공을 확인했습니다. [N100 이미지 검사 타이머](ops-housekeeping.md)는 12월 27일 현재 비활성 상태입니다. 코드 변경 검증은 이 정기 일정과 별도로 변경 시점에 수행함. 이 문서는 완료된 운영 기준과 향후 거버넌스 항목을 분리해 기록함.
 
 현재 활성 스케줄러와 마지막 성공 시각은 [운영 상태 확인 기록](operations-reference.md#운영-상태-확인-기록)을 기준으로 함. 아래 완료 항목은 구현·과거 검증의 기록이며 모든 서비스의 최신 live 상태를 이번에 재검증했다는 의미는 아님.
 
@@ -31,14 +31,14 @@ Hyper-V A/B의 기동·단일 쓰기·장애 전환 검증은 [이전 VM 운영 
 
 | 영역 | 현재 기준 | 확인 문서·도구 | 상태 |
 |---|---|---|---|
-| 공개 상태 감시 | GitHub Actions가 외부에서 공개 health 5곳을 약 5분 간격으로 확인하고 장애·복구 전환을 알림 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
+| 공개 상태 감시 | HetrixTools가 Portal을 1분마다 확인함. GitHub Actions는 공개 5곳의 상태·기능을 5분 간격으로 예약하며 지연 또는 이력 미확인 시 N100이 대체 점검함 | [공개 상태 Telegram 알림](public-uptime-monitor.md) | 완료 |
 | K3s 상태·알림 | Prometheus·Alertmanager·SRE Telegram relay 경계를 점검함 | [K3s 운영](../infra/k8s/README.md), `sre-telegram-verify.sh` | 완료 |
 | 백업 보관 정책 | 검증된 백업의 일·주·월 복구 지점과 최신 7개 안전 하한 보호 | [정책·실측·첫 정기 실행](reviews/20261009_백업보관정책_보완.md) | 운영 적용·최초 정리 58.1% 절감·첫 정기 실행 PASS |
 | 일일 SLO 증적 | 수집 CronJob이 매일 실행됨. 2026-11-07~12-06 중 기록 23일, 기록 없음 7일(11-20~11-26), 부분 수집 1일을 확인함. 별도 원시 보존에는 누락 구간 중 11-26 자료만 남아 있음 | [일일 SLO 증적 확인](../infra/k8s/README.md) | 자동 수집 활성 · 누락 원인 확인 필요 |
 | Pod 자동복구 실습 | production과 분리된 임시 namespace에서 liveness 실패와 Ready 복구를 확인함 | `sre-pod-recovery-lab.sh` | 완료 |
 | 변경 검증 | 문서·설정 변경 전에 범위와 관련 검사를 확인함 | [Codex 작업 완료 루프](codex-work-loop.md) | 완료 |
 | P3 공급망 보안 | GitHub Actions 외부 action을 full SHA로 고정하고, Caddy를 제외한 관리 대상 Python Docker base image 8개를 digest로 고정함. Trivy filesystem/config scan은 HIGH·CRITICAL 결과를 exit-code 1로 차단하며 CI 계약 테스트로 검증함 | `.github/workflows/trivy-security.yml`, `tests/test_supply_chain_security_workflow.py` | 완료 |
-| 주간 공급망 재검증 | 같은 Trivy filesystem/config 검사를 매주 월요일 11:17 KST와 수동 실행에 재사용함. 예약 실행은 GitHub 사정에 따라 지연·누락될 수 있으므로 실제 run과 결과를 별도로 확인함. N100 로컬 이미지는 이 검사 범위에 포함되지 않음 | `.github/workflows/trivy-security.yml` | 첫 예약 실행 확인 필요 |
+| 주간 공급망 재검증 | 같은 Trivy filesystem/config 검사를 매주 월요일 11:17 KST와 수동 실행에 재사용함. 예약 실행은 GitHub 사정에 따라 지연·누락될 수 있으므로 실제 run과 결과를 별도로 확인함. N100 로컬 이미지는 이 검사 범위에 포함되지 않음 | `.github/workflows/trivy-security.yml` | [12월 21일 예약 실행 성공](https://github.com/Len-Yoon/personal-server/actions/runs/50765689734) |
 | Cloudflare Tunnel 구성 대조 | N100 Tunnel 서비스와 9개 ingress를 대조함. Portal·Crawler Worker·Book Memo·YouTube Memo는 Caddy loopback, 차량 callback은 비공개 upstream으로 문서화함 | [Cloudflare Tunnel](cloudflare-tunnel.md) | 완료 |
 | Crawler Worker K3s 이전 | Docker writer 중지, 데이터 무결성 대조 후 K3s writer 기동과 Caddy·Tunnel 경로 전환을 완료함. Docker와 K3s의 동시 production write를 허용하지 않음 | [운영 참조](operations-reference.md#뉴스-수집-k3s-현재-운영-기준) | 완료 |
 | YouTube Memo K3s 이전 | Docker writer 중지, 데이터 무결성 대조 후 K3s writer 기동과 Caddy·Tunnel 경로 전환을 완료함. Docker와 K3s의 동시 production write를 허용하지 않음 | [운영 참조](operations-reference.md#youtube-memo-k3s-현재-운영-기준) | 완료 |
