@@ -43,6 +43,11 @@ class TradeResultsHandoffTests(unittest.TestCase):
 
 
 class TradeResultsBackupTests(unittest.TestCase):
+    def test_backup_image_upgrades_sqlite(self):
+        recipe = TOOL.parents[1] / "backup-automation/trade-results/Dockerfile"
+        self.assertIn("'sqlite-libs>=3.54.1-r1'", recipe.read_text(encoding="utf-8"))
+
+
     def setUp(self):
         spec = importlib.util.spec_from_file_location("trade_backup", BACKUP)
         self.backup = importlib.util.module_from_spec(spec)

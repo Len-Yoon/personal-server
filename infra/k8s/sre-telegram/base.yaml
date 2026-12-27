@@ -157,7 +157,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: relay
-          image: docker.io/library/personal-server-sre-telegram-relay@sha256:05882c34b022a18676fb3e3978928ddbe7545e88da523aca657238317173d465
+          image: docker.io/library/personal-server-sre-telegram-relay@sha256:cb35d210cb1891a9030ba014189c2553922846a3ccc04aea90af917b44eaf908
           imagePullPolicy: Never
           ports:
             - name: http
