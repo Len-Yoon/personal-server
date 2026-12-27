@@ -492,6 +492,17 @@ class CrawlerWorkerNewsRouteTests(unittest.TestCase):
         self.assertIn('class="article-link" href="https://example.com/chip-exports"', response.text)
         self.assertIn('/files/bookmarks/prepare?url=https%3A%2F%2Fexample.com%2Fchip-exports&amp;title=', response.text)
 
+    def test_saved_page_shows_configured_retention(self):
+        app = self.load_app()
+        from fastapi.testclient import TestClient
+
+        with patch("app.routers.news.list_recent_news", return_value=[]), TestClient(app) as client:
+            for days in (2, 7):
+                with self.subTest(days=days), patch("app.services.news_archive.RETENTION_DAYS", days):
+                    response = client.get("/saved")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(f"최대 {days}일 동안", response.text)
+
     def test_saved_page_filters_by_collection_date_and_preserves_filters_on_next_page(self):
         app = self.load_app()
         from fastapi.testclient import TestClient

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from app.services import news_archive
 from app.services.datetime_format import format_news_datetime
 from app.services.host_urls import portal_home_url, request_host_from_headers
 from app.services.news_archive import (
@@ -109,6 +110,7 @@ def recent_news_page(
         context={
             "request": request,
             "title": "보관 뉴스",
+            "retention_days": news_archive.RETENTION_DAYS,
             "recent_news": recent_news[:page_size],
             "query": q,
             "selected_date": selected_date.isoformat() if selected_date else "",
