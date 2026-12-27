@@ -7,7 +7,7 @@ RUN apk add --no-cache --upgrade age ca-certificates rclone \
     && pip install --no-cache-dir setuptools==84.0.0 wheel==0.48.0
 
 WORKDIR /opt/personal-server
-COPY infra/k8s/tools/trade-results-recovery.py infra/k8s/tools/trade-results-pvc-backup.py ./infra/k8s/tools/
-COPY trade-results/app/ledger.py ./trade-results/app/ledger.py
+COPY --chmod=0555 infra/k8s/tools/trade-results-recovery.py infra/k8s/tools/trade-results-pvc-backup.py ./infra/k8s/tools/
+COPY --chmod=0555 trade-results/app/ledger.py ./trade-results/app/ledger.py
 USER 10001:10001
 CMD ["python3", "-B", "infra/k8s/tools/trade-results-pvc-backup.py"]

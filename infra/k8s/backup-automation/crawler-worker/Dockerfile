@@ -11,7 +11,7 @@ RUN apk upgrade --no-cache \
     && adduser -S -u 10001 -G crawler-backup -H -h /nonexistent crawler-backup
 
 COPY infra/k8s/tools/crawler-pvc-backup-verify.py /opt/personal-server/crawler-pvc-backup-verify.py
-COPY infra/k8s/tools/pvc_backup_retention.py /opt/personal-server/pvc_backup_retention.py
+COPY --chmod=0555 infra/k8s/tools/pvc_backup_retention.py /opt/personal-server/pvc_backup_retention.py
 RUN chmod 0555 /opt/personal-server/crawler-pvc-backup-verify.py
 
 USER 10001:10001

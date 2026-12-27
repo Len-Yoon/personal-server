@@ -379,5 +379,29 @@ class RetentionTests(unittest.TestCase):
         self.assertFalse(any("deletefile" in call[0] for call in self.calls))
 
 
+class NonRootImagePermissionsTests(unittest.TestCase):
+    def test_private_checkout_does_not_hide_runtime_modules(self):
+        # The release checkout can have umask 077. UID 10001 needs read access.
+        base = ROOT / "infra/k8s"
+        modules = {
+            "slo-evidence/archive": ("slo-sample-summary.py", "slo-observation-archive.py"),
+            "backup-automation": ("portal-online-snapshot.py", "pvc_backup_retention.py"),
+            "backup-automation/trade-results": (
+                "trade-results-recovery.py", "trade-results-pvc-backup.py", "ledger.py",
+            ),
+        }
+        for service in ("book-memo", "youtube-memo", "crawler-worker"):
+            modules[f"backup-automation/{service}"] = ("pvc_backup_retention.py",)
+        for folder, files in modules.items():
+            dockerfile = (base / folder / "Dockerfile").read_text(encoding="utf-8")
+            copies = [line.split() for line in dockerfile.splitlines() if line.startswith("COPY ")]
+            for filename in files:
+                with self.subTest(folder=folder, filename=filename):
+                    self.assertTrue(any(
+                        "--chmod=0555" in parts and any(Path(src).name == filename for src in parts[1:-1])
+                        for parts in copies
+                    ))
+
+
 if __name__ == "__main__":
     unittest.main()
