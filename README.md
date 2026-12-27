@@ -8,14 +8,14 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖥️ 운영 구조
 
-[![N100 개인서버 운영 구조. Cloudflare Tunnel에서 WSL의 Caddy를 거쳐 K3s 웹 앱에 접속하며, Portal이 파일함과 관리자 화면을 제공함. MT4 수집과 암호화 백업 경로 포함](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
+[![N100 운영 구조. Cloudflare Tunnel과 Caddy를 거쳐 K3s 앱에 접속하며, MT4 거래 수집과 7종 암호화 백업을 수행합니다. HetrixTools·GitHub Actions 외부 점검과 N100 대체 점검, 내부 모니터링 및 Telegram 보고 경로를 표시합니다.](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
 
 | 위치 | 담당 |
 |---|---|
 | Windows | 로그인 시 MT4 자동 시작, 읽기 전용 수집기가 청산 내역을 CSV로 내보냄, WSL 기동 지원 |
 | WSL · 사용자 서비스 | Cloudflare Tunnel 커넥터, 새벽 백업 순서 제어 |
 | WSL · Docker | 공용 Caddy, 차량관리, System Agent, HomeOps 실행기와 Docker API 프록시 |
-| WSL · Kubernetes | Portal(서비스 허브·파일함·관리자), 뉴스 허브와 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, MT4 예약 업로더, Prometheus·Alertmanager·Grafana와 SRE 알림 릴레이 |
+| WSL · Kubernetes | Portal(서비스 허브·파일함·관리자·포트폴리오), 뉴스 허브와 뉴스 수집기, 책 메모, 유튜브 메모, 거래 결과지, MT4 예약 업로더와 수집 감시, Prometheus·Alertmanager·Grafana와 SRE 알림 릴레이 |
 | 외부 보관 | 운영 데이터는 Google Drive에 암호화 백업. Windows 개발 노트북에는 암호화된 이전 자료가 있으며 별도 복구 사본은 확인 필요 |
 
 공개 웹 요청은 **Cloudflare Tunnel → Caddy → 각 앱**으로 전달됩니다. 거래 결과지도 같은 Caddy를 사용합니다. MT4 청산 내역은 2분 간격의 예약 업로더가 K3s 내부에서 거래 서비스로 보냅니다. 차량 OAuth 콜백은 별도의 비공개 경로를 사용합니다. [공개 경로 상세](docs/cloudflare-tunnel.md)
