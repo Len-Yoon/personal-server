@@ -24,7 +24,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖼️ 주요 기능과 화면
 
-2026-12-04부터 운영 중인 서비스에 Chrome으로 접속해 직접 촬영했습니다. 거래 값, 개인 목록과 파일명 등은 공개 이미지에서 가렸습니다. PDF 미리보기는 실제 운영 파일함에서 촬영용 문서를 열어 찍었습니다. [이미지 안내](docs/images/README.md)
+아래 화면은 2026-12-27에 촬영했습니다. 공개 화면은 운영 사이트에서, 거래 분석·복기와 파일 목록·용량 분석은 동일한 앱을 격리해 예시 데이터로 촬영했습니다. 책·영상 목록은 개인 항목이 보이지 않도록 잘랐습니다. 이전 캡처에는 촬영 시점을 따로 표시했습니다. [화면별 출처](docs/images/README.md)
 
 <details>
 <summary>Portal · 서비스 허브</summary>
@@ -38,15 +38,24 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 </details>
 
 <details>
+<summary>포트폴리오 · 공개 소개 페이지</summary>
+
+[포트폴리오](https://portfolio.len.pe.kr/)는 Portal에서 제공합니다. 경력과 개인 프로젝트를 소개하는 공개 페이지와 인증이 필요한 편집 화면으로 구성됩니다. 12월 27일 확인 당시 공개 페이지에는 준비 안내가 표시됐습니다.
+
+![포트폴리오 공개 페이지의 준비 안내](docs/images/current/portfolio.png)
+
+</details>
+
+<details>
 <summary>뉴스 허브 · 게시 기사와 수집 최신성</summary>
 
 <br>
 
-마지막 정상 수집 시각과 주제별 뉴스를 확인합니다. 자동 보관된 기사는 최대 7일 동안 날짜나 검색어로 조회할 수 있고, 원하는 기사는 파일함의 개인 보관에 저장할 수 있습니다.
+마지막 정상 수집 시각과 주제별 뉴스를 확인합니다. N100은 수집한 기사를 **2일(48시간)** 동안 자동 보관합니다. 날짜나 검색어로 조회하고 더 오래 볼 기사는 파일함의 개인 보관에 저장할 수 있습니다. [보관 기간 설정](docs/operations-reference.md#뉴스-수집-k3s-현재-운영-기준)
 
 ![뉴스 허브의 정상 수집 시각과 기사 영역](docs/images/current/news.png)
 
-![보관 뉴스의 날짜 검색과 기사 목록](docs/images/current/news-list.png)
+![보관 뉴스의 수집일·검색어 필터와 운영 보관 기간](docs/images/current/news-list.png)
 
 </details>
 
@@ -57,7 +66,9 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 외부 서점에서 책을 검색하고 목차를 골라 등록합니다. 책별 독서 진척도와 목차 상태, 메모·태그를 관리하며, 메모 변경 이력에서 이전 내용을 복구할 수 있습니다. 책장은 독서 상태·태그로 필터링하고 정렬할 수 있습니다. 즐겨찾기와 상단 고정은 브라우저별로 저장하며, 초기화해도 책과 메모는 유지됩니다.
 
-![운영 책 메모장의 책 검색, 내보내기와 내 책장 첫 줄의 도서 표지·제목·읽기 진척도](docs/images/current/books-library.png)
+![책 메모장의 검색·내보내기와 태그·독서 상태·정렬·즐겨찾기 필터](docs/images/current/books-library.png)
+
+**목차 미리보기** · 2026년 12월 초 운영 화면
 
 ![운영 책 메모장에서 도서 목차를 미리 보고 항목을 선택한 화면](docs/images/current/books-toc.png)
 
@@ -70,7 +81,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 영상 링크로 메모장을 열고 메모·태그를 관리합니다. 메모 변경 이력에서 이전 내용을 복구하고 가져오기·내보내기를 사용할 수 있습니다. 목록은 태그나 즐겨찾기로 좁히고 정렬할 수 있으며, 즐겨찾기와 상단 고정은 현재 브라우저에서 관리합니다.
 
-![운영 유튜브 메모의 영상 등록, 내보내기와 저장 목록 첫 줄의 썸네일과 제목](docs/images/current/youtube-library.png)
+![유튜브 메모의 영상 등록·내보내기와 정렬·즐겨찾기 필터](docs/images/current/youtube-library.png)
 
 </details>
 
@@ -87,17 +98,17 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ![실제 공개 거래 결과지의 비밀번호 로그인](docs/images/current/trades-login.png)
 
-**월간 거래 분석** · 아래 캡처는 요일·시간대별 성과 추가 전 화면입니다.
+**월간 거래 분석** · 아래 분석·상세·복기 화면은 예시 거래 2건으로 촬영했습니다. 실제 계좌나 투자 성과가 아닙니다.
 
-![최대 낙폭, 평균 이익·손실, 종목별·방향별 성과. 거래 값 가림](docs/images/current/trades-monthly-analysis.png)
+![예시 거래의 최대 낙폭, Profit Factor, 거래당 평균 순손익과 요일·시간대별 성과](docs/images/current/trades-monthly-analysis.png)
 
-**거래 상세**
+**거래 상세와 복기** · 예시 데이터
 
-![청산일·복기 태그 조회와 청산 거래 상세 표. 거래 값 가림](docs/images/current/trades-detail.png)
+![청산일·복기 태그 조회와 청산 거래 상세 표. 예시 거래](docs/images/current/trades-detail.png)
 
-[거래 결과지 전체 화면 원본](docs/images/current/trades-dashboard.png)
+[예시 거래 결과지 전체 화면](docs/images/current/trades-dashboard.png)
 
-![운영 거래 결과지의 청산 거래 복기 편집 화면. 거래 식별 정보와 메모 가림](docs/images/current/trades-review.png)
+![예시 거래의 복기 메모와 태그 편집](docs/images/current/trades-review.png)
 
 </details>
 
@@ -106,13 +117,19 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 <br>
 
-파일함은 Portal의 인증 기능을 거쳐 사용합니다. 파일 업로드, 검색, 이동과 휴지통 복원을 지원하며, 목록과 검색 결과에서 이미지, PDF, UTF-8 텍스트를 다운로드 전에 미리 볼 수 있습니다.
+파일함은 Portal의 인증 기능을 거쳐 사용합니다. 파일 업로드, 검색, 이동과 휴지통 복원을 지원합니다. 업로드 응답이 끊기면 **저장 확인·재시도**로 저장 여부를 먼저 확인할 수 있습니다. 파일 목록과 검색 결과에서 이미지, PDF, UTF-8 텍스트를 다운로드 전에 미리 볼 수 있습니다.
 
 파일함의 **용량 분석**에서는 폴더별 사용량, 큰 파일 순위, 크기와 SHA-256 내용 해시가 같은 중복 후보를 조회할 수 있습니다. 검사 한도에 걸리면 화면에 미완료 상태가 표시되며, 분석은 읽기 전용입니다.
 
 ![현재 공개 파일함 인증 화면](docs/images/current/files-login.png)
 
-![운영 파일함의 파일 선택과 미리보기 도구. 파일명 가림](docs/images/current/files-list.png)
+**파일 목록과 용량 분석** · 예시 파일만 담은 격리 환경입니다.
+
+![파일 검색·업로드와 폴더 목록](docs/images/current/files-list.png)
+
+![파일함의 폴더별 사용량과 큰 파일·중복 후보](docs/images/current/files-analysis.png)
+
+**PDF 미리보기** · 2026년 12월 초 운영 파일함에서 촬영용 문서를 열었습니다.
 
 ![운영 파일함에서 촬영용 PDF를 열어 본 화면](docs/images/current/files-preview.png)
 
@@ -126,6 +143,8 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복원 증적을 확인합니다. 서버 상태는 내부 System Agent에서 읽고, 승인된 운영 작업은 내부 HomeOps 실행기가 처리합니다.
 
 ![현재 공개 관리자 진입 화면](docs/images/current/admin-login.png)
+
+**관리자 상태와 백업 증적** · 2026년 12월 초 운영 화면입니다. 표시된 수치는 촬영 당시 값입니다.
 
 ![운영 관리자 화면의 서버 자원과 서비스 상태. 내부 식별 정보 가림](docs/images/current/admin-dashboard.png)
 
@@ -146,20 +165,20 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 ## 🔔 텔레그램 운영 보고
 
-텔레그램으로 서비스 장애와 복구, 백업·복원 검증 결과, 월간 운영 점검을 받습니다. HetrixTools가 1분마다 Portal을 점검하고 GitHub Actions가 공개 서비스 5곳을 점검합니다. 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
+텔레그램으로 서비스 장애와 복구, 백업·복원 검증 결과, 월간 운영 점검을 받습니다. HetrixTools가 1분마다 Portal을 점검하고 GitHub Actions가 공개 서비스 5곳의 상태와 기능을 점검합니다. 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
 
 <details>
 <summary>운영 알림 · 장애 감지와 복구, 백업 및 월간 점검</summary>
 
 <br>
 
-| 받은 보고 | 확인할 내용 |
+| 알림 종류 | 확인할 내용 |
 |---|---|
 | 공개 서비스·터널 상태 | 공개 서비스의 장애·복구 전환. HetrixTools, GitHub Actions, N100 터널 감시기가 각각 알리므로 같은 장애의 알림이 겹칠 수 있습니다. |
 | 내부 서비스·수집 상태 | 뉴스 수집 지연과 관측 원본 검증 지연. 거래 결과지는 MT4 원본 갱신 지연과 서버 반영 지연을 구분합니다. |
-| 정기 백업·복원 검증 | 백업 완료, 예정 시각 이후 미실행, 백업·복원 검증 실패 등 실행 결과를 확인합니다. |
+| 정기 백업·복원 검증 | 작업별 결과와 별도로 매일 09:00 KST부터 7종의 완료 기록을 확인합니다. 누락·실패와 이후 복구를 알리며 모두 정상인 날에는 별도 일일 메시지를 보내지 않습니다. [판정 기준](docs/operations-reference.md#백업-7종-완료-점검과-telegram-알림) |
 | 장애 복구 보고 | Alertmanager 복구 메시지에서 발생·복구 시각, 소요 시간과 발생 당시 추정 원인을 확인합니다. |
-| 주간 운영 보고 | 월요일 오전 9시 10분(KST) 이후 Portal 관측 가용률, 백업 7종, 저장된 경고와 복구, 자원 사용량을 받습니다. [집계 기준과 예외](docs/operations-reference.md#주간-운영-보고) |
+| 주간 운영 보고 | 월요일 오전 9시 10분(KST) 이후 Portal 관측 가용률, 백업 7종, 저장된 경고와 복구, 자원 사용량을 보고하도록 설정했습니다. 2026-12-27 기준 집계가 시작됐으며 첫 정기 발송은 아직 확인하지 않았습니다. [집계 기준과 예외](docs/operations-reference.md#주간-운영-보고) |
 | 월간 SRE 점검 | 백업 증적, 격리 복구 훈련, 30일 관측 자료의 충족 여부를 확인합니다. 7일 대시보드만으로 월간 목표를 판정하지 않습니다. |
 
 2026-12-02 수신한 관측 원본 알림에서는 **[장애 감지] 관측 원본 검증 실패 또는 지연**이 표시됐고, 5분 뒤 같은 대상에 **[복구 확인]**이 도착했습니다. [공개 상태와 알림 전달 확인 절차](docs/public-uptime-monitor.md)
@@ -189,7 +208,17 @@ python3.12 scripts/setup-local-test-venvs.py --check
 python3.12 tests/run_service_tests.py --suite portal
 ```
 
-2026-12-06 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서, Caddy·차량관리·System Agent·HomeOps가 Docker에서 실행 중임을 확인했습니다. 공개 상태 점검 5곳과 파일함·관리자 인증 페이지가 모두 HTTP 200으로 응답했습니다.
+### 최근 운영 검증
+
+| 확인일(KST) | 결과와 범위 |
+|---|---|
+| 2026-12-27 | 공개 서비스 5곳의 `/health`에서 HTTP 200을 확인했습니다. 뉴스 보관 화면은 [실제 만료 설정](https://github.com/Len-Yoon/personal-server/pull/792)을 읽습니다. |
+| 2026-12-27 | [Python 3.12 전환](https://github.com/Len-Yoon/personal-server/pull/788)과 [이미지 고정](https://github.com/Len-Yoon/personal-server/pull/789), [비루트 실행 권한 보완](https://github.com/Len-Yoon/personal-server/pull/790)을 반영했습니다. K3s 배포 8개와 Docker 서비스 3개에서 Python 3.12.15를 확인했습니다. [보안 검사 범위](docs/security-hardening.md) |
+| 2026-12-27 | 새벽 백업은 이미지 교체 **이전**에 완료됐습니다. 새 이미지의 백업 템플릿과 실행 순서는 검증했고 정기 실행 결과는 별도로 확인해야 합니다. [운영 증적](docs/operations-reference.md#운영-상태-확인-기록) |
+
+### 서비스 및 복구 검증 이력
+
+현재 개발 장비는 Windows 노트북의 WSL입니다. 아래 Mac 기록은 이전 장비에서 수행한 격리 검증입니다. 현재 사용할 수 있는 독립 사본과 새 Windows·WSL 장비에서의 전체 복구는 [재구축 런북](docs/20261203_N100_재구축_런북.md)에서 구분합니다.
 
 - 2026-12-21 [PR #769](https://github.com/Len-Yoon/personal-server/pull/769)을 재부팅 없이 적용했습니다. Portal·책·유튜브·거래 결과지의 공개 상태 확인은 각각 3회 성공했습니다. 실제 사이트에서 파일함 용량 분석, 책·영상 목록 관리, 거래 월간 분석을 확인했고 MT4 정기 수집이 이어졌습니다. [운영 검증 기록](docs/20260921_프로젝트보완_개발계획.md#서비스-사용-기능-보완--2026-12-21-n100-운영-검증)
 - 매일 02:30 KST에 Portal → 책 메모 → 유튜브 메모 → 뉴스 → 차량 DB 순서로 백업합니다. 성공하면 거래 원장 → HomeOps 실행기 원장이 이어집니다. 2026-12-05 차량 백업의 업로드·복원 증적과 거래 원장·HomeOps의 후속 실행 성공을 확인했습니다. 2026-12-04에는 복기 호환 이미지로 거래 원장의 별도 Drive 백업과 격리 복원을 검증했습니다. [거래 원장 복구](docs/trade-results-recovery.md)
@@ -207,9 +236,9 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **개발 환경**은 [Windows 노트북의 WSL에서 열기](docs/n100-remote-development.md)에서 확인하세요. 운영은 N100에서 계속됩니다.
 
-**운영 요약**은 [Grafana 대시보드](infra/k8s/README.md#운영-추세와-관측-공백-알림) 상단에서 확인합니다. 배포 가용성, 네 가지 PVC 백업 성공 후 경과 시간, 발송 대상 경고, Windows C: 여유 공간, 노드 CPU·메모리를 표시합니다. 전체 7종 백업 확인은 기존 일일 알림을 따릅니다.
+**운영 요약**은 [Grafana 대시보드](infra/k8s/README.md#운영-추세와-관측-공백-알림) 상단에서 확인합니다. 배포 가용성, 네 가지 PVC 백업 성공 후 경과 시간, 발송 대상 경고, Windows C: 여유 공간, 노드 CPU·메모리를 표시합니다. 7종 전체는 [서비스별 완료 증적](docs/operations-reference.md#백업-7종-완료-점검과-telegram-알림)에서 확인합니다. 알림이 없다는 사실만으로 성공을 판정하지 않습니다.
 
-**공개 점검 지연**이 20분을 넘으면 [N100 대체 점검](docs/public-uptime-monitor.md#n100-대체-점검)이 시작됩니다. 서버 밖에서 확인하는 HetrixTools의 Portal 감시는 유지합니다.
+**GitHub 공개 점검**의 마지막 성공 실행이 시작된 지 20분을 넘었거나 성공 이력을 확인할 수 없으면 [N100 대체 점검](docs/public-uptime-monitor.md#n100-대체-점검)이 시작됩니다. 서버 밖에서 확인하는 HetrixTools의 Portal 감시는 유지합니다.
 
 **자동복구**는 Portal이 계획 정지·배포 중이거나 이미 복구된 경우 재시작을 보류합니다. 터널 조치 전에도 내부 연결과 공개 응답을 다시 확인합니다. [자동복구 조건과 전원 점검](docs/public-uptime-monitor.md#자동복구-실행-조건)
 
@@ -217,11 +246,11 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **최근 7일 상태**는 [SLO 기준](docs/slo-baseline.md)에 따라 Grafana에서 확인합니다. N100의 Prometheus는 7일 또는 3GB 한도 중 먼저 도달한 기준으로 보관합니다. 관측이 끊긴 시간은 정상으로 간주하지 않습니다. 외부 접속은 HetrixTools의 Portal 기록과 함께 확인하세요.
 
-**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. 차량 백업은 완료 후 14일이 지난 성공 Pod만 하루 최대 5개 정리합니다. 백업 파일의 보존 기간은 그대로 유지합니다.
+**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. `ps-retention`은 14일이 지난 차량 백업 성공 Pod를 하루 최대 5개 정리합니다. 차량 자체 감시기의 실행 기록 정리는 [별도 기준](docs/operations-reference.md#차량-db-백업과-자동-보관)을 따릅니다. 백업 파일의 보존 기간은 그대로 유지합니다. 12월 27일 기준 N100의 주간 이미지 검사 타이머는 비활성 상태입니다. GitHub의 저장소 보안 검사는 별도로 실행됩니다.
 
 **알림 묶음**은 Alertmanager에서 받은 경고를 발생과 복구로 나누고 같은 식별자의 중복을 제거합니다. 한 메시지에 최대 4건을 담고 전송에 성공한 묶음부터 기록합니다. 전송 직후 상태 저장이 실패하면 재시도 때 일부 알림이 중복될 수 있습니다. 서로 독립적인 감시 도구의 알림도 겹칠 수 있습니다.
 
-**외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`를 점검합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
+**외부에서 서버 상태를 확인하려면** [Windows PowerShell로 공개 주소 5곳 점검하기](docs/public-uptime-monitor.md#외부-헬스-체크)를 따르세요. 노트북을 꺼도 GitHub Actions가 Portal·뉴스·유튜브 메모·책 메모·거래의 `/health`와 서비스별 기능을 점검합니다. Portal은 관리자 상태 응답, 거래는 로그인 이동과 로그인 화면, 나머지 세 곳은 `/ready`를 확인합니다. 5분 간격으로 예약되지만 실행이 늦어질 수 있으니 [최근 실행 시각과 결과](https://github.com/Len-Yoon/personal-server/actions/workflows/public-uptime-monitor.yml)를 함께 확인하세요.
 
 WSL에서 Portal만 확인할 때는 다음 명령을 사용합니다.
 
