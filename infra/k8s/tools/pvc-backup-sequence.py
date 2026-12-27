@@ -42,10 +42,10 @@ PORTAL_QUIESCED_ONLY_DIGEST = "sha256:ddd4988b88655f6ce1881d163588b9247e38075919
 
 # Portal's init/main template images must change together with this digest.
 STAGES = {
-    "portal": Stage("portal-pvc-backup", "/opt/personal-server/portal-pvc-backup-verify.sh", "portal-pvc-backup-runtime", ("portal-web-files-dynamic", "portal-web-state-dynamic"), "docker.io/library/personal-server-portal-pvc-backup@sha256:50018a7a036846345547cbd81000703995c298db381eac2fbe0f0f604d1a2e5d", "sre-telegram-backup-status", "monitoring"),
-    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:fbe337cbce6233c5a348c595d800884b46fdedaf321526c11b7ab3fc8cc032eb", "book-pvc-backup-state"),
-    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:72020c0b80fe6e19052c838b105fe2ecb2d5303e6f1adba58f7e64ce68c7d94a", "youtube-pvc-backup-state"),
-    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:74b83f3c4a8aeac6a880bc644618adaecc1724f922663e91dccedad0a84534cd", "crawler-pvc-backup-state"),
+    "portal": Stage("portal-pvc-backup", "/opt/personal-server/portal-pvc-backup-verify.sh", "portal-pvc-backup-runtime", ("portal-web-files-dynamic", "portal-web-state-dynamic"), "docker.io/library/personal-server-portal-pvc-backup@sha256:de5a3103723f0a48fee29fa9f4f2376f077f6a7874f815ae1e54614e053c6da4", "sre-telegram-backup-status", "monitoring"),
+    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:aacc753092c228998224e1683dccbc2b7fdfb670c459d6178c27a5d192766295", "book-pvc-backup-state"),
+    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:d583230f7e5a7cd7926117fdea807c7887f27f948acc5d8e693d328661daa5fb", "youtube-pvc-backup-state"),
+    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:0d2ad7c229d9f423f363b684997cf0bbf61436242fc4834ec3ba95a06b9f040b", "crawler-pvc-backup-state"),
 }
 
 SECRET_ITEMS = [
