@@ -181,6 +181,14 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 ## ✅ 검증
 
+개발 환경, CI, Python 기반 컨테이너는 Python 3.12를 사용합니다. 서비스별 의존성은 별도 가상환경에 설치합니다. 기존 3.11 환경이 있으면 해당 환경을 먼저 다른 위치에 보관하세요. 저장소 루트에서 다음 명령으로 테스트 환경을 준비하고 확인합니다.
+
+```bash
+python3.12 scripts/setup-local-test-venvs.py --go
+python3.12 scripts/setup-local-test-venvs.py --check
+python3.12 tests/run_service_tests.py --suite portal
+```
+
 2026-12-06 N100에서 Portal·뉴스·책·유튜브·거래 결과지와 거래 수집 감시기가 K3s에서, Caddy·차량관리·System Agent·HomeOps가 Docker에서 실행 중임을 확인했습니다. 공개 상태 점검 5곳과 파일함·관리자 인증 페이지가 모두 HTTP 200으로 응답했습니다.
 
 - 2026-12-21 [PR #769](https://github.com/Len-Yoon/personal-server/pull/769)을 재부팅 없이 적용했습니다. Portal·책·유튜브·거래 결과지의 공개 상태 확인은 각각 3회 성공했습니다. 실제 사이트에서 파일함 용량 분석, 책·영상 목록 관리, 거래 월간 분석을 확인했고 MT4 정기 수집이 이어졌습니다. [운영 검증 기록](docs/20260921_프로젝트보완_개발계획.md#서비스-사용-기능-보완--2026-12-21-n100-운영-검증)
