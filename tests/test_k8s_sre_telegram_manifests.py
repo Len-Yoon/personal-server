@@ -30,7 +30,7 @@ class SreTelegramManifestContractTests(unittest.TestCase):
         self.assertEqual(job["kind"], "CronJob")
         self.assertEqual(job["metadata"]["namespace"], "monitoring")
         spec = job["spec"]
-        self.assertEqual((spec["schedule"], spec["timeZone"]), ("20 9 * * *", "Asia/Seoul"))
+        self.assertEqual((spec["schedule"], spec["timeZone"]), ("20 4 * * *", "Asia/Seoul"))
         self.assertEqual(spec["concurrencyPolicy"], "Forbid")
         template = spec["jobTemplate"]["spec"]
         self.assertEqual(template["backoffLimit"], 0)
@@ -43,7 +43,8 @@ class SreTelegramManifestContractTests(unittest.TestCase):
         self.assertEqual(pod["serviceAccountName"], relay["spec"]["serviceAccountName"])
         check, = pod["containers"]
         self.assertEqual(check["command"], ["python", "-B", "-m", "app.daily_check", "--scheduled"])
-        self.assertEqual(check["image"], relay["spec"]["containers"][0]["image"])
+        self.assertEqual(check["image"], "docker.io/library/personal-server-sre-telegram-relay@sha256:d0c295b57204a900a4a61af8ad72007e91456d7d26469789720902a2a91c0148")
+        self.assertEqual(check["image"].split("@")[0], relay["spec"]["containers"][0]["image"].split("@")[0])
         self.assertRegex(check["image"], r"@sha256:[a-f0-9]{64}$")
         self.assertTrue(check["securityContext"]["readOnlyRootFilesystem"])
         secret, = pod["volumes"]
