@@ -75,10 +75,16 @@ class PortalHttpGrafanaDashboardTests(unittest.TestCase):
             series('kube_deployment_spec_replicas{' + ns + ',deployment="book"}', '_ _ _ 1 _'),
         ]
         cases = [{"input_series": observations, "alert_rule_test": [
-            alert(gap, "0m", False), alert(gap, "1m", True), alert(gap, "2m", False),
+            alert(gap, "0m", False), alert(gap, "1m", False), alert(gap, "2m", False),
             alert(gap, "3m", True), alert(gap, "4m", False),
         ]}]
         steady = [series(item["series"], "1x34") for item in observations[:5]]
+        for index in range(2, 5):
+            gap_series = steady.copy()
+            gap_series[index] = series(observations[index]["series"], "1 _ _ _ _ _ 1")
+            cases.append({"input_series": gap_series, "alert_rule_test": [
+                alert(gap, "4m", False), alert(gap, "5m", True), alert(gap, "6m", False),
+            ]})
         cases.append({"input_series": steady + [series("up", "1x14 _ _ 1x17")],
                       "alert_rule_test": [alert(gap, "14m", False), alert(gap, "17m", True),
                                           alert(gap, "32m", False)]})

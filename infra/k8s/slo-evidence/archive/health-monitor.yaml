@@ -130,7 +130,8 @@ spec:
             description: "고정 시작일 이후 최대 35일의 미확인 누락을 15분 감시함. 09:10 KST 수집에 09:45까지 허용함. 확인 처리한 과거 누락은 원본 누락 수에 유지함."
         - alert: ObservationArchiveCoveragePartial
           expr: >-
-            (slo_observation_archive_latest_partial == 1)
+            ((slo_observation_archive_latest_partial == 1)
+             unless on(namespace,pod) (slo_observation_archive_latest_minor_news_gap == 1))
             and on(namespace,pod) (slo_observation_archive_verification_success == 1)
           for: 10m
           labels:

@@ -243,9 +243,14 @@ sudo -n k3s kubectl get jobs,pods -A -o json | python3 infra/k8s/tools/slo-job-s
 
 읽기 전용 검증기는 검증한 최신 보존 파일에 대해 `slo_observation_archive_latest_partial`을 제공함. 같은 접두사의 `latest_replica_unknown_samples`, `latest_search_unobserved`, `latest_news_unobserved`로 누락 범위를 구분함. 검색은 기존 시계열 보존 기준을 사용함. 구형 파일의 미수집 블록도 미관측으로 표시하며 파일이 없으면 최신 지표를 내보내지 않음.
 
-`ObservationArchiveCoveragePartial`은 검증 성공 상태에서 최신 파일의 결측이 10분 지속되면 경고함. 후속 파일이 온전하면 과거 결측 수는 남고 최신 결측 경보는 해제됨. 검증 실패·수집 단절·파일 누락으로 경보가 사라질 수도 있으므로 복구는 검증 성공과 최신 보존 날짜, 최신 결측 0, 의무 일자 누락 지표를 함께 대조함. 기존 `KubeJobFailed`와 무결성·누락·용량 경보는 유지함.
+매일 09:10 KST에 전날 UTC 기준 1,440개의 뉴스 관측 시점을 검증합니다. `ObservationArchiveCoveragePartial`은 검증 성공 상태에서 최신 파일의 경고 조건이 10분 지속되면 발생합니다.
 
-운영 반영 시 기존 뉴스 대응 이미지 digest와 의무 시작일·누락 확인 구간을 유지해 `slo-observation-health.py --render`로 렌더링함. 승인 후 relay 매핑, 새 불변 코드 ConfigMap과 검증기 Deployment 참조, 최신 지표 수집, PrometheusRule 순으로 확인함. CronJob·PVC·Helm·일정은 변경하지 않음. 복구할 때 이전 Rule과 Deployment의 코드 참조·SHA를 복원하고 보존 파일은 유지함. Telegram 수신과 후속 완전 수집은 경보 등록과 별도로 확인함.
+- 복제본과 검색이 온전하고 뉴스의 단순 누락(`missing`)만 1~4개이면 `latest_minor_news_gap=1`로 표시합니다. 수집 작업은 종료 코드 0으로 끝나며 파일·로그의 `partial`과 `latest_partial=1`은 유지합니다. 백업 시간대 여부로 원인을 단정하지 않습니다.
+- 하루 누적 5개 이상, 오래된 값, 출처 중복, 비정상 값이나 다른 항목의 결측은 기존 경고 대상입니다. 새 지표가 없는 구버전도 기존 판정을 따릅니다. 수집 작업의 경고 대상 결측은 종료 코드 2, 저장·입력 오류는 1입니다. 기존 실패 Job은 지우지 않습니다.
+- 실시간 뉴스 필수 지표가 5분 연속 사라지면 별도로 `PortalObservationGap`이 발동합니다. 뉴스 수집 지연·실패, 무결성·날짜 누락·용량과 `KubeJobFailed` 경보는 유지합니다.
+- 해제 시 검증 성공, 최신 보존 날짜, 미확인 누락 일수와 실제 결측 수를 함께 확인합니다. 후속 파일이 정상 또는 소량 누락이면 경보가 해제되며 과거 결측은 복원되지 않습니다.
+
+운영 반영 시 새 수집 이미지 digest를 지정하고 의무 시작일·누락 확인 구간을 유지해 `slo-observation-health.py --render`로 렌더링함. 승인 후 relay 매핑, 새 불변 코드 ConfigMap과 검증기 Deployment 참조, 최신 지표 수집, PrometheusRule 순으로 확인함. 수집 CronJob은 검증기와 같은 이미지로만 교체하고 PVC·Helm·일정은 유지함. 복구할 때 이전 Rule과 수집·검증 이미지, Deployment의 코드 참조·SHA를 함께 복원하고 보존 파일은 유지함. Telegram 수신과 후속 완전 수집은 경보 등록과 별도로 확인함.
 
 ### 2026-12-26 N100 적용 확인
 

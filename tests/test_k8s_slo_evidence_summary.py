@@ -1111,6 +1111,32 @@ class SloObservationHealthTests(unittest.TestCase):
             self.assertEqual(out['news_series_unobserved_days'], 2)
             self.assertEqual(old.read_bytes(), original)
 
+    def test_news_gap_notification_preserves_raw_coverage(self):
+        module = self.module()
+        fixtures = SloObservationArchiveTests()
+        for count in (1, 4, 5):
+            payload = fixtures.news(fixtures.search(fixtures.payload('2026-10-27', complete=True)))
+            del payload['news']['queries']['initialized']['values']['data']['result'][0]['values'][:count]
+            summary = module.ARCHIVE.checked_payload(payload, date(2026, 10, 28))[2]
+            result = {'status': 'partial', 'summary': summary}
+            def check(expected):
+                raw = module.latest_coverage([{'date': date(2026, 10, 27), 'summary': summary}])
+                self.assertEqual(raw['latest_partial'], 1)
+                self.assertEqual(raw['latest_news_unobserved'], 1)
+                self.assertEqual(raw['latest_minor_news_gap'], int(not expected))
+                self.assertEqual(module.ARCHIVE.archive_exit_code(result), 2 if expected else 0)
+            check(count >= 5)
+            summary['samples']['unknown'] = 1
+            check(True)
+            summary['samples']['unknown'] = 0
+            summary['search_archive']['status'] = 'empty_or_missing'
+            check(True)
+            summary['search_archive']['status'] = 'preserved'
+            summary['news_archive']['samples']['unknown_reasons']['missing'] -= 1
+            check(True)
+            summary['news_archive'] = {'status': 'not_collected'}
+            check(True)
+
     def test_readonly_monitor_never_creates_missing_lock_or_archive(self):
         with tempfile.TemporaryDirectory() as root:
             module = self.module()

@@ -472,6 +472,25 @@ def prune_expired(path, *, today=None):
         return {'status': 'pruned', 'expired_removed': deleted, 'present_days': len(keep)}
 
 
+def minor_news_gap(summary):
+    """Only isolated missing samples in an otherwise valid UTC day are quiet."""
+    news = summary['news_archive']
+    samples = news.get('samples', {})
+    missing = samples.get('unknown_reasons', {}).get('missing', 0)
+    return (summary['samples']['unknown'] == 0
+            and summary['search_archive']['status'] == 'preserved'
+            and news['status'] == 'partial'
+            and 0 < missing < 5 and missing == samples.get('unknown')
+            and samples.get('observed') == 1440 - missing)
+
+
+def archive_exit_code(result):
+    # Preserve partial status in the file and log even on a non-paging run.
+    if result['status'] == 'partial' and not minor_news_gap(result['summary']):
+        return 2
+    return 0
+
+
 def verify(path, *, today=None):
     today = today or datetime.now(timezone.utc).date()
     directory, lock = open_archive(path)
@@ -586,7 +605,7 @@ def main(argv=None):
                 initialize(args.directory)
             result = archive(payload, args.directory, prune=args.prune, captured_sha256=args.captured_sha256)
         print(json.dumps(result, sort_keys=True, allow_nan=False))
-        return 2 if result['status'] == 'partial' else 0
+        return archive_exit_code(result)
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError, EOFError, zlib.error, HTTPException):
         print('slo_observation_archive=FAIL reason=invalid_input_or_storage', file=sys.stderr)
         return 1
