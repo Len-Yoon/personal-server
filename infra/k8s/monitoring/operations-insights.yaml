@@ -46,9 +46,9 @@ spec:
           expr: >-
             max(
               absent_over_time(portal_http_requests_total{namespace="personal-server",method="GET",route="/health"}[1m])
-              or absent_over_time(crawler_news_collection_initialized{namespace="personal-server"}[1m])
-              or absent_over_time(crawler_news_collection_last_success_timestamp_seconds{namespace="personal-server"}[1m])
-              or absent_over_time(crawler_news_collection_consecutive_failures{namespace="personal-server"}[1m])
+              or absent_over_time(crawler_news_collection_initialized{namespace="personal-server"}[5m])
+              or absent_over_time(crawler_news_collection_last_success_timestamp_seconds{namespace="personal-server"}[5m])
+              or absent_over_time(crawler_news_collection_consecutive_failures{namespace="personal-server"}[5m])
               or absent_over_time(kube_deployment_status_replicas_available{namespace="personal-server",deployment="portal-web"}[1m])
               or (count_over_time((max(present_over_time(up[1m])))[15m:1m]) < 14)
               or ((last_over_time(kube_deployment_spec_replicas{namespace="personal-server"}[1m]) > 0)
@@ -60,4 +60,4 @@ spec:
             sre_telegram: "true"
           annotations:
             summary: "필수 지표 또는 공통 관측 공백"
-            description: "직전 1분의 필수 지표 또는 최근 15분 중 2분 이상 전체 수집 표본이 누락됐습니다. 장애 판정 전 대상 수집 상태와 관측률을 확인하세요."
+            description: "뉴스 지표 5분, 다른 필수 지표 1분 또는 최근 15분 중 2분 이상 전체 수집 표본이 누락됐습니다. 장애 판정 전 대상 수집 상태와 관측률을 확인하세요."
