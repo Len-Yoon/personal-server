@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-notification-check
+  namespace: monitoring
+spec:
+  schedule: "20 9 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup-notification-check
+        spec:
+          serviceAccountName: sre-telegram-relay
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: docker.io/library/personal-server-sre-telegram-relay@sha256:c089bfb44f961050025475b4ed76ffdd8a2ec212b47b1d8df214c22f99eb869b
+              imagePullPolicy: Never
+              command: ["python", "-B", "-m", "app.daily_check", "--scheduled"]
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: 250m, memory: 96Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              env:
+                - name: TELEGRAM_BOT_TOKEN_FILE
+                  value: /var/run/check/telegram_bot_token
+                - name: ALLOWED_CHAT_ID_FILE
+                  value: /var/run/check/allowed_chat_id
+              volumeMounts:
+                - name: notification
+                  mountPath: /var/run/check
+                  readOnly: true
+          volumes:
+            - name: notification
+              secret:
+                secretName: sre-telegram-relay-runtime
+                defaultMode: 0440
+                items:
+                  - key: telegram_bot_token
+                    path: telegram_bot_token
+                  - key: allowed_chat_id
+                    path: allowed_chat_id

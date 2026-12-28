@@ -503,11 +503,10 @@ class ConfigMapBackupDeliveryStore(_ReportState):
         if run_id not in run_ids:
             run_ids.append(run_id)
         run_ids = run_ids[-MAX_BACKUP_DELIVERED_RUN_IDS:]
-        self._k8s_client.patch_config_map(
-            self._namespace,
-            self._name,
-            self._delivery_patch(run_ids, issue),
-        )
+        patch = self._delivery_patch(run_ids, issue)
+        if issue is False:
+            patch[self._storage_key + "_recovery"] = run_id
+        self._k8s_client.patch_config_map(self._namespace, self._name, patch)
 
     def _read_run_ids(self) -> list[str]:
         config_map = self._k8s_client.get_config_map(self._namespace, self._name)
@@ -685,7 +684,7 @@ class RelayService:
         self._missed_schedule_delivery_store = missed_schedule_delivery_store
         self.weekly_report = None
         self._daily_check_after = 0.0
-        self._pending_daily: str | None = None
+        self._pending_daily: dict[str, str] | None = None
         self._sequence_delivery_store = sequence_delivery_store
         self._sequence_delivery_lock = threading.Lock()
         self._missed_schedule_lock = threading.Lock()
@@ -866,7 +865,7 @@ class RelayService:
                 self.weekly_report.record(data, local.date(), results)
             except Exception as exc:
                 LOGGER.warning("weekly_backup_snapshot_failed error_type=%s", type(exc).__name__)
-        raw = self._pending_daily or data.get("backup_daily_sent", "")
+        raw = (self._pending_daily or data).get("backup_daily_sent", "")
         try:
             previous = json.loads(raw) if isinstance(raw, str) and len(raw) <= 512 and raw else {}
             if (not isinstance(previous, dict) or not isinstance(previous.get("results"), dict)
@@ -883,14 +882,15 @@ class RelayService:
             return True
         if not send_message(self._allowed_chat_id, _daily_message(today, results, prior)):
             return False
-        self._pending_daily = json.dumps(snapshot, separators=(",", ":"))
+        self._pending_daily = {"backup_daily_sent": json.dumps(snapshot, separators=(",", ":"))}
+        if self._issues_only and all(v == "verified" for v in results.values()) and any(
+                v != "verified" for v in prior.values()):
+            self._pending_daily["backup_daily_recovery"] = today
         self._save_daily_receipt()
         return True
 
     def _save_daily_receipt(self):
-        self._k8s_client.patch_config_map(RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP, {
-            "backup_daily_sent": self._pending_daily,
-        })
+        self._k8s_client.patch_config_map(RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP, self._pending_daily)
         self._pending_daily = None
 
     def deliver_pvc_backup_sequence_alerts(self, send_message: Callable[[str, str], bool]) -> bool:
@@ -1912,7 +1912,8 @@ def _read_pvc_backup_job_failures(k8s_client: KubernetesClient) -> list[tuple[st
     return failures
 
 
-def _read_pvc_backup_report(k8s_client: KubernetesClient, service: str) -> dict[str, str] | None:
+def _read_pvc_backup_report(k8s_client: KubernetesClient, service: str, *,
+                            include_completed_at: bool = False) -> dict[str, str] | None:
     """Accept only fixed PVC backup state; never return its raw evidence."""
     if service not in PVC_BACKUP_SERVICES:
         raise ValueError("PVC backup service is not allow-listed")
@@ -1963,7 +1964,10 @@ def _read_pvc_backup_report(k8s_client: KubernetesClient, service: str) -> dict[
     if not valid_state:
         LOGGER.warning("pvc_backup_report_ignored service=%s reason=inconsistent_state", service)
         return None
-    return {"run_id": run_id, "status": status}
+    report = {"run_id": run_id, "status": status}
+    if include_completed_at:
+        report["completed_at"] = completed_at
+    return report
 
 
 def _read_quarterly_audit_report(k8s_client: KubernetesClient) -> dict[str, str] | None:
