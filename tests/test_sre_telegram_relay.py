@@ -367,11 +367,13 @@ class IssueOnlyDeliveryTests(unittest.TestCase):
             self.assertTrue(poll())
             data.update(run_id="fourth", status="completed", stage="completed")
             self.assertFalse(poll(lambda *_: False))
+            self.assertNotIn("backup_delivered_run_ids_recovery", k8s.data)
             self.assertTrue(poll())
             data.update(run_id="fifth")
             self.assertTrue(poll())
             self.assertEqual(receipt.call_count, 2)
         self.assertEqual(json.loads(k8s.data["backup_delivered_run_ids"]), ["third", "fourth"])
+        self.assertEqual(k8s.data["backup_delivered_run_ids_recovery"], "fourth")
         self.assertEqual(len(telegram.sent_messages), 2)
         self.assertIn("복원 검증 실패", telegram.sent_messages[0][1])
         self.assertIn("백업 완료", telegram.sent_messages[1][1])
@@ -438,6 +440,40 @@ class IssueOnlyDeliveryTests(unittest.TestCase):
                 self.assertIn("백업 실패", telegram.sent_messages[0][1])
                 self.assertIn("백업 완료", telegram.sent_messages[1][1])
                 self.assertEqual(len(json.loads(k8s.data[spec.state_key])), 2)
+                self.assertEqual(k8s.data[spec.state_key + "_recovery"], "20260929T010203Z-103-completed")
+                report = _read_pvc_backup_report(k8s, service, include_completed_at=True)
+                self.assertEqual(report["completed_at"], data["completed_at"])
+
+    def test_daily_recovery_marker_tracks_accepted_day_across_receipt_retry(self):
+        k8s = FakeBackupStatusK8s({})
+        k8s.data["backup_daily_from"] = "2026-12-27"
+        store = ConfigMapBackupDeliveryStore(k8s, namespace=RELAY_NAMESPACE, name=RELAY_STATE_CONFIGMAP,
+                                             storage_key="pvc_backup_sequence_delivered_ids")
+        relay = self.relay(k8s, sequence_delivery_store=store,
+                           now_fn=lambda: datetime(2026, 12, 28, 0, 10, tzinfo=timezone.utc))
+        accepted = []
+
+        def poll(ok=True):
+            relay._daily_check_after = 0
+            return relay.deliver_daily_backup_check(lambda chat, text: ok and not accepted.append(text))
+
+        results = dict.fromkeys(relay_main.DAILY_TARGETS, "verified")
+        with patch.object(relay_main, "_daily_results", return_value=results):
+            self.assertTrue(poll())
+            self.assertNotIn("backup_daily_sent", k8s.data)
+            results["car"] = "missing"
+            self.assertTrue(poll())
+            results["car"] = "verified"
+            self.assertFalse(poll(False))
+            self.assertNotIn("backup_daily_recovery", k8s.data)
+            with patch.object(k8s, "patch_config_map", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    poll()
+            self.assertTrue(poll())
+            self.assertTrue(poll())
+        self.assertEqual(len(accepted), 2)
+        self.assertEqual(k8s.data["backup_daily_recovery"], "2026-12-28")
+        self.assertEqual(json.loads(k8s.data["backup_daily_sent"])["results"], results)
 
 
 class NotificationDeliveryReceiptTest(unittest.TestCase):
