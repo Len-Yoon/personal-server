@@ -330,6 +330,116 @@ class ControlledTelegramClient(TelegramClient):
         return self._response
 
 
+class IssueOnlyDeliveryTests(unittest.TestCase):
+    @staticmethod
+    def relay(k8s, **kwargs):
+        return RelayService(allowed_chat_id="123", k8s_client=k8s, prometheus_client=FakePrometheus(),
+                            issues_only=True, **kwargs)
+
+    def test_production_enables_issue_only_reports(self):
+        with (patch.object(relay_main, "_read_configured_secret", return_value="test"),
+              patch.object(relay_main, "KubernetesClient"), patch.object(relay_main, "TelegramClient"),
+              patch.object(relay_main, "RelayService", side_effect=SystemExit) as service,
+              self.assertRaises(SystemExit)):
+            relay_main.main()
+        self.assertIs(service.call_args.kwargs["issues_only"], True)
+
+    def test_portal_silent_success_failure_then_one_recovery_across_restart(self):
+        data = {"run_id": "first", "completed_at": "2026-12-28T01:02:03Z",
+                "status": "completed", "stage": "completed"}
+        k8s = FakeBackupStatusK8s(data)
+        telegram = FakePollingTelegram([])
+
+        def poll(send=None):
+            store = ConfigMapBackupDeliveryStore(k8s, namespace=RELAY_NAMESPACE, name=RELAY_STATE_CONFIGMAP)
+            return self.relay(k8s, backup_delivery_store=store).deliver_backup_report(send or telegram.send_message)
+
+        with patch.object(relay_main, "_log_notification_delivery_receipt") as receipt:
+            self.assertTrue(poll())
+            data.update(run_id="second", status="unchanged", stage="unchanged")
+            self.assertTrue(poll())
+            self.assertEqual(k8s.data, {})
+            receipt.assert_not_called()
+            data.update(run_id="third", status="restore_failed", stage="restore")
+            self.assertFalse(poll(lambda *_: False))
+            self.assertEqual(k8s.data, {})
+            self.assertTrue(poll())
+            self.assertTrue(poll())
+            data.update(run_id="fourth", status="completed", stage="completed")
+            self.assertFalse(poll(lambda *_: False))
+            self.assertTrue(poll())
+            data.update(run_id="fifth")
+            self.assertTrue(poll())
+            self.assertEqual(receipt.call_count, 2)
+        self.assertEqual(json.loads(k8s.data["backup_delivered_run_ids"]), ["third", "fourth"])
+        self.assertEqual(len(telegram.sent_messages), 2)
+        self.assertIn("복원 검증 실패", telegram.sent_messages[0][1])
+        self.assertIn("백업 완료", telegram.sent_messages[1][1])
+
+    def test_monthly_only_issues_and_one_recovery(self):
+        data = {"run_id": "first", "completed_at": "2026-12-28T01:02:03Z", "status": "passed",
+                "health_audit": "passed", "backup_check": "passed", "recovery_lab": "passed"}
+        k8s = FakeQuarterlyAuditStatusK8s(data)
+        telegram = FakePollingTelegram([])
+
+        def poll():
+            store = ConfigMapQuarterlyAuditDeliveryStore(k8s, namespace=RELAY_NAMESPACE, name=RELAY_STATE_CONFIGMAP)
+            relay = self.relay(k8s, quarterly_audit_delivery_store=store)
+            self.assertTrue(relay.deliver_quarterly_audit_report(telegram.send_message))
+
+        poll()
+        self.assertEqual(k8s.data, {})
+        data.update(run_id="second", slo_evidence="unobservable", slo_days_recorded="29", slo_days_ok="29",
+                    slo_days_unobservable="0")
+        poll()
+        poll()
+        # Simulate a receipt written before the open-issue marker existed.
+        marker = "quarterly_audit_delivered_run_ids_open"
+        k8s.data.pop(marker)
+        poll()
+        self.assertEqual(k8s.data[marker], "1")
+        self.assertEqual(len(telegram.sent_messages), 1)
+        data.update(run_id="third", slo_evidence="failed", slo_days_recorded="30")
+        poll()
+        data.update(run_id="fourth", slo_evidence="passed", slo_days_ok="30")
+        poll()
+        data.update(run_id="fifth")
+        poll()
+        self.assertEqual(len(telegram.sent_messages), 3)
+        self.assertIn("판단 보류", telegram.sent_messages[0][1])
+        self.assertIn("기준 미충족", telegram.sent_messages[1][1])
+        self.assertIn("추가 조치 없음", telegram.sent_messages[2][1])
+
+    def test_pvc_reports_are_independent_and_do_not_record_silent_success(self):
+        for service, spec in relay_main.PVC_BACKUP_SERVICES.items():
+            with self.subTest(service=service):
+                evidence = f"schema_version=1\nscope={spec.scope}\nbackup_status=success\nrestore_status=success"
+                data = {"lock_run_id": "", "evidence": evidence, "run_id": "20260927T010203Z-101",
+                        "status": "completed", "completed_at": "2026-09-27T01:02:03Z", "stage": "completed"}
+                k8s = FakeBookBackupStatusK8s(data, spec.configmap)
+                telegram = FakePollingTelegram([])
+
+                def poll():
+                    store = ConfigMapBackupDeliveryStore(k8s, namespace=RELAY_NAMESPACE, name=RELAY_STATE_CONFIGMAP,
+                                                         storage_key=spec.state_key)
+                    relay = self.relay(k8s, **{service + "_backup_delivery_store": store})
+                    self.assertTrue(relay.deliver_pvc_backup_reports(telegram.send_message))
+
+                poll()
+                self.assertEqual(k8s.data, {})
+                data.update(run_id="20260928T010203Z-102", status="failed", stage="remote-restore", evidence="")
+                poll()
+                poll()
+                data.update(run_id="20260929T010203Z-103", status="completed", stage="completed", evidence=evidence)
+                poll()
+                data.update(run_id="20260930T010203Z-104")
+                poll()
+                self.assertEqual(len(telegram.sent_messages), 2)
+                self.assertIn("백업 실패", telegram.sent_messages[0][1])
+                self.assertIn("백업 완료", telegram.sent_messages[1][1])
+                self.assertEqual(len(json.loads(k8s.data[spec.state_key])), 2)
+
+
 class NotificationDeliveryReceiptTest(unittest.TestCase):
     def make_delivery(self, kind, report=None):
         if report is None:

@@ -458,7 +458,24 @@ class ConfigMapAlertStateStore:
         return states
 
 
-class ConfigMapBackupDeliveryStore:
+class _ReportState:
+    """Keep an open-incident marker in the same patch as the accepted delivery ID."""
+
+    _storage_key: str
+    _k8s_client: KubernetesClient
+
+    def has_open_issue(self) -> bool:
+        state = self._k8s_client.get_config_map(RELAY_NAMESPACE, RELAY_STATE_CONFIGMAP)
+        return (state.get("data") or {}).get(self._storage_key + "_open") == "1"
+
+    def _delivery_patch(self, run_ids: list[str], issue: bool | None) -> dict[str, str | None]:
+        data: dict[str, str | None] = {self._storage_key: json.dumps(run_ids, separators=(",", ":"))}
+        if issue is not None:
+            data[self._storage_key + "_open"] = "1" if issue else None
+        return data
+
+
+class ConfigMapBackupDeliveryStore(_ReportState):
     """Persists delivered backup run IDs in the relay's existing state ConfigMap."""
 
     def __init__(self, k8s_client: KubernetesClient, *, namespace: str, name: str,
@@ -479,7 +496,7 @@ class ConfigMapBackupDeliveryStore:
     def contains(self, run_id: str) -> bool:
         return run_id in self._read_run_ids()
 
-    def save(self, run_id: str) -> None:
+    def save(self, run_id: str, *, issue: bool | None = None) -> None:
         if not SAFE_BACKUP_RUN_ID.fullmatch(run_id):
             raise ValueError("invalid backup run ID")
         run_ids = self._read_run_ids()
@@ -489,7 +506,7 @@ class ConfigMapBackupDeliveryStore:
         self._k8s_client.patch_config_map(
             self._namespace,
             self._name,
-            {self._storage_key: json.dumps(run_ids, separators=(",", ":"))},
+            self._delivery_patch(run_ids, issue),
         )
 
     def _read_run_ids(self) -> list[str]:
@@ -511,8 +528,10 @@ class ConfigMapBackupDeliveryStore:
         return run_ids[-MAX_BACKUP_DELIVERED_RUN_IDS:]
 
 
-class ConfigMapQuarterlyAuditDeliveryStore:
+class ConfigMapQuarterlyAuditDeliveryStore(_ReportState):
     """Persists delivered quarterly audit IDs separately in the relay ConfigMap."""
+
+    _storage_key = CONFIGMAP_QUARTERLY_AUDIT_DELIVERED_RUN_IDS_KEY
 
     def __init__(self, k8s_client: KubernetesClient, *, namespace: str, name: str) -> None:
         if namespace != RELAY_NAMESPACE or name != RELAY_STATE_CONFIGMAP:
@@ -524,7 +543,7 @@ class ConfigMapQuarterlyAuditDeliveryStore:
     def contains(self, run_id: str) -> bool:
         return run_id in self._read_run_ids()
 
-    def save(self, run_id: str) -> None:
+    def save(self, run_id: str, *, issue: bool | None = None) -> None:
         if not SAFE_QUARTERLY_AUDIT_RUN_ID.fullmatch(run_id):
             raise ValueError("invalid quarterly audit run ID")
         run_ids = self._read_run_ids()
@@ -534,7 +553,7 @@ class ConfigMapQuarterlyAuditDeliveryStore:
         self._k8s_client.patch_config_map(
             self._namespace,
             self._name,
-            {CONFIGMAP_QUARTERLY_AUDIT_DELIVERED_RUN_IDS_KEY: json.dumps(run_ids, separators=(",", ":"))},
+            self._delivery_patch(run_ids, issue),
         )
 
     def _read_run_ids(self) -> list[str]:
@@ -646,6 +665,7 @@ class RelayService:
         missed_schedule_delivery_store: BackupDeliveryStore | None = None,
         sequence_delivery_store: BackupDeliveryStore | None = None,
         quarterly_audit_delivery_store: QuarterlyAuditDeliveryStore | None = None,
+        issues_only: bool = False,
         alert_callback: Callable[[str], bool] | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
@@ -672,6 +692,7 @@ class RelayService:
         self._last_missed_schedule_check: float | None = None
         self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self._quarterly_audit_delivery_store = quarterly_audit_delivery_store
+        self._issues_only = issues_only
         self._alert_state_lock = threading.Lock()
         self._backup_delivery_lock = threading.Lock()
         self._pvc_backup_delivery_lock = threading.Lock()
@@ -723,19 +744,40 @@ class RelayService:
     def mark_healthy(self) -> None:
         self._healthy = True
 
+    def _report_receipt(self, store: BackupDeliveryStore | QuarterlyAuditDeliveryStore,
+                        event_id: str, *, issue: bool) -> Callable[[], None] | None:
+        """Return a post-send commit only for a new issue or its first verified recovery."""
+        if not self._issues_only:
+            return None if store.contains(event_id) else lambda: store.save(event_id)
+        if not isinstance(store, (ConfigMapBackupDeliveryStore, ConfigMapQuarterlyAuditDeliveryStore)):
+            raise ValueError("issue-only reports require persistent delivery state")
+        if not issue and not store.has_open_issue():
+            return None
+        if store.contains(event_id):
+            # Upgrade only a still-current, previously delivered issue. Never
+            # replay the notification or reopen an older receipt after recovery.
+            if issue and not store.has_open_issue() and store._read_run_ids()[-1:] == [event_id]:
+                store.save(event_id, issue=True)
+            return None
+        return lambda: store.save(event_id, issue=issue)
+
     def deliver_backup_report(self, send_message: Callable[[str, str], bool]) -> bool:
         """Send one validated backup report and persist its run ID after delivery."""
         if self._backup_delivery_store is None:
             return True
         with self._backup_delivery_lock:
             report = _read_backup_report(self._k8s_client)
-            if report is None or self._backup_delivery_store.contains(report["run_id"]):
+            if report is None:
+                return True
+            commit = self._report_receipt(self._backup_delivery_store, report["run_id"],
+                                          issue=report["status"] not in {"completed", "unchanged"})
+            if commit is None:
                 return True
             message = _format_backup_report_message(report)
             if not send_message(self._allowed_chat_id, message):
                 return False
             _log_notification_delivery_receipt("portal_backup", report, message)
-            self._backup_delivery_store.save(report["run_id"])
+            commit()
             return True
 
     def deliver_pvc_backup_reports(self, send_message: Callable[[str, str], bool]) -> bool:
@@ -748,13 +790,14 @@ class RelayService:
                 if report is None:
                     continue
                 event_id = f"{report['run_id']}-{report['status']}"
-                if store.contains(event_id):
+                commit = self._report_receipt(store, event_id, issue=report["status"] != "completed")
+                if commit is None:
                     continue
                 target = PVC_BACKUP_SERVICES[service].target
                 message = PVC_BACKUP_STATUS_MESSAGES[report["status"]].format(target=target)
                 if not send_message(self._allowed_chat_id, message):
                     return False
-                store.save(event_id)
+                commit()
         return True
 
     def deliver_pvc_backup_job_failures(self, send_message: Callable[[str, str], bool]) -> bool:
@@ -940,7 +983,11 @@ class RelayService:
             return True
         with self._quarterly_audit_delivery_lock:
             report = _read_quarterly_audit_report(self._k8s_client)
-            if report is None or self._quarterly_audit_delivery_store.contains(report["run_id"]):
+            if report is None:
+                return True
+            issue = report["status"] != "passed" or report.get("slo_evidence", "passed") != "passed"
+            commit = self._report_receipt(self._quarterly_audit_delivery_store, report["run_id"], issue=issue)
+            if commit is None:
                 return True
             try:
                 message = _format_quarterly_audit_message(report)
@@ -958,7 +1005,7 @@ class RelayService:
                 return False
             _log_notification_delivery_receipt("quarterly_audit", report, message)
             try:
-                self._quarterly_audit_delivery_store.save(report["run_id"])
+                commit()
             except Exception as exc:
                 self.mark_unhealthy()
                 LOGGER.warning(
@@ -1326,6 +1373,7 @@ def main() -> None:
             namespace=RELAY_NAMESPACE,
             name=RELAY_STATE_CONFIGMAP,
         ),
+        issues_only=True,
         backup_delivery_store=ConfigMapBackupDeliveryStore(
             k8s_client,
             namespace=RELAY_NAMESPACE,
