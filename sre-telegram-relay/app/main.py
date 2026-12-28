@@ -1634,7 +1634,7 @@ def _daily_results(client, now, today, tail):
                     results[service] = "verified" if result in ("passed", "retention_failed") else "missing"
     except (OSError, URLError, ValueError, TypeError, OverflowError, KeyError, AttributeError):
         pass
-    car = car_backup_summary(client, now)
+    car = car_backup_summary(client, now, require_today=True)
     if car["verified"]:
         results["car"] = "verified"
     elif car.get('last_attempt_status') != 'uncertain' and car["status_reason"] in ("backup_missed", "backup_expired"):
@@ -2157,7 +2157,7 @@ def retention_summary_for_display(raw, now):
         return {}
 
 
-def car_backup_summary(k8s_client, now):
+def car_backup_summary(k8s_client, now, *, require_today=False):
     """Read bounded host evidence without publishing identifiers or credentials."""
     row = dict(scope=CAR_BACKUP_SCOPE, verified=False, status_reason='backup_unverified')
 
@@ -2207,7 +2207,7 @@ def car_backup_summary(k8s_client, now):
                 row.update(last_attempt_at=finished.isoformat(), last_attempt_status=attempt['status'])
                 attempt_ok = (attempt['status'] in {'success','skipped_unchanged','retention_failed'}
                               and observed-finished <= timedelta(hours=36)
-                              and (day == local.date() or local.hour < 9))
+                              and (day == local.date() or (not require_today and local.hour < 9)))
             else:
                 row['last_attempt_status'] = attempt['status']
         retention = data['retention']

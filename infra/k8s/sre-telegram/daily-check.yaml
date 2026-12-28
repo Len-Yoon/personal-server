@@ -4,7 +4,7 @@ metadata:
   name: backup-notification-check
   namespace: monitoring
 spec:
-  schedule: "20 9 * * *"
+  schedule: "20 4 * * *"
   timeZone: Asia/Seoul
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
@@ -30,7 +30,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: check
-              image: docker.io/library/personal-server-sre-telegram-relay@sha256:c089bfb44f961050025475b4ed76ffdd8a2ec212b47b1d8df214c22f99eb869b
+              image: docker.io/library/personal-server-sre-telegram-relay@sha256:d0c295b57204a900a4a61af8ad72007e91456d7d26469789720902a2a91c0148
               imagePullPolicy: Never
               command: ["python", "-B", "-m", "app.daily_check", "--scheduled"]
               resources:
