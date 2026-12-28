@@ -186,9 +186,9 @@ sudo k3s kubectl -n monitoring port-forward --address 127.0.0.1 service/personal
 
 ## 백업 알림 자체 점검
 
-[매일 09:20 KST 점검](sre-telegram/daily-check.yaml)은 릴레이와 같은 검증 이미지로 별도 실행합니다. 기존 서비스 계정과 봇·대화방 두 파일만 참조하며 릴레이 서비스의 트래픽은 받지 않습니다. 동시 실행과 실패 직후 자동 재시도를 막고 예정 시각에서 1시간까지 늦은 시작을 허용합니다.
+[매일 04:20 KST 점검](sre-telegram/daily-check.yaml)은 릴레이와 같은 저장소에서 점검 전용 이미지의 digest를 별도로 고정합니다. 기존 서비스 계정과 봇·대화방 두 파일만 참조하며 릴레이 서비스의 트래픽은 받지 않습니다. 동시 실행과 실패 직후 자동 재시도를 막고 예정 시각에서 1시간까지 늦은 시작을 허용합니다.
 
-적용 전 동일 이미지의 `python -B -m app.daily_check --check`로 외부 전송 없이 확인합니다. 새 이미지로 릴레이를 전환한 뒤 점검 CronJob만 반영합니다. 전체 기본 설정은 다시 적용하지 않습니다. 원복 시 점검을 먼저 중지하고 릴레이를 이전 이미지로 되돌립니다. 다음 정기 실행 결과는 `sudo -n k3s kubectl -n monitoring logs job/<점검-작업명>`으로 확인합니다. [판정 기준과 한계](../../docs/operations-reference.md#n100-알림-자체-점검)
+적용 전 동일 이미지의 `python -B -m app.daily_check --check`로 외부 전송 없이 확인합니다. 점검 CronJob의 시간과 이미지만 변경합니다. 전체 기본 설정은 다시 적용하지 않습니다. 원복 시 점검 시간과 이미지를 함께 이전 값으로 되돌립니다. 다음 정기 실행 결과는 `sudo -n k3s kubectl -n monitoring logs job/<점검-작업명>`으로 확인합니다. [판정 기준과 한계](../../docs/operations-reference.md#n100-알림-자체-점검)
 
 ## 운영 추세와 관측 공백 알림
 
