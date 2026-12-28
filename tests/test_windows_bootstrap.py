@@ -932,6 +932,53 @@ SCRIPT_DIR=.
         self.assertIn("$timer.Elapsed.TotalSeconds -lt $Seconds", SCRIPT)
         self.assertNotIn("Start-PersonalServerStack", daemon_loop)
 
+    def test_boot_gate_and_audit_are_fail_closed_and_quiet_on_success(self):
+        helpers = SCRIPT[SCRIPT.index("function Test-BootGate"):SCRIPT.index("function Test-EmergencyRebootEligible")]
+        fixture = r"""
+$ErrorActionPreference = 'Stop'
+function Assert-HaLegacyAllowed {}
+function Invoke-WslWithTimeout($Arguments,$Operation,[switch]$CaptureOutput) {
+    if (-not $CaptureOutput -or $Arguments[-1] -notin @('--pre','--post')) {throw 'unexpected'}
+    return $script:answer
+}
+function Get-Process { return $script:mt }
+function Test-PublicPortalHealth { return $true }
+function Write-RecoveryEvent {}
+function Send-OperationalTelegram($Message) {
+    if ($Message -notmatch 'MT4') {throw 'wrong alert'}
+    $script:sent++
+    return $true
+}
+$sent = 0
+foreach ($answer in @($false,$true,'unknown','pass','PASS extra')) {
+    if (Test-BootGate 'pre') {throw 'unsafe gate'}
+}
+$answer = 'PASS'
+if (-not (Test-BootGate 'pre')) {throw 'good gate'}
+$s = @{audit=2}
+$mt=$true
+Invoke-BootAudit $s
+if ($sent -or $s.audit) {throw 'normal'}
+$s.audit=2
+$mt=$false
+Invoke-BootAudit $s
+if ($sent) {throw 'early'}
+Invoke-BootAudit $s
+Invoke-BootAudit $s
+if ($sent -ne 1) {throw 'missing or duplicate'}
+"""
+        result = subprocess.run(["pwsh", "-NoProfile", "-Command", helpers + fixture],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        request = SCRIPT[SCRIPT.index("function Request-EmergencyReboot"):SCRIPT.index("function Install-KeepAliveTask")]
+        self.assertLess(request.index('Test-BootGate "pre"'), request.index("$confirmed = Get-RecoveryHealth"))
+        self.assertLess(request.index("$confirmed[$Component]"), request.index("Save-RecoveryFailureState"))
+
+    def test_transition_keeps_full_window_and_startup_retry_budget(self):
+        self.assertIn("$State.pending = 24", SCRIPT)
+        self.assertIn("{ 5 } else { 15 }", SCRIPT)
+        self.assertIn("@(5, 10, 15, 30, 30, 45, 45, 45, 45)[$attempt - 1]", SCRIPT)
+
     def test_guest_resume_only_starts_inactive_tunnel_after_recovery(self):
         helpers = SCRIPT[SCRIPT.index("function Invoke-GuestResumeProbe"):SCRIPT.index("function Wait-RecoveryInterval")]
         self.assertNotIn("restart", helpers.lower())

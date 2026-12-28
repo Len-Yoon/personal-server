@@ -237,6 +237,8 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **Portal 상시 감시** — [HetrixTools](docs/public-uptime-monitor.md#hetrixtools-portal-감시)가 도쿄·싱가포르·샌프란시스코에서 1분마다 `https://len.pe.kr/health`를 확인합니다. GitHub Actions 실행이 늦어져도 Portal 장애와 복구를 Telegram으로 알립니다.
 
+[N100 재부팅 전후 확인](docs/operations-reference.md#n100-재부팅-전후-확인)에서 새벽 백업 보호 시간과 서비스 복구 점검 방법을 확인할 수 있습니다.
+
 **개발 환경**은 [Windows 노트북의 WSL에서 열기](docs/n100-remote-development.md)에서 확인하세요. 운영은 N100에서 계속됩니다.
 
 **운영 요약**은 [Grafana 대시보드](infra/k8s/README.md#운영-추세와-관측-공백-알림) 상단에서 확인합니다. 배포 가용성, 네 가지 PVC 백업 성공 후 경과 시간, 발송 대상 경고, Windows C: 여유 공간, 노드 CPU·메모리를 표시합니다. 7종 전체는 [서비스별 완료 증적](docs/operations-reference.md#백업-7종-완료-점검과-telegram-알림)에서 확인합니다. 알림이 없다는 사실만으로 성공을 판정하지 않습니다.
