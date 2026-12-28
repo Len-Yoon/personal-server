@@ -188,7 +188,7 @@ sudo k3s kubectl -n monitoring port-forward --address 127.0.0.1 service/personal
 |---|---|---|
 | N100DiskExhaustionPredicted | Windows C: 가용 바이트의 24시간 선형 추세가 72시간 이내 고갈을 30분 연속 예측함 | 23~24시간 전 표본, 원본 시각 36회 이상 변경, 수집 성공 및 35분 이내 표본 필요. 대용량 임시 쓰기는 별도 확인 |
 | PortalLatencyRegression | /health 제외 15분 p95가 그 직전 24시간 p95의 2배와 0.5초를 모두 5분 연속 초과함 | 최근 30건·이전 200건 이상 필요. 요청 구성과 기준 기간의 수집 공백 확인 |
-| PortalObservationGap | 직전 1분에 Portal GET /health 카운터, 뉴스 초기화·마지막 성공·연속 실패 중 하나, Portal 가용 복제본 또는 목표가 양수인 배포의 가용 복제본 표본이 빠지면 즉시 발동함 | Prometheus 평가 재개 후 최근 15분 중 전체 up 표본이 있는 분이 14분 미만인 경우도 확인함. 최초 설치 직후에도 발생할 수 있음. 카운터 증가나 정상값은 요구하지 않음. 목표와 가용 지표가 함께 사라진 다른 배포, 평가 중단, 릴레이 폴링 사이에 종료된 알림은 일일 증적도 확인 |
+| PortalObservationGap | 뉴스 초기화·마지막 성공·연속 실패 중 한 지표가 직전 5분 동안 없거나 직전 1분에 Portal GET /health 카운터, Portal 가용 복제본 또는 목표가 양수인 배포의 가용 복제본 표본이 빠지면 즉시 발동함 | Prometheus 평가 재개 후 최근 15분 중 전체 up 표본이 있는 분이 14분 미만인 경우도 확인함. 최초 설치 직후에도 발생할 수 있음. 카운터 증가나 정상값은 요구하지 않음. 목표와 가용 지표가 함께 사라진 다른 배포, 평가 중단, 릴레이 폴링 사이에 종료된 알림은 일일 증적도 확인 |
 
 운영 변경 승인 후 이전 리비전과 동일 이름 리소스의 존재 여부·구성을 확인하고, 새 이름의 릴레이 처리와 원본 지표 수집을 검증함. Grafana는 위 전용 절차로 적용함. Helm 값과 기존 규칙을 건드리지 않고 아래 단일 파일만 서버 검증한 뒤 적용함.
 
@@ -302,6 +302,8 @@ kubectl --context <조회용-컨텍스트> -n monitoring get configmap slo-daily
 월간 감사는 30건 미만의 초기 수집 구간을 `unobservable`로 보고함. 이 증적은 일별 집계이며 기존 약 5분 공개 상태 감시를 대체하지 않음. 실제 적용 시 저장소 병합·N100 동기화·이미지 반입·수동 검증·자동 실행 활성화·외부 health 검증을 각각 구분하여 보고함.
 
 ## 월간 SRE 통합 점검 자동화
+
+운영 릴레이는 정상 월간 결과를 개별 발송하지 않습니다. 실패·관측 보류 및 이후 첫 정상 결과를 알립니다. 정상 실행은 작업 결과와 증적으로 확인합니다. [알림과 복구](../../docs/operations-reference.md#장애-알림과-복구)
 
 월간 SRE 통합 점검은 N100에서 활성화됨. `monthly-sre-audit`는 매월 1일 03:30의 유일한 내부 정기 점검 실행기이며, Portal 상태·백업 증적·격리 Pod 복구 단계와 기존 SRE Telegram relay 전달을 확인함. 이는 일일 백업·복원 검증 및 약 5분 간격 공개 상태 감시를 대체하지 않음. 저장소 병합만으로는 CronJob이 활성화되지 않으며, 이후 재설치 또는 변경 적용 전에도 아래 `--preflight`와 `--render`를 먼저 통과해야 함. 설치 과정에서 Secret·token·Telegram chat ID·rclone 자격 증명을 생성·복제·읽지 않음. 백업 단계는 CronJob이 기록한 `personal-server/portal-pvc-backup-evidence` ConfigMap만 fail-closed로 검증함. 공개 상태 감시는 GitHub Actions에서 독립 유지하며 이 CronJob으로 통합하지 않음.
 
