@@ -3653,6 +3653,28 @@ class WeeklyReportTests(unittest.TestCase):
             self.worker.tick(self.end.replace(tzinfo=None))
 
 
+class DawnCarReceiptTests(unittest.TestCase):
+    def test_previous_success_does_not_cover_today_before_nine(self):
+        from unittest.mock import Mock
+        client = Mock()
+        now = datetime(2026, 12, 28, 19, 20, tzinfo=timezone.utc)
+        completed = "2026-12-27T17:40:00Z"
+        proof = dict(backup_id="car-care-20261227T173000Z-" + "a"*16,
+                     finished_at=completed, restore_verified_at=completed,
+                     restore_verified=True, status="success", remote_upload_status="confirmed",
+                     artifact_sha256="a"*64, content_sha256="b"*64, snapshot_sha256="c"*64)
+        state = dict(schema_version=1, scope=relay_main.CAR_BACKUP_SCOPE, observed_at=now.isoformat(),
+                     proof=proof, retention=None)
+        for day, finished, expected in (("2026-12-28", completed, "missing"),
+                                        ("2026-12-29", "2026-12-28T17:40:00Z", "verified")):
+            state["last_attempt"] = dict(day=day, status="skipped_unchanged", finished_at=finished)
+            client.get_config_map.return_value = dict(
+                metadata=dict(name=relay_main.CAR_BACKUP_STATE, namespace=relay_main.BOOK_BACKUP_NAMESPACE),
+                data=dict(status_json=json.dumps(state)))
+            self.assertTrue(relay_main.car_backup_summary(client, now)["verified"])
+            self.assertEqual(relay_main._daily_results(client, now, "2026-12-29", None)["car"], expected)
+
+
 class IndependentDailyCheckTests(unittest.TestCase):
     def setUp(self):
         from app import daily_check as dc
@@ -3678,6 +3700,34 @@ class IndependentDailyCheckTests(unittest.TestCase):
         silent = patch("builtins.print")
         silent.start()
         self.addCleanup(silent.stop)
+
+    def test_dawn_checks_today_directly_and_yesterday_after_rollup(self):
+        dawn = self.now - timedelta(hours=5)
+        self.data.clear()
+        self.data.update(self.dc.backup_snapshot(date(2026, 12, 28), self.results))
+        with patch.object(self.dc, "notify") as send:
+            self.assertEqual(self.dc.run(self.client, dawn, preview=False), 0)
+            send.assert_not_called()
+        self.results["trade"] = "missing"
+        report = self.dc.inspect(self.client, dawn)
+        self.assertEqual(report["issues"], ["backup"])
+        self.assertEqual(report["incomplete"], ["trade"])
+        self.data.clear()
+        self.assertIn("snapshot", self.dc.inspect(self.client, dawn)["issues"])
+
+    def test_dawn_compares_previous_failures_and_recovery_across_year(self):
+        dawn = datetime(2027, 1, 1, 4, 20, tzinfo=self.dc.KST)
+        self.item["completed_at"] = "2026-12-31T17:44:00Z"
+        prior = date(2026, 12, 31)
+        for status in ("missing", "verified"):
+            previous = dict(self.results, trade=status)
+            self.data.update(self.dc.backup_snapshot(prior, previous))
+            self.data["backup_daily_sent"] = json.dumps({"day": prior.isoformat(), "results": previous})
+            if status == "verified":
+                self.assertIn("daily", self.dc.inspect(self.client, dawn)["issues"])
+                self.data["backup_daily_recovery"] = prior.isoformat()
+            self.assertEqual(self.dc.inspect(self.client, dawn)["issues"], [])
+        self.assertIn("snapshot", self.dc.inspect(self.client, dawn.replace(hour=9))["issues"])
 
     def test_current_day_and_recovery_are_silent(self):
         with patch.object(self.dc, "notify") as send:

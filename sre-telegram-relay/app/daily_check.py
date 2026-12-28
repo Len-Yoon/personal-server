@@ -11,7 +11,7 @@ from .weekly_report import KST, backup_snapshot
 FIELDS = ("verification_success", "last_verified_timestamp_seconds", "latest_preserved_day_timestamp_seconds",
           "unacknowledged_missing_required_days", "latest_partial", "latest_minor_news_gap")
 PREFIX = "slo_observation_archive_"
-LABELS = {"relay": "릴레이 응답 실패", "snapshot": "당일 7종 집계 미확인 또는 불일치",
+LABELS = {"relay": "릴레이 응답 실패", "snapshot": "7종 집계 미확인 또는 불일치",
           "receipts": "당일 발송 기록 확인 불가", "archive": "관측 원본 검증 또는 결측 확인 필요",
           "state": "백업·알림 상태 조회 실패", "unexpected": "개별 정상 알림 발송 감지",
           "daily": "정상 일일 보고 발송 감지", "backup": "백업 이상 및 기존 통지 미확인"}
@@ -79,8 +79,8 @@ def inspect_reports(client, data, now, results, report):
     if not isinstance(receipt, dict):
         raise ValueError("invalid receipt")
     current = receipt.get("day") == today
-    if current and receipt.get("results") == dict.fromkeys(relay.DAILY_TARGETS, "verified"):
-        if data.get("backup_daily_recovery") != today:
+    if receipt.get("day") == report.get("snapshot_day", today) and receipt.get("results") == dict.fromkeys(relay.DAILY_TARGETS, "verified"):
+        if data.get("backup_daily_recovery") != report.get("snapshot_day", today):
             report["issues"].append("daily")
     if report["incomplete"] and not (current and receipt.get("results") == results):
         report["issues"].append("backup")
@@ -127,7 +127,17 @@ def inspect(client, now, *, clock=None):
             now = clock()
         results = relay._daily_results(client, now, report["day"], data.get("backup_tail_v1"))
         report["incomplete"] = [k for k in relay.DAILY_TARGETS if results[k] != "verified"]
-        key, value = next(iter(backup_snapshot(day, results).items()))
+        # Before the 09:00 KST rollup, compare yesterday's completed aggregate
+        # with its last accepted report. Fully healthy days have no receipt.
+        snapshot_day, expected = day, results
+        if now.astimezone(KST).hour < 9:
+            snapshot_day -= timedelta(days=1)
+            expected = dict.fromkeys(relay.DAILY_TARGETS, "verified")
+            receipt = json.loads(data.get("backup_daily_sent", "{}"))
+            if receipt.get("day") == snapshot_day.isoformat():
+                expected = receipt["results"]
+        report["snapshot_day"] = snapshot_day.isoformat()
+        key, value = next(iter(backup_snapshot(snapshot_day, expected).items()))
         if json.loads(data.get(key, "null")) != json.loads(value):
             issues.append("snapshot")
         try:
@@ -155,6 +165,8 @@ def run(client, now, *, preview, clock=None):
     if not report["issues"]:
         return 0
     lines = ["[N100 자동 점검] " + report["day"]] + [LABELS[k] for k in report["issues"]]
+    if "snapshot" in report["issues"] or "daily" in report["issues"]:
+        lines.append("집계 기준일 " + report["snapshot_day"])
     for field, title in (("unexpected", "발송 대상 "), ("incomplete", "백업 확인 필요 ")):
         if report[field]:
             lines.append(title + ", ".join(relay.DAILY_TARGETS[k] for k in report[field]))
