@@ -31,7 +31,7 @@ FIELDS = frozenset(('present_days', 'stored_bytes', 'filesystem_available_bytes'
                     'search_series_unobserved_days', 'news_series_unobserved_days', 'required_days',
                     'missing_required_days', 'unacknowledged_missing_required_days'))
 LATEST_FIELDS = frozenset(('latest_partial', 'latest_replica_unknown_samples',
-                           'latest_search_unobserved', 'latest_news_unobserved'))
+                           'latest_search_unobserved', 'latest_news_unobserved', 'latest_minor_news_gap'))
 
 
 def latest_coverage(rows):
@@ -42,6 +42,7 @@ def latest_coverage(rows):
     search = summary['search_archive']['status'] != 'preserved'
     news = summary['news_archive']['status'] != 'preserved'
     return {'latest_partial': int(bool(unknown or search or news)),
+            'latest_minor_news_gap': int(ARCHIVE.minor_news_gap(summary)),
             'latest_replica_unknown_samples': unknown,
             'latest_search_unobserved': int(search),
             'latest_news_unobserved': int(news)}
