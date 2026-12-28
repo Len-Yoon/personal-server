@@ -25,6 +25,30 @@ def find_document(documents: list[dict], kind: str, name: str) -> dict:
 
 
 class SreTelegramManifestContractTests(unittest.TestCase):
+    def test_daily_check_only_runs_once_without_serving_relay_traffic(self):
+        job, = load_yaml_documents("daily-check.yaml")
+        self.assertEqual(job["kind"], "CronJob")
+        self.assertEqual(job["metadata"]["namespace"], "monitoring")
+        spec = job["spec"]
+        self.assertEqual((spec["schedule"], spec["timeZone"]), ("20 9 * * *", "Asia/Seoul"))
+        self.assertEqual(spec["concurrencyPolicy"], "Forbid")
+        template = spec["jobTemplate"]["spec"]
+        self.assertEqual(template["backoffLimit"], 0)
+        pod = template["template"]["spec"]
+        self.assertEqual(pod["restartPolicy"], "Never")
+        self.assertTrue(pod["securityContext"]["runAsNonRoot"])
+        base = load_yaml_documents("base.yaml")
+        relay = find_document(base, "Deployment", "sre-telegram-relay")["spec"]["template"]
+        self.assertNotEqual(template["template"]["metadata"]["labels"], relay["metadata"]["labels"])
+        self.assertEqual(pod["serviceAccountName"], relay["spec"]["serviceAccountName"])
+        check, = pod["containers"]
+        self.assertEqual(check["command"], ["python", "-B", "-m", "app.daily_check", "--scheduled"])
+        self.assertEqual(check["image"], relay["spec"]["containers"][0]["image"])
+        self.assertRegex(check["image"], r"@sha256:[a-f0-9]{64}$")
+        self.assertTrue(check["securityContext"]["readOnlyRootFilesystem"])
+        secret, = pod["volumes"]
+        self.assertEqual({x["key"] for x in secret["secret"]["items"]}, {"telegram_bot_token", "allowed_chat_id"})
+
     def test_pvc_job_failure_reader_has_fixed_sequence_state_and_cronjob_get(self):
         documents = load_yaml_documents("pvc-backup-job-reader.yaml")
         self.assertEqual({document["kind"] for document in documents}, {"Role", "RoleBinding"})
