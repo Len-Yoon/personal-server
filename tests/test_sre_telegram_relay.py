@@ -3653,5 +3653,94 @@ class WeeklyReportTests(unittest.TestCase):
             self.worker.tick(self.end.replace(tzinfo=None))
 
 
+class IndependentDailyCheckTests(unittest.TestCase):
+    def setUp(self):
+        from app import daily_check as dc
+        from unittest.mock import Mock
+        self.dc = dc
+        self.now = datetime(2026, 12, 29, 0, 20, tzinfo=timezone.utc)
+        self.client = Mock()
+        self.keys = [relay_main.CONFIGMAP_BACKUP_DELIVERED_RUN_IDS_KEY] + [
+            spec.state_key for spec in relay_main.PVC_BACKUP_SERVICES.values()]
+        self.data = {}
+        self.results = dict.fromkeys(relay_main.DAILY_TARGETS, "verified")
+        self.data.update(dc.backup_snapshot(self.now.date(), self.results))
+        self.client.get_config_map.return_value = {"data": self.data}
+        self.item = dict(status="completed", run_id="abc", completed_at="2026-12-28T17:40:00Z")
+        for module, method, value in [
+            (dc, "relay_ready", True), (dc, "archive_status", "minor"),
+            (relay_main, "_read_backup_report", self.item), (relay_main, "_read_pvc_backup_report", self.item),
+            (relay_main, "_daily_results", self.results),
+        ]:
+            mock = patch.object(module, method, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+        silent = patch("builtins.print")
+        silent.start()
+        self.addCleanup(silent.stop)
+
+    def test_current_day_and_recovery_are_silent(self):
+        with patch.object(self.dc, "notify") as send:
+            self.assertEqual(self.dc.run(self.client, self.now, preview=False), 0)
+            for key in self.keys:
+                event = "abc" if key == self.keys[0] else "abc-completed"
+                self.data[key] = json.dumps([event])
+                self.data[key + "_recovery"] = event
+            self.data["backup_daily_sent"] = json.dumps({"day": "2026-12-29", "results": self.results})
+            self.data["backup_daily_recovery"] = "2026-12-29"
+            report = self.dc.inspect(self.client, self.now)
+            self.assertEqual(len(report["recoveries"]), 4)
+            self.assertEqual(report["issues"], [])
+            send.assert_not_called()
+            self.client.patch_config_map.assert_not_called()
+
+    def test_unexpected_receipts_and_rejected_send(self):
+        self.data[self.keys[1]] = '["abc-completed"]'
+        self.data["backup_daily_sent"] = json.dumps({"day": "2026-12-29", "results": self.results})
+        with patch.object(self.dc, "notify", return_value=False) as send:
+            self.assertEqual(self.dc.run(self.client, self.now, preview=True), 1)
+            send.assert_not_called()
+            self.assertEqual(self.dc.run(self.client, self.now, preview=False), 1)
+            send.assert_called_once()
+            self.assertIn("정상 일일", send.call_args.args[0])
+            self.assertIn("책 메모", send.call_args.args[0])
+            self.assertNotIn("abc", send.call_args.args[0])
+
+    def test_missing_evidence_and_relay_outage(self):
+        self.item["completed_at"] = "2026-12-27T17:40:00Z"
+        self.dc.relay_ready.side_effect = OSError
+        self.dc.archive_status.side_effect = TimeoutError
+        self.results["trade"] = "missing"
+        self.assertEqual(set(self.dc.inspect(self.client, self.now)["issues"]),
+                         {"relay", "archive", "snapshot", "receipts", "backup"})
+        self.data.update(self.dc.backup_snapshot(self.now.date(), self.results))
+        self.data["backup_daily_sent"] = json.dumps({"day": "2026-12-29", "results": self.results})
+        self.assertNotIn("backup", self.dc.inspect(self.client, self.now)["issues"])
+        self.client.get_config_map.side_effect = OSError("sensitive")
+        with patch.object(self.dc, "notify", return_value=True) as send:
+            self.assertEqual(self.dc.run(self.client, self.now, preview=False), 0)
+            self.assertNotIn("sensitive", send.call_args.args[0])
+
+    def test_tail_freshness_is_evaluated_after_reading_the_snapshot(self):
+        read_at = self.now + timedelta(seconds=6)
+        self.dc.inspect(self.client, self.now, clock=lambda: read_at)
+        self.assertEqual(relay_main._daily_results.call_args.args[1], read_at)
+
+    def test_utc_archive_grace_deadline_and_verification(self):
+        values = dict(zip(self.dc.FIELDS, (1, self.now.timestamp(), self.now.timestamp()-87600, 0, 1, 1)))
+        self.assertEqual(self.dc.coverage(self.now, values), "minor")
+        values["latest_minor_news_gap"] = 0
+        self.assertEqual(self.dc.coverage(self.now, values), "partial")
+        values["latest_partial"] = 0
+        self.assertEqual(self.dc.coverage(self.now, values), "complete")
+        values["latest_preserved_day_timestamp_seconds"] -= 86400
+        self.assertEqual(self.dc.coverage(self.now, values), "pending")
+        later = self.now + timedelta(minutes=25)
+        values["last_verified_timestamp_seconds"] = later.timestamp()
+        self.assertEqual(self.dc.coverage(later, values), "unknown")
+        values["verification_success"] = 0
+        self.assertEqual(self.dc.coverage(self.now, values), "unknown")
+
+
 if __name__ == "__main__":
     unittest.main()
