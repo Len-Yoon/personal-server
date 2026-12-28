@@ -1,4 +1,6 @@
 ﻿param(
+    [switch]$PreRebootCheck,
+    [switch]$PostRebootCheck,
     [switch]$InstallTask,
     [switch]$Start,
     [switch]$Supervisor,
@@ -1029,6 +1031,43 @@ function Install-EmergencyRebootTask {
     }
 }
 
+function Test-BootGate([ValidateSet("pre", "post")][string]$Phase) {
+    Assert-HaLegacyAllowed
+    try {
+        $result = Invoke-WslWithTimeout -Arguments @(
+            "-d", $WslDistribution, "-u", $WslServiceUser, "--cd", "/mnt/c/personal-server",
+            "--exec", "python3", "-B", "infra/k8s/tools/n100-boot-check.py", "--$Phase"
+        ) -Operation "Boot $Phase check" -CaptureOutput
+        return ($result -is [string] -and $result -ceq "PASS")
+    } catch {
+        return $false
+    }
+}
+
+function Get-BootIssues {
+    if (-not (Test-BootGate "post")) { "services" }
+    if (-not (Get-Process -Name terminal -ErrorAction SilentlyContinue)) { "MT4" }
+    if (-not (Test-PublicPortalHealth)) { "portal" }
+}
+
+function Invoke-BootAudit($State) {
+    if ($State.audit -le 0) { return }
+    Assert-HaLegacyAllowed
+    $issues = @(Get-BootIssues)
+    if ($issues.Count -eq 0) {
+        $State.audit = 0
+        Write-RecoveryEvent -Component "system" -Event "boot_audit" -Status "passed" -Action "none"
+        return
+    }
+    $State.audit--
+    if ($State.audit -eq 0) {
+        Write-RecoveryEvent -Component "system" -Event "boot_audit" -Status "failed" -Action "none"
+        if (-not (Send-OperationalTelegram ("[N100 기동 점검] 확인 필요 · " + ($issues -join ", ")))) {
+            Write-RecoveryEvent -Component "system" -Event "boot_audit" -Status "delivery_failed" -Action "none"
+        }
+    }
+}
+
 function Test-EmergencyRebootEligible([string]$Component) {
     if ($Component -notin @("keepalive", "k3s")) {
         return $false
@@ -1080,6 +1119,13 @@ function Request-EmergencyReboot([string]$Component) {
         Write-Info "Emergency reboot blocked because its scheduled task is unavailable."
         return $false
     }
+    if (-not (Test-BootGate "pre")) {
+        Write-RecoveryEvent -Component "system" -Event "reboot_guard" -Status "blocked" -Action "none"
+        return $false
+    }
+    # The WSL probe itself can bring the guest back up.
+    $confirmed = Get-RecoveryHealth
+    if ($confirmed[$Component] -ne "unhealthy") { return $false }
     $previousEmergencyRebootLastAt = $EmergencyRebootLastAt
     $previousEmergencyRebootCauseComponent = $EmergencyRebootCauseComponent
     $script:EmergencyRebootLastAt = (Get-Date).ToUniversalTime().ToString("o")
@@ -1376,13 +1422,13 @@ function Invoke-GuestResumeProbe($State) {
             Invoke-LegacyBootstrapAdmission {
                 $sent = $false
                 Start-InitialKeepAlive -Dispatched ([ref]$sent)
-                if ($sent -and -not $RecoveryStateDirty) { $State.pending = 24 }
+                if ($sent -and -not $RecoveryStateDirty) { $State.pending = 24; $State.audit = 2 }
             }
         }
         return
     }
     if ($task.State -eq "Running" -and $State.wasRunning -and $State.stopped -gt 0) {
-        $State.pending = 24
+        $State.pending = 24; $State.audit = 2
     }
     $State.stopped = 0
     $State.wasRunning = ($task.State -eq "Running")
@@ -1434,7 +1480,7 @@ function Start-Daemon {
         return
     }
     try {
-        $resumeState = @{ wasRunning = $false; stopped = 0; pending = 0 }
+        $resumeState = @{ wasRunning = $false; stopped = 0; pending = 0; audit = 2 }
         $watchdogLoaded = $false
         try {
             . (Join-Path $ProjectRoot 'scripts\windows-mt4-watchdog.ps1')
@@ -1454,6 +1500,11 @@ function Start-Daemon {
                 Write-Info "Recovery check failed: $($_.Exception.Message)"
                 Write-RecoveryEvent -Component "system" -Event "recovery_cycle" -Status "failed" -Action "none"
             }
+            try {
+                Invoke-BootAudit $resumeState
+            } catch {
+                Write-Info "Boot audit unavailable."
+            }
             if ($watchdogLoaded) {
                 try {
                     Assert-HaLegacyAllowed
@@ -1468,6 +1519,18 @@ function Start-Daemon {
     } finally {
         Exit-DaemonLock $lockStream
     }
+}
+
+if ($PreRebootCheck -or $PostRebootCheck) {
+    if ($PreRebootCheck -and $PostRebootCheck) { exit 2 }
+    if ($PreRebootCheck) {
+        if (-not (Test-BootGate "pre")) { Write-Info "pre=blocked"; exit 1 }
+    } else {
+        $issues = @(Get-BootIssues)
+        if ($issues.Count) { Write-Info ("post=failed " + ($issues -join ",")); exit 1 }
+    }
+    Write-Info "check=PASS"
+    exit 0
 }
 
 if ($InstallTask) {
