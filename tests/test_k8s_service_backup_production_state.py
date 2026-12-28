@@ -64,6 +64,10 @@ class ProductionStateTests(unittest.TestCase):
             with self.assertRaisesRegex(module.StateError, "template drift"):
                 module.inspect([entry], self._now())
         pod["containers"][0]["command"] = ["/opt/personal-server/book-pvc-backup-verify.py", "--go"]
+        with mock.patch.object(module, "get_json", side_effect=self._reader({entry["name"]: cron})):
+            with self.assertRaisesRegex(module.StateError, "template drift"):
+                module.inspect([entry], self._now())
+        pod["containers"][0]["command"].append("--online")
         pod["volumes"][0]["persistentVolumeClaim"]["claimName"] = "other-data"
         with mock.patch.object(module, "get_json", side_effect=self._reader({entry["name"]: cron})):
             with self.assertRaisesRegex(module.StateError, "template drift"):
@@ -163,7 +167,7 @@ class ProductionStateTests(unittest.TestCase):
                                                             "allowPrivilegeEscalation": False},
                                         "volumeMounts": [{"name": "work", "mountPath": "/work"}]}],
                     "containers": [{"name": "backup", "image": entry["image"], "imagePullPolicy": "Never",
-                                    "command": [f"/opt/personal-server/{entry['name']}-verify.py", "--go"],
+                                    "command": [f"/opt/personal-server/{entry['name']}-verify.py", "--go", "--online"],
                                     "securityContext": {"runAsNonRoot": True, "runAsUser": 10001,
                                                         "readOnlyRootFilesystem": True,
                                                         "allowPrivilegeEscalation": False},
