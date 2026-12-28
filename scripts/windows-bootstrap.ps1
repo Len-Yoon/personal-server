@@ -427,8 +427,9 @@ function Start-PersonalServerStack {
             if ($attempt -eq 10) {
                 throw
             }
-            Write-Info "Startup attempt $attempt failed; retrying in 30 seconds."
-            Start-Sleep -Seconds 30
+            $delay = @(5, 10, 15, 30, 30, 45, 45, 45, 45)[$attempt - 1]
+            Write-Info "Startup attempt $attempt failed; retrying in $delay seconds."
+            Start-Sleep -Seconds $delay
         }
     }
 
@@ -1375,13 +1376,13 @@ function Invoke-GuestResumeProbe($State) {
             Invoke-LegacyBootstrapAdmission {
                 $sent = $false
                 Start-InitialKeepAlive -Dispatched ([ref]$sent)
-                if ($sent -and -not $RecoveryStateDirty) { $State.pending = 8 }
+                if ($sent -and -not $RecoveryStateDirty) { $State.pending = 24 }
             }
         }
         return
     }
     if ($task.State -eq "Running" -and $State.wasRunning -and $State.stopped -gt 0) {
-        $State.pending = 8
+        $State.pending = 24
     }
     $State.stopped = 0
     $State.wasRunning = ($task.State -eq "Running")
@@ -1415,7 +1416,8 @@ function Invoke-GuestResumeProbe($State) {
 function Wait-RecoveryInterval($State, [int]$Seconds) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $Seconds) {
-        Start-Sleep -Seconds ([Math]::Min(15, [int][Math]::Ceiling($Seconds - $timer.Elapsed.TotalSeconds)))
+        $poll = if ($State.pending -gt 0 -or $State.stopped -gt 0) { 5 } else { 15 }
+        Start-Sleep -Seconds ([Math]::Min($poll, [int][Math]::Ceiling($Seconds - $timer.Elapsed.TotalSeconds)))
         try {
             Invoke-GuestResumeProbe $State
         } catch {

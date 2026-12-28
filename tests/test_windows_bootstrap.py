@@ -932,6 +932,11 @@ SCRIPT_DIR=.
         self.assertIn("$timer.Elapsed.TotalSeconds -lt $Seconds", SCRIPT)
         self.assertNotIn("Start-PersonalServerStack", daemon_loop)
 
+    def test_transition_keeps_full_window_and_startup_retry_budget(self):
+        self.assertIn("$State.pending = 24", SCRIPT)
+        self.assertIn("{ 5 } else { 15 }", SCRIPT)
+        self.assertIn("@(5, 10, 15, 30, 30, 45, 45, 45, 45)[$attempt - 1]", SCRIPT)
+
     def test_guest_resume_only_starts_inactive_tunnel_after_recovery(self):
         helpers = SCRIPT[SCRIPT.index("function Invoke-GuestResumeProbe"):SCRIPT.index("function Wait-RecoveryInterval")]
         self.assertNotIn("restart", helpers.lower())
