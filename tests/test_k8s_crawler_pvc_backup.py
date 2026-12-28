@@ -90,6 +90,94 @@ class CrawlerBackupDataTests(unittest.TestCase):
             with sqlite3.connect(f"file:{restored / 'news_summaries.sqlite3'}?mode=ro", uri=True) as db:
                 self.assertEqual(db.execute("select title from summaries").fetchone(), ("example",))
 
+    def test_online_detects_atomic_replacement_and_restores_only_stable_copy(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            write_crawler_state(source)
+            (source / "nested").mkdir()
+            (source / "nested" / "other").write_bytes(b"preserved")
+            scan = runner.scan_online_tree
+
+            def replace_after_copy(path, target=None):
+                result = scan(path, target)
+                if target is not None and not changed:
+                    changed.append(True)
+                    replacement = source / "replacement"
+                    replacement.write_text('{"initialized":false,"consecutive_failures":1}')
+                    replacement.replace(source / runner.STATUS_NAME)
+                return result
+
+            changed = []
+            archive = root / "backup.tar"
+            with patch.object(runner, "scan_online_tree", side_effect=replace_after_copy), patch.object(
+                runner.time, "sleep"
+            ) as sleep:
+                digest = runner.create_online_snapshot(source, archive)
+            sleep.assert_called_once()
+            restored = root / "restored"
+            runner.restore_snapshot(archive, restored, digest)
+            self.assertEqual(runner.tree_digest(restored), runner.tree_digest(source))
+
+    def test_online_preserves_empty_legacy_journal_and_blocks_active_sidecars(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            write_crawler_state(source)
+            (source / runner.STATUS_NAME).write_text(json.dumps({
+                "last_attempt_at": "2026-12-26T17:39:00Z", "last_success_at": "2026-12-26T17:39:01Z",
+                "last_failure_at": None, "initialized": True,
+            }))
+            legacy = source / "legacy"
+            legacy.mkdir()
+            journal = legacy / "old.db-journal"
+            journal.touch()
+            (legacy / "old.db").write_bytes(b"preserved")
+            original = runner.tree_digest(source)
+            archive = root / "snapshot.tar"
+            digest = runner.create_online_snapshot(source, archive)
+            runner.restore_snapshot(archive, root / "restored", digest)
+            self.assertEqual(original, digest)
+            self.assertEqual(original, runner.tree_digest(source))
+            for name in ("old.db-journal", "news_summaries.sqlite3-wal", "news_summaries.sqlite3-shm"):
+                sidecar = legacy / name
+                sidecar.write_bytes(b"active")
+                with patch.object(runner.time, "sleep"), self.assertRaises(runner.BackupError):
+                    runner.create_online_snapshot(source, root / "unsafe.tar")
+                sidecar.unlink()
+            self.assertFalse((root / "unsafe.tar").exists())
+
+    def test_online_refuses_incomplete_collection_transient_files_and_links(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            write_crawler_state(source)
+            archive = root / "backup.tar"
+            for name in (".news_archive.json.a.tmp", ".news_collection_status.json.a"):
+                transient = source / name
+                transient.touch()
+                with patch.object(runner.time, "sleep") as sleep, self.assertRaises(runner.BackupError):
+                    runner.create_online_snapshot(source, archive)
+                self.assertEqual(sleep.call_count, runner.ONLINE_ATTEMPTS - 1)
+                transient.unlink()
+            (source / runner.STATUS_NAME).write_text(json.dumps({
+                "initialized": True, "last_attempt_at": "2026-12-27T17:00:01+00:00",
+                "last_success_at": "2026-12-27T17:00:00+00:00", "last_failure_at": None,
+            }))
+            with patch.object(runner.time, "sleep"), self.assertRaises(runner.BackupError):
+                runner.create_online_snapshot(source, archive)
+            write_crawler_state(source)
+            (source / "nested").symlink_to(root, target_is_directory=True)
+            with self.assertRaises(runner.BackupError):
+                runner.create_online_snapshot(source, archive)
+            self.assertFalse(archive.exists())
+
     def test_snapshot_accepts_absent_legacy_sqlite(self):
         runner = load_runner()
         with tempfile.TemporaryDirectory() as directory:
@@ -228,7 +316,43 @@ class CrawlerBackupControllerTests(unittest.TestCase):
             self.assertEqual(state_patch.call_args_list[0].args[0]["status"], "running")
             self.assertEqual(state_patch.call_args_list[1].args[0]["status"], "failed")
 
-    def run_full_backup(self, *, fail_remote_restore=False, fail_remote_preflight=False,
+    def test_online_is_explicit_and_never_combines_with_retention(self):
+        runner = load_runner()
+        with patch.object(runner.sys, "argv", ["runner", "--go", "--online"]), patch.object(
+            runner, "run_go"
+        ) as run:
+            self.assertEqual(runner.main(), 0)
+            run.assert_called_once_with(online=True)
+        with patch.object(runner.sys, "argv", ["runner", "--prune-go", "--online"]), patch.object(
+            runner, "run_retention"
+        ) as prune:
+            self.assertEqual(runner.main(), 2)
+            prune.assert_not_called()
+
+    def test_check_online_validates_restore_without_credentials_or_external_transfer(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            write_crawler_state(source)
+            tempdir = tempfile.TemporaryDirectory
+            with patch.object(runner.sys, "argv", ["runner", "--check", "--online"]), patch.object(
+                runner, "MOUNT", source
+            ), patch.object(runner, "workload_state", return_value=("deployment-1", "pvc-1")), patch.object(
+                runner, "assert_lock_available"
+            ), patch.object(runner, "required_secret_files") as secrets, patch.object(
+                runner, "run_command"
+            ) as command, patch.object(
+                runner.tempfile, "TemporaryDirectory", side_effect=lambda **kw: tempdir(dir=root)
+            ), patch.object(runner, "restore_snapshot", wraps=runner.restore_snapshot) as restore:
+                self.assertEqual(runner.main(), 0)
+                restore.assert_called_once()
+                command.assert_not_called()
+                secrets.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [source])
+
+    def run_full_backup(self, *, online=False, fail_remote_restore=False, fail_remote_preflight=False,
                         remote_preflight_timeouts=0, lock_busy=False,
                         fail_success_patch=False, fail_failure_patch=False,
                         fail_scale=False, pods_stay=False, fail_writer_recovery=False,
@@ -332,10 +456,17 @@ class CrawlerBackupControllerTests(unittest.TestCase):
             real_snapshot = runner.create_snapshot
 
             def snapshot(*args):
-                self.assertEqual(state["replicas"], 0)
+                self.assertEqual(state["replicas"], int(online))
                 result = real_snapshot(*args)
                 calls.append(("snapshot-complete",))
                 return result
+
+            tempdir = tempfile.TemporaryDirectory
+
+            def scratch(**kw):
+                if kw["dir"] == "/work":
+                    return ScratchDirectory()
+                return tempdir(**kw)
 
             class ScratchDirectory:
                 def __enter__(self):
@@ -352,7 +483,7 @@ class CrawlerBackupControllerTests(unittest.TestCase):
             ), patch.object(runner, "SECRET", secret), patch.object(
                 runner, "wait_for_pods_absent", side_effect=no_pods
             ), patch.object(runner, "wait_for_ready", side_effect=ready), patch.object(
-                runner.tempfile, "TemporaryDirectory", return_value=ScratchDirectory()
+                runner.tempfile, "TemporaryDirectory", side_effect=scratch
             ), patch.object(runner, "run_retention") as retention, patch.object(runner, "create_snapshot", side_effect=snapshot
             ):
                 if any((fail_remote_restore, fail_remote_preflight, remote_preflight_timeouts >= 2,
@@ -361,10 +492,10 @@ class CrawlerBackupControllerTests(unittest.TestCase):
                         replacement_deployment, pause_conflict, pause_replacement,
                         restore_conflict, restore_replacement)):
                     with self.assertRaises((runner.BackupError, OSError)):
-                        runner.run_go()
+                        runner.run_go(online=online)
                     retention.assert_not_called()
                 else:
-                    runner.run_go()
+                    runner.run_go(online=online)
                     retention.assert_called_once_with(delete=True)
             return calls, reports, state, remote.read_bytes() if remote.exists() else b""
 
@@ -372,6 +503,17 @@ class CrawlerBackupControllerTests(unittest.TestCase):
     def scale_call(calls, replicas):
         prefix = ("kubectl", "-n", "personal-server", "scale", "deployment/crawler-worker", f"--replicas={replicas}")
         return next(call for call in calls if call[:len(prefix)] == prefix)
+
+    def test_online_success_and_remote_failure_never_scale(self):
+        for fail in (False, True):
+            calls, reports, state, ciphertext = self.run_full_backup(online=True, fail_remote_restore=fail)
+            self.assertTrue(ciphertext)
+            self.assertEqual(state["replicas"], 1)
+            self.assertEqual(state["lock"], "")
+            self.assertFalse(any("scale" in call for call in calls))
+            self.assertIn(("snapshot-complete",), calls)
+            status = "failed" if fail else "completed"
+            self.assertIn({"op": "add", "path": "/data/status", "value": status}, reports[-1][1])
 
     def test_scale_uses_replica_and_resource_version_preconditions(self):
         calls, _reports, _state, _ciphertext = self.run_full_backup()

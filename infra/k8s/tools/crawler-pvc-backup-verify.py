@@ -38,6 +38,7 @@ STATUS_NAME = "news_collection_status.json"
 ARCHIVE_SCHEMA = "2026-08-20-market-focus-v3"
 COMMAND_TIMEOUT = 120
 READY_TIMEOUT = 300
+ONLINE_ATTEMPTS = 6
 
 
 class BackupError(RuntimeError):
@@ -153,6 +154,103 @@ def check_crawler_data(root: Path) -> None:
             raise BackupError("Crawler database check failed") from error
         if rows != [("ok",)]:
             raise BackupError("Crawler database check failed")
+
+
+class SnapshotBusy(BackupError):
+    """A bounded retry is possible without touching the running writer."""
+
+
+def scan_online_tree(source: Path, target: Path | None = None) -> dict:
+    """Copy via pinned descriptors and collect a generation for every path."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    versions = {}
+
+    def version(info):
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def visit(directory, prefix):
+        versions[prefix] = version(os.fstat(directory))
+        for name in os.listdir(directory):
+            path = prefix / name
+            if len(versions) >= 10000 or len(path.parts) > 64:
+                raise BackupError("Crawler tree limit exceeded")
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if info.st_dev != versions[Path(".")][0]:
+                raise BackupError("Crawler source crosses devices")
+            if stat.S_ISDIR(info.st_mode):
+                child = os.open(name, flags | os.O_DIRECTORY, dir_fd=directory)
+                try:
+                    if target is not None:
+                        (target / path).mkdir(mode=0o700)
+                    visit(child, path)
+                finally:
+                    os.close(child)
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise BackupError("Crawler source entry invalid")
+            # Current writers replace the two JSON objects atomically. Legacy
+            # SQLite files are dormant. Never copy an active journal or WAL.
+            if (name.startswith((f".{ARCHIVE_NAME}.", f".{STATUS_NAME}.")) or
+                    name.endswith(("-wal", "-shm")) or (name.endswith("-journal") and info.st_size)):
+                raise SnapshotBusy("Crawler writer active")
+            versions[path] = version(info)
+            if target is not None:
+                with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+                    if version(os.fstat(stream.fileno())) != versions[path]:
+                        raise SnapshotBusy("Crawler source changed")
+                    with (target / path).open("xb") as output:
+                        remaining = info.st_size
+                        while remaining:
+                            block = stream.read(min(remaining, 1024 * 1024))
+                            if not block:
+                                raise SnapshotBusy("Crawler source truncated")
+                            output.write(block)
+                            remaining -= len(block)
+
+    root = os.open(source, flags | os.O_DIRECTORY)
+    try:
+        visit(root, Path("."))
+    finally:
+        os.close(root)
+    return versions
+
+
+def check_collection_idle(root: Path) -> None:
+    # The archive is committed between record_attempt and record_success.
+    # A stable tree between those writes is still an in-progress collection.
+    try:
+        state = json.loads((root / STATUS_NAME).read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError
+        attempt = state.get("last_attempt_at")
+        if attempt is None:
+            return
+        started = datetime.fromisoformat(attempt)
+        ends = [datetime.fromisoformat(state[key]) for key in ("last_success_at", "last_failure_at")
+                if state.get(key) is not None]
+        if any(t.utcoffset() is None for t in (started, *ends)):
+            raise ValueError
+    except (ValueError, TypeError) as error:
+        raise BackupError("Crawler status invalid") from error
+    if not ends or started > max(ends):
+        raise SnapshotBusy("Crawler collection in progress")
+
+
+def create_online_snapshot(source: Path, archive: Path) -> str:
+    for attempt in range(ONLINE_ATTEMPTS):
+        with tempfile.TemporaryDirectory(prefix="capture-", dir=archive.parent) as scratch:
+            staged = Path(scratch)
+            try:
+                before = scan_online_tree(source, staged)
+                if before != scan_online_tree(source):
+                    raise SnapshotBusy("Crawler source changed")
+                check_collection_idle(staged)
+            except (SnapshotBusy, FileNotFoundError):
+                if attempt + 1 == ONLINE_ATTEMPTS:
+                    raise BackupError("Crawler snapshot did not stabilize") from None
+            else:
+                return create_snapshot(staged, archive)
+        time.sleep(2)
 
 
 def create_snapshot(source: Path, archive: Path) -> str:
@@ -279,7 +377,8 @@ def patch_state(values: dict[str, str], *, lock_expected: str) -> None:
 
 
 class CrawlerBackupController:
-    def __init__(self, workdir: Path):
+    def __init__(self, workdir: Path, *, online: bool = False):
+        self.online = online
         self.workdir = workdir
         self.run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}"
         self.writer_restore_needed = False
@@ -321,7 +420,8 @@ class CrawlerBackupController:
             required_secret_files()
             deployment_uid, pvc_uid = workload_state()
             self.deployment_uid = deployment_uid
-            check_crawler_data(MOUNT)
+            if not self.online:
+                check_crawler_data(MOUNT)
             try:
                 remote_preflight()
             except RemotePreflightTimeout:
@@ -330,21 +430,27 @@ class CrawlerBackupController:
             except RemotePreflightError:
                 stage = "preflight-remote-error"
                 raise
-            self.writer_restore_needed = True
             if workload_state() != (deployment_uid, pvc_uid):
                 raise BackupError("Crawler workload changed before backup")
-            stage = "writer-pause"
-            version = deployment_scale_version(deployment_uid, 1)
-            kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
-                    "--current-replicas=1", f"--resource-version={version}")
-            self.pause_scale_confirmed = True
-            wait_for_pods_absent()
-            assert_same_pvc(pvc_uid)
-            stage = "snapshot"
             archive = self.workdir / "crawler.tar"
-            source_digest = create_snapshot(MOUNT, archive)
-            stage = "writer-recovery"
-            self._restore_writer()
+            if self.online:
+                stage = "snapshot"
+                source_digest = create_online_snapshot(MOUNT, archive)
+                if workload_state() != (deployment_uid, pvc_uid):
+                    raise BackupError("Crawler workload changed during backup")
+            else:
+                self.writer_restore_needed = True
+                stage = "writer-pause"
+                version = deployment_scale_version(deployment_uid, 1)
+                kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
+                        "--current-replicas=1", f"--resource-version={version}")
+                self.pause_scale_confirmed = True
+                wait_for_pods_absent()
+                assert_same_pvc(pvc_uid)
+                stage = "snapshot"
+                source_digest = create_snapshot(MOUNT, archive)
+                stage = "writer-recovery"
+                self._restore_writer()
             stage = "encryption"
             _, _, recipient, identity = required_secret_files()
             ciphertext = self.workdir / "crawler.tar.age"
@@ -407,10 +513,10 @@ class CrawlerBackupController:
             raise
 
 
-def run_go() -> None:
+def run_go(*, online: bool = False) -> None:
     operation_error = None
     with tempfile.TemporaryDirectory(prefix="crawler-pvc-backup-", dir="/work") as directory:
-        controller = CrawlerBackupController(Path(directory))
+        controller = CrawlerBackupController(Path(directory), online=online)
         try:
             evidence = controller.run_backup()
         except Exception as error:
@@ -489,8 +595,9 @@ def run_retention(delete: bool) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}:
-        print("usage: crawler-pvc-backup-verify.py --check|--go|--prune-preview|--prune-go", file=sys.stderr)
+    online = sys.argv[1:] in (["--check", "--online"], ["--go", "--online"])
+    if not online and (len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}):
+        print("usage: crawler-pvc-backup-verify.py --check [--online]|--go [--online]|--prune-preview|--prune-go", file=sys.stderr)
         return 2
     mode = sys.argv[1]
     os.umask(0o077)
@@ -499,6 +606,17 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        if mode == "--check" and online:
+            original = workload_state()
+            assert_lock_available()
+            with tempfile.TemporaryDirectory(prefix="crawler-pvc-check-", dir="/work") as directory:
+                archive = Path(directory) / "crawler.tar"
+                digest = create_online_snapshot(MOUNT, archive)
+                restore_snapshot(archive, Path(directory) / "restored", digest)
+            if workload_state() != original:
+                raise BackupError("Crawler workload changed during check")
+            print("crawler_pvc_backup_check=PASS")
+            return 0
         if mode == "--check":
             required_secret_files()
             workload_state()
@@ -511,7 +629,10 @@ def main() -> int:
             run_retention(delete=mode == "--prune-go")
             print("pvc_backup_retention=PASS")
             return 0
-        run_go()
+        if online:
+            run_go(online=True)
+        else:
+            run_go()
         print("crawler_pvc_backup=PASS")
         return 0
     except RetentionStageError:
