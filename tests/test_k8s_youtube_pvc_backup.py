@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import importlib.util
 import io
 import json
@@ -145,7 +146,109 @@ class YouTubeBackupControllerTests(unittest.TestCase):
         self.assertEqual(state_patch.call_args_list[0].args[0]["status"], "running")
         self.assertEqual(state_patch.call_args_list[1].args[0]["status"], "failed")
 
-    def run_full_backup(self, *, fail_remote_restore=False, fail_remote_preflight=False,
+    def test_online_check_is_local_and_requires_no_secrets_or_writer_access(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            with closing(sqlite3.connect(source / runner.DB_NAME)) as db:
+                db.execute("CREATE TABLE videos(title TEXT)")
+            scratch = tempfile.TemporaryDirectory(dir=directory)
+            with patch.object(runner.sys, "argv", ["verify", "--check", "--online"]), patch.object(
+                runner, "MOUNT", source
+            ), patch.object(runner.tempfile, "TemporaryDirectory", return_value=scratch), patch.object(
+                runner, "run_command"
+            ) as command, patch.object(runner, "required_secret_files") as secret, patch.object(
+                runner.signal, "signal"
+            ), patch.object(runner.os, "umask"), patch.object(
+                runner, "restore_snapshot", wraps=runner.restore_snapshot
+            ) as restored:
+                self.assertEqual(runner.main(), 0)
+                restored.assert_called_once()
+                self.assertFalse(Path(scratch.name).exists())
+                command.assert_not_called()
+                secret.assert_not_called()
+                self.assertEqual([file.name for file in source.iterdir()], [runner.DB_NAME])
+
+    def test_online_does_not_scale_even_on_remote_failure(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                calls, reports, state, ciphertext = self.run_full_backup(online=True, fail_remote_restore=fail)
+                self.assertTrue(ciphertext)
+                self.assertEqual(state["replicas"], 1)
+                self.assertEqual(state["lock"], "")
+                self.assertFalse(any("scale" in call for call in calls))
+                final = {op["path"]: op["value"] for op in reports[-1][1]}
+                self.assertEqual(final["/data/status"], "failed" if fail else "completed")
+                self.assertEqual("restore_status=success" in final["/data/evidence"], not fail)
+
+    def test_online_round_trip_includes_committed_wal_and_static_history(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "pvc"
+            source.mkdir()
+            database = source / runner.DB_NAME
+            (source / "auth-rate-limit-state.json").write_text("{}")
+            (source / ".auth-rate-limit-state.json.0123456789abcdef.tmp").write_text("{")
+            history = Path(".deploy-backups-secure") / "a123456" / "previous.sqlite3"
+            (source / history.parent).mkdir(parents=True)
+            (source / history).write_bytes(b"old")
+            old = runner.DB_NAME + ".bak-20260701-145746"
+            (source / old).write_bytes(b"original")
+            archive = root / "live.tar"
+            restored = root / "restored"
+            with closing(sqlite3.connect(database)) as live:
+                self.assertEqual(live.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                live.execute("CREATE TABLE videos(title TEXT)")
+                live.execute("INSERT INTO videos VALUES ('committed')")
+                live.commit()
+                live.execute("INSERT INTO videos VALUES ('not committed')")
+                digest = runner.create_online_snapshot(source, archive)
+                live.commit()
+                self.assertEqual(live.execute("SELECT COUNT(*) FROM videos").fetchone(), (2,))
+            runner.restore_snapshot(archive, restored, digest)
+            self.assertEqual((restored / history).read_bytes(), b"old")
+            self.assertEqual((restored / old).read_bytes(), b"original")
+            self.assertEqual((restored / "auth-rate-limit-state.json").read_text(), "{}")
+            self.assertFalse(list(restored.glob("*.tmp")))
+            self.assertFalse(list(restored.glob(runner.DB_NAME + "-*")))
+            with closing(sqlite3.connect(restored / runner.DB_NAME)) as db:
+                self.assertEqual(db.execute("SELECT * FROM videos").fetchall(), [("committed",)])
+
+    def test_online_rejects_changed_auth_and_unknown_data_before_archive(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "pvc"
+            source.mkdir()
+            with closing(sqlite3.connect(source / runner.DB_NAME)) as db:
+                db.execute("CREATE TABLE videos(title TEXT)")
+            auth = source / "auth-rate-limit-state.json"
+            auth.write_text("{}")
+            capture = runner.memo_online_snapshot._database
+
+            def change_auth(*args):
+                capture(*args)
+                replacement = source / "replacement"
+                replacement.write_text("{}")
+                replacement.replace(auth)
+
+            with patch.object(runner.memo_online_snapshot, "_database", side_effect=change_auth):
+                with self.assertRaises(runner.BackupError):
+                    runner.create_online_snapshot(source, root / "live.tar")
+            self.assertFalse((root / "live.tar").exists())
+            unexpected = source / "unknown"
+            unexpected.touch()
+            with self.assertRaises(runner.BackupError):
+                runner.create_online_snapshot(source, root / "live.tar")
+            unexpected.unlink()
+            auth.unlink()
+            auth.symlink_to(source / runner.DB_NAME)
+            with self.assertRaises(runner.BackupError):
+                runner.create_online_snapshot(source, root / "live.tar")
+
+    def run_full_backup(self, *, online=False, fail_remote_restore=False, fail_remote_preflight=False,
                         remote_preflight_timeouts=0, lock_busy=False,
                         fail_success_patch=False, fail_failure_patch=False,
                         fail_scale=False, pods_stay=False, fail_writer_recovery=False,
@@ -159,8 +262,8 @@ class YouTubeBackupControllerTests(unittest.TestCase):
             source = root / "pvc"
             source.mkdir()
             with sqlite3.connect(source / "youtube_memo.sqlite3") as db:
-                db.execute("create table youtubes (title text)")
-                db.execute("insert into youtubes values ('kept')")
+                db.execute("create table videos (title text)")
+                db.execute("insert into videos values ('kept')")
             secret = root / "secret"
             secret.mkdir()
             for key in ("rclone-config", "rclone-config-passphrase", "age-recipient", "age-identity"):
@@ -246,7 +349,7 @@ class YouTubeBackupControllerTests(unittest.TestCase):
             real_snapshot = runner.create_snapshot
 
             def snapshot(*args):
-                self.assertEqual(state["replicas"], 0)
+                self.assertEqual(state["replicas"], 1 if online else 0)
                 result = real_snapshot(*args)
                 calls.append(("snapshot-complete",))
                 return result
@@ -277,10 +380,10 @@ class YouTubeBackupControllerTests(unittest.TestCase):
                         replacement_deployment, pause_conflict, pause_replacement,
                         restore_conflict, restore_replacement)):
                     with self.assertRaises((runner.BackupError, OSError)):
-                        runner.run_go()
+                        runner.run_go(online=online)
                     retention.assert_not_called()
                 else:
-                    runner.run_go()
+                    runner.run_go(online=online)
                     retention.assert_called_once_with(delete=True)
             return calls, reports, state, remote.read_bytes() if remote.exists() else b""
 

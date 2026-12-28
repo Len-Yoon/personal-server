@@ -11,6 +11,7 @@ RUN apk upgrade --no-cache \
     && adduser -S -u 10001 -G youtube-backup -H -h /nonexistent youtube-backup
 
 COPY infra/k8s/tools/youtube-pvc-backup-verify.py /opt/personal-server/youtube-pvc-backup-verify.py
+COPY --chmod=0555 infra/k8s/tools/memo_online_snapshot.py /opt/personal-server/memo_online_snapshot.py
 COPY --chmod=0555 infra/k8s/tools/pvc_backup_retention.py /opt/personal-server/pvc_backup_retention.py
 RUN chmod 0555 /opt/personal-server/youtube-pvc-backup-verify.py
 

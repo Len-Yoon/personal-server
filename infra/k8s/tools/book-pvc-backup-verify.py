@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
+import memo_online_snapshot
 import pvc_backup_retention
 
 
@@ -150,6 +151,15 @@ def create_snapshot(source: Path, archive: Path) -> str:
         for entry in entries:
             output.add(entry, arcname=entry.relative_to(source).as_posix(), recursive=False)
     return digest
+
+
+def create_online_snapshot(source: Path, archive: Path) -> str:
+    staged = archive.parent / "online"
+    try:
+        memo_online_snapshot.capture(source, staged, DB_NAME)
+    except (memo_online_snapshot.CaptureError, OSError, sqlite3.Error, ValueError) as error:
+        raise BackupError("online capture failed") from error
+    return create_snapshot(staged, archive)
 
 
 def restore_snapshot(archive: Path, destination: Path, expected_digest: str) -> None:
@@ -286,14 +296,15 @@ class BookBackupController:
             wait_for_ready(self.deployment_uid)
             self.writer_restore_needed = False
 
-    def run_backup(self) -> str:
+    def run_backup(self, *, online: bool = False) -> str:
         # Acquire the lock and clear stale success before checks that can fail;
         # those failures must be visible to the relay after scratch cleanup.
         self._update_state("running", "preflight")
         required_secret_files()
         deployment_uid, pvc_uid = workload_state()
         self.deployment_uid = deployment_uid
-        check_sqlite(MOUNT)
+        if not online:
+            check_sqlite(MOUNT)
         try:
             remote_preflight()
         except RemotePreflightTimeout:
@@ -308,33 +319,40 @@ class BookBackupController:
         try:
             if workload_state() != (deployment_uid, pvc_uid):
                 raise BackupError("Book workload changed before backup")
-            stage = "writer-pause"
-            deployment = k8s_json("get", "deployment", DEPLOYMENT)
-            if (deployment.get("metadata", {}).get("uid") != deployment_uid or
-                    deployment.get("spec", {}).get("replicas") != 1 or
-                    deployment.get("status", {}).get("availableReplicas") != 1):
-                raise BackupError("Book writer changed before pause")
-            version = deployment.get("metadata", {}).get("resourceVersion")
-            if not version:
-                raise BackupError("Book Deployment scale version unavailable")
-            try:
-                kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
-                        "--current-replicas=1", f"--resource-version={version}")
-            except BackupError:
-                # A failed response does not prove whether the scale applied.
-                # Never overwrite a possible concurrent owner's replica choice.
-                writer_recovered = False
-                raise
-            self.writer_restore_needed = True
-            wait_for_pods_absent()
-            assert_same_pvc(pvc_uid)
-            stage = "snapshot"
-            archive = self.workdir / "book.tar"
-            source_digest = create_snapshot(MOUNT, archive)
-            # The local tar is complete and immutable. Resume the application
-            # before encryption and remote transfer to bound service downtime.
-            stage = "writer-recovery"
-            self._restore_writer()
+            if online:
+                stage = "snapshot"
+                archive = self.workdir / "book.tar"
+                source_digest = create_online_snapshot(MOUNT, archive)
+                if workload_state() != (deployment_uid, pvc_uid):
+                    raise BackupError("workload changed during online capture")
+            else:
+                stage = "writer-pause"
+                deployment = k8s_json("get", "deployment", DEPLOYMENT)
+                if (deployment.get("metadata", {}).get("uid") != deployment_uid or
+                        deployment.get("spec", {}).get("replicas") != 1 or
+                        deployment.get("status", {}).get("availableReplicas") != 1):
+                    raise BackupError("Book writer changed before pause")
+                version = deployment.get("metadata", {}).get("resourceVersion")
+                if not version:
+                    raise BackupError("Book Deployment scale version unavailable")
+                try:
+                    kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
+                            "--current-replicas=1", f"--resource-version={version}")
+                except BackupError:
+                    # A failed response does not prove whether the scale applied.
+                    # Never overwrite a possible concurrent owner's replica choice.
+                    writer_recovered = False
+                    raise
+                self.writer_restore_needed = True
+                wait_for_pods_absent()
+                assert_same_pvc(pvc_uid)
+                stage = "snapshot"
+                archive = self.workdir / "book.tar"
+                source_digest = create_snapshot(MOUNT, archive)
+                # The local tar is complete and immutable. Resume the application
+                # before encryption and remote transfer to bound service downtime.
+                stage = "writer-recovery"
+                self._restore_writer()
             stage = "encryption"
             _, _, recipient, identity = required_secret_files()
             ciphertext = self.workdir / "book.tar.age"
@@ -398,12 +416,12 @@ class BookBackupController:
             raise
 
 
-def run_go() -> None:
+def run_go(*, online: bool = False) -> None:
     operation_error = None
     with tempfile.TemporaryDirectory(prefix="book-pvc-backup-", dir="/work") as directory:
         controller = BookBackupController(Path(directory))
         try:
-            evidence = controller.run_backup()
+            evidence = controller.run_backup(online=True) if online else controller.run_backup()
         except Exception as error:
             operation_error = error
     # A cleanup error exits the context before any state patch can release the lock.
@@ -480,8 +498,9 @@ def run_retention(delete: bool) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}:
-        print("usage: book-pvc-backup-verify.py --check|--go|--prune-preview|--prune-go", file=sys.stderr)
+    online = sys.argv[1:] in (["--check", "--online"], ["--go", "--online"])
+    if not online and (len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}):
+        print("usage: book-pvc-backup-verify.py --check|--go [--online] | --prune-preview|--prune-go", file=sys.stderr)
         return 2
     mode = sys.argv[1]
     os.umask(0o077)
@@ -490,6 +509,13 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        if online and mode == "--check":
+            with tempfile.TemporaryDirectory(prefix="book-online-check-", dir="/work") as directory:
+                archive = Path(directory) / "book.tar"
+                digest = create_online_snapshot(MOUNT, archive)
+                restore_snapshot(archive, Path(directory) / "restored", digest)
+            print("book_pvc_online_restore_check=PASS")
+            return 0
         if mode == "--check":
             required_secret_files()
             workload_state()
@@ -502,7 +528,10 @@ def main() -> int:
             run_retention(delete=mode == "--prune-go")
             print("pvc_backup_retention=PASS")
             return 0
-        run_go()
+        if online:
+            run_go(online=True)
+        else:
+            run_go()
         print("book_pvc_backup=PASS")
         return 0
     except RetentionStageError:
