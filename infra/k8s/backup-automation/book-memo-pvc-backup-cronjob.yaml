@@ -94,7 +94,7 @@ spec:
             - name: backup
               image: personal-server-book-pvc-backup:unconfigured-do-not-run
               imagePullPolicy: Never
-              command: [/opt/personal-server/book-pvc-backup-verify.py, --go]
+              command: [/opt/personal-server/book-pvc-backup-verify.py, --go, --online]
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 10001

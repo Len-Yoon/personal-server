@@ -43,9 +43,9 @@ PORTAL_QUIESCED_ONLY_DIGEST = "sha256:ddd4988b88655f6ce1881d163588b9247e38075919
 # Portal's init/main template images must change together with this digest.
 STAGES = {
     "portal": Stage("portal-pvc-backup", "/opt/personal-server/portal-pvc-backup-verify.sh", "portal-pvc-backup-runtime", ("portal-web-files-dynamic", "portal-web-state-dynamic"), "docker.io/library/personal-server-portal-pvc-backup@sha256:de5a3103723f0a48fee29fa9f4f2376f077f6a7874f815ae1e54614e053c6da4", "sre-telegram-backup-status", "monitoring"),
-    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:aacc753092c228998224e1683dccbc2b7fdfb670c459d6178c27a5d192766295", "book-pvc-backup-state"),
-    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:d583230f7e5a7cd7926117fdea807c7887f27f948acc5d8e693d328661daa5fb", "youtube-pvc-backup-state"),
-    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:0d2ad7c229d9f423f363b684997cf0bbf61436242fc4834ec3ba95a06b9f040b", "crawler-pvc-backup-state"),
+    "book": Stage("book-pvc-backup", "/opt/personal-server/book-pvc-backup-verify.py", "book-memo-pvc-backup-runtime", ("book-memo-data",), "docker.io/library/personal-server-book-pvc-backup@sha256:9c6c760292805b799c5edb84872915d4a09b62e4866a7a8c68d8e59ee6f7eb04", "book-pvc-backup-state"),
+    "youtube": Stage("youtube-pvc-backup", "/opt/personal-server/youtube-pvc-backup-verify.py", "youtube-memo-pvc-backup-runtime", ("youtube-memo-data",), "docker.io/library/personal-server-youtube-pvc-backup@sha256:f0800a5b50752eaf4495269a37de67f743f1a20889d136eb0c81fbf4e6569efb", "youtube-pvc-backup-state"),
+    "crawler": Stage("crawler-pvc-backup", "/opt/personal-server/crawler-pvc-backup-verify.py", "crawler-worker-pvc-backup-runtime", ("crawler-worker-data",), "docker.io/library/personal-server-crawler-pvc-backup@sha256:34808ccdbe5adaa31cf5b5b4f7e140f0f83a1205faab5f0b8cab54024389647b", "crawler-pvc-backup-state"),
 }
 
 SECRET_ITEMS = [
@@ -204,9 +204,10 @@ def validate_cronjob(stage, cronjob, online_image=None):
         raise SafetyError(f"{stage}: Job execution template mismatch")
     main = containers[0]
     image = main.get("image")
+    expected_command = [config.command, "--go"] if stage == "portal" else [config.command, "--go", "--online"]
     image_ok = image == (online_image if stage == "portal" and online_image is not None else config.image)
     if (main.get("name") != "backup" or not image_ok or main.get("imagePullPolicy") != "Never"
-            or main.get("command") != [config.command, "--go"]
+            or main.get("command") != expected_command
             or main.get("securityContext", {}).get("allowPrivilegeEscalation") is not False):
         raise SafetyError(f"{stage}: backup container mismatch")
     validate_security_contract(stage, template, pod, main, image, online_image)

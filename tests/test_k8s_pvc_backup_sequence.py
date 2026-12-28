@@ -115,6 +115,15 @@ class SequenceTests(unittest.TestCase):
                 self.assertEqual(sequence.check(api, online_image=self.ONLINE_IMAGE), 1)
                 self.assertEqual(api.created, [])
 
+    def test_live_captures_require_explicit_online_without_fallback(self):
+        for stage in ("book", "youtube", "crawler"):
+            api = self.online_api()
+            main = api.cronjobs[stage]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+            self.assertEqual(main["command"], [sequence.STAGES[stage].command, "--go", "--online"])
+            main["command"].pop()
+            self.assertEqual(sequence.check(api, online_image=self.ONLINE_IMAGE), 1)
+            self.assertEqual(api.created, [])
+
     def test_online_option_preserves_every_other_stage_contract(self):
         for stage in sequence.ORDER[1:]:
             api = self.online_api()

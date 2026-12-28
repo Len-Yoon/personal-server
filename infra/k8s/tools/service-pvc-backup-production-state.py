@@ -118,7 +118,8 @@ def assert_template(name, spec, pod, init, backup):
             init_mounts.get("work", {}).get("mountPath") != "/work" or
             mounts.get("work", {}).get("mountPath") != "/work" or
             init.get("command") != ["/bin/sh", "-ec", "chown 10001:10001 /work && chmod 0700 /work"] or
-            backup.get("command") != [f"/opt/personal-server/{name}-verify.py", "--go"] or
+            backup.get("command") != [f"/opt/personal-server/{name}-verify.py", "--go", "--online"] or
+            backup.get("args") or
             volumes.get(short + "-data", {}).get("persistentVolumeClaim", {}).get("claimName") != SCHEDULES[name][2] or
             volumes.get(short + "-data", {}).get("persistentVolumeClaim", {}).get("readOnly") is not True or
             secret.get("secretName") != f"{service}-pvc-backup-runtime" or

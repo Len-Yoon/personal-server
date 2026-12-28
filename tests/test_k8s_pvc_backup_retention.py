@@ -392,6 +392,8 @@ class NonRootImagePermissionsTests(unittest.TestCase):
         }
         for service in ("book-memo", "youtube-memo", "crawler-worker"):
             modules[f"backup-automation/{service}"] = ("pvc_backup_retention.py",)
+            if service in ("book-memo", "youtube-memo"):
+                modules[f"backup-automation/{service}"] += ("memo_online_snapshot.py",)
         for folder, files in modules.items():
             dockerfile = (base / folder / "Dockerfile").read_text(encoding="utf-8")
             copies = [line.split() for line in dockerfile.splitlines() if line.startswith("COPY ")]

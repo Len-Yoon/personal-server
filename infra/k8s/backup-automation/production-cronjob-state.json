@@ -8,7 +8,7 @@
       "timeZone": "Asia/Seoul",
       "startingDeadlineSeconds": 300,
       "suspend": true,
-      "image": "docker.io/library/personal-server-book-pvc-backup@sha256:aacc753092c228998224e1683dccbc2b7fdfb670c459d6178c27a5d192766295"
+      "image": "docker.io/library/personal-server-book-pvc-backup@sha256:9c6c760292805b799c5edb84872915d4a09b62e4866a7a8c68d8e59ee6f7eb04"
     },
     {
       "name": "youtube-pvc-backup",
@@ -16,7 +16,7 @@
       "timeZone": "Asia/Seoul",
       "startingDeadlineSeconds": 300,
       "suspend": true,
-      "image": "docker.io/library/personal-server-youtube-pvc-backup@sha256:d583230f7e5a7cd7926117fdea807c7887f27f948acc5d8e693d328661daa5fb"
+      "image": "docker.io/library/personal-server-youtube-pvc-backup@sha256:f0800a5b50752eaf4495269a37de67f743f1a20889d136eb0c81fbf4e6569efb"
     },
     {
       "name": "crawler-pvc-backup",
@@ -24,7 +24,7 @@
       "timeZone": "Asia/Seoul",
       "startingDeadlineSeconds": 300,
       "suspend": true,
-      "image": "docker.io/library/personal-server-crawler-pvc-backup@sha256:0d2ad7c229d9f423f363b684997cf0bbf61436242fc4834ec3ba95a06b9f040b"
+      "image": "docker.io/library/personal-server-crawler-pvc-backup@sha256:34808ccdbe5adaa31cf5b5b4f7e140f0f83a1205faab5f0b8cab54024389647b"
     }
   ]
 }

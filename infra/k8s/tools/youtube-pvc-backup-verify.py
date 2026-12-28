@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
+import memo_online_snapshot
 import pvc_backup_retention
 
 
@@ -150,6 +151,15 @@ def create_snapshot(source: Path, archive: Path) -> str:
         for entry in entries:
             output.add(entry, arcname=entry.relative_to(source).as_posix(), recursive=False)
     return digest
+
+
+def create_online_snapshot(source: Path, archive: Path) -> str:
+    staged = archive.parent / "online"
+    try:
+        memo_online_snapshot.capture(source, staged, DB_NAME)
+    except (memo_online_snapshot.CaptureError, OSError, sqlite3.Error, ValueError) as error:
+        raise BackupError("online capture failed") from error
+    return create_snapshot(staged, archive)
 
 
 def restore_snapshot(archive: Path, destination: Path, expected_digest: str) -> None:
@@ -286,7 +296,7 @@ class YouTubeBackupController:
                 raise BackupError("YouTube Deployment changed during writer recovery")
             self.writer_restore_needed = False
 
-    def run_backup(self) -> str:
+    def run_backup(self, *, online: bool = False) -> str:
         self._update_state("running", "preflight")
         stage = "preflight"
         failed = False
@@ -295,7 +305,8 @@ class YouTubeBackupController:
             required_secret_files()
             deployment_uid, pvc_uid = workload_state()
             self.deployment_uid = deployment_uid
-            check_sqlite(MOUNT)
+            if not online:
+                check_sqlite(MOUNT)
             try:
                 remote_preflight()
             except RemotePreflightTimeout:
@@ -306,19 +317,26 @@ class YouTubeBackupController:
                 raise
             if workload_state() != (deployment_uid, pvc_uid):
                 raise BackupError("YouTube workload changed before backup")
-            self.writer_restore_needed = True
-            stage = "writer-pause"
-            version = deployment_scale_version(deployment_uid, 1)
-            kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
-                    "--current-replicas=1", f"--resource-version={version}")
-            self.pause_scale_confirmed = True
-            wait_for_pods_absent()
-            assert_same_pvc(pvc_uid)
-            stage = "snapshot"
-            archive = self.workdir / "youtube.tar"
-            source_digest = create_snapshot(MOUNT, archive)
-            stage = "writer-recovery"
-            self._restore_writer()
+            if online:
+                stage = "snapshot"
+                archive = self.workdir / "youtube.tar"
+                source_digest = create_online_snapshot(MOUNT, archive)
+                if workload_state() != (deployment_uid, pvc_uid):
+                    raise BackupError("workload changed during online capture")
+            else:
+                self.writer_restore_needed = True
+                stage = "writer-pause"
+                version = deployment_scale_version(deployment_uid, 1)
+                kubectl("scale", f"deployment/{DEPLOYMENT}", "--replicas=0",
+                        "--current-replicas=1", f"--resource-version={version}")
+                self.pause_scale_confirmed = True
+                wait_for_pods_absent()
+                assert_same_pvc(pvc_uid)
+                stage = "snapshot"
+                archive = self.workdir / "youtube.tar"
+                source_digest = create_snapshot(MOUNT, archive)
+                stage = "writer-recovery"
+                self._restore_writer()
             stage = "encryption"
             _, _, recipient, identity = required_secret_files()
             ciphertext = self.workdir / "youtube.tar.age"
@@ -381,12 +399,12 @@ class YouTubeBackupController:
             raise
 
 
-def run_go() -> None:
+def run_go(*, online: bool = False) -> None:
     operation_error = None
     with tempfile.TemporaryDirectory(prefix="youtube-pvc-backup-", dir="/work") as directory:
         controller = YouTubeBackupController(Path(directory))
         try:
-            evidence = controller.run_backup()
+            evidence = controller.run_backup(online=True) if online else controller.run_backup()
         except Exception as error:
             operation_error = error
     # A cleanup error exits the context before any state patch can release the lock.
@@ -463,8 +481,9 @@ def run_retention(delete: bool) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}:
-        print("usage: youtube-pvc-backup-verify.py --check|--go|--prune-preview|--prune-go", file=sys.stderr)
+    online = sys.argv[1:] in (["--check", "--online"], ["--go", "--online"])
+    if not online and (len(sys.argv) != 2 or sys.argv[1] not in {"--check", "--go", "--prune-preview", "--prune-go"}):
+        print("usage: youtube-pvc-backup-verify.py --check|--go [--online] | --prune-preview|--prune-go", file=sys.stderr)
         return 2
     mode = sys.argv[1]
     os.umask(0o077)
@@ -473,6 +492,13 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        if online and mode == "--check":
+            with tempfile.TemporaryDirectory(prefix="youtube-online-check-", dir="/work") as directory:
+                archive = Path(directory) / "youtube.tar"
+                digest = create_online_snapshot(MOUNT, archive)
+                restore_snapshot(archive, Path(directory) / "restored", digest)
+            print("youtube_pvc_online_restore_check=PASS")
+            return 0
         if mode == "--check":
             required_secret_files()
             workload_state()
@@ -485,7 +511,10 @@ def main() -> int:
             run_retention(delete=mode == "--prune-go")
             print("pvc_backup_retention=PASS")
             return 0
-        run_go()
+        if online:
+            run_go(online=True)
+        else:
+            run_go()
         print("youtube_pvc_backup=PASS")
         return 0
     except RetentionStageError:
