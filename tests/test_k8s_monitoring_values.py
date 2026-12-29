@@ -46,13 +46,18 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertEqual(release["prometheus"]["serviceAccount"], {"createTokenSecret": False})
         self.assertEqual(release["prometheus"]["controlPlaneScrapeClass"], {"enabled": True})
         grafana = release["grafana"]
-        self.assertEqual(set(grafana), {"image", "sidecar", "replicas", "autoscaling", "deploymentStrategy", "resources", "goMemLimit"})
+        self.assertEqual(set(grafana), {"image", "initChownData", "sidecar", "replicas", "autoscaling", "deploymentStrategy", "resources", "goMemLimit"})
         self.assertEqual(grafana["replicas"], 1)
         self.assertEqual(grafana["autoscaling"], {"enabled": False})
         self.assertEqual(grafana["deploymentStrategy"], {"type": "Recreate", "rollingUpdate": None})
         self.assertEqual(set(grafana["sidecar"]), {"image", "resources"})
         image = grafana["image"]
         self.assert_release_image(image, "personal-server-grafana", r"\d+\.\d+\.\d+")
+        init = grafana["initChownData"]
+        self.assertEqual(set(init), {"enabled", "image"})
+        self.assertIs(init["enabled"], True)
+        self.assert_release_image(init["image"], "personal-server-grafana-chown", r"\d+\.\d+\.\d+-r\d+")
+        self.assertNotEqual(init["image"]["sha"], image["sha"])
         reloader = operator["prometheusConfigReloader"]["image"]
         self.assert_release_image(operator["image"], "personal-server-prometheus-operator", r"v\d+\.\d+\.\d+-go\d+")
         self.assert_release_image(reloader, "personal-server-prometheus-config-reloader", r"v\d+\.\d+\.\d+-go\d+")

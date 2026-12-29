@@ -8,7 +8,7 @@ Linux AMD64 후보는 Go 1.27.5와 x/net v0.64.0으로 빌드했다. Caddy와 Pr
 
 - [공통 설정](../release.n100.yaml)과 [node-exporter](../node-exporter.n100.yaml)는 로컬 이미지 참조를 사용한다. operator와 reloader는 같은 Dockerfile에서 각각 --target operator, --target reloader로 만든다. 새 빌드의 digest는 달라질 수 있다. 검사한 아카이브와 대상 플랫폼, 매니페스트, 설정 digest를 대조하고 일치하지 않으면 적용하지 않는다.
 - 2026-12-26 01:21 UTC 기준 DB와 Trivy 0.76.1로 노트북에서 최종 OCI 아카이브 16개를 개별 검사했다. HIGH·CRITICAL은 모두 0건이었다. 대상은 Compose 5개, 수집기·거래 모니터·관측 검증기·릴레이, 노드 수집기와 공통 설정의 변경 이미지 6개다. Grafana 본체와 패키지 평가가 불가능했던 BusyBox 초기화 이미지, 미실행 CronJob은 이 결과에 포함하지 않는다.
-- [자원 및 복구 절차](../../../../docs/n100-resources.md)와 [압박 경보](../../../../docs/pressure-alerts.md)를 따른다. node-exporter에서 CPU·메모리·PSI를 수집한 뒤 두 대기 시계열을 확인하고 경보를 적용한다. 검사 결과는 배포 증명이 아니다. N100 주간 전체 검사는 비활성 상태를 유지한다.
+- [자원 및 복구 절차](../../../../docs/n100-resources.md)와 [압박 경보](../../../../docs/pressure-alerts.md)를 따른다. node-exporter에서 CPU·메모리·PSI를 수집한 뒤 두 대기 시계열을 확인하고 경보를 적용한다. 검사 결과는 배포 증명이 아니다. N100의 [주간 검사와 대형 이미지 보류 기준](../../../../docs/ops-housekeeping.md)을 확인한다.
 
 ## N100 운영 적용과 재스캔
 
@@ -42,17 +42,18 @@ docker buildx build --builder "$builder" \
 | `alertmanager` | 공식 v0.35.1 소스에서 Alertmanager·amtool의 `x/net`을 v0.62.0으로 갱신함 | AMD64 후보 High·Critical 0. 웹 UI·amtool 설정 검사·내부 시험 수신기로 전달 확인 |
 | `alloy` | v1.22.0의 기존 OTel HTTP 설정 API를 유지함. [공식 OTel 보안 수정](https://github.com/open-telemetry/opentelemetry-collector/commit/2583302d78e19c4cf7fda45b664ea55cdf39a735)의 제품 코드 세 파일을 백포트함. `libc6`과 `libc-bin`의 최소 버전은 `2.39-0ubuntu8.13`임. [Ubuntu 보안 공지](https://ubuntu.com/security/notices/USN-9730-1) | AMD64에서 glibc 패키지 버전, 기존 OTel 보완 바이너리 보존, 기존 Alloy 설정 및 샘플 로그 수집을 확인함 |
 | `kube-state-metrics` | 공식 v2.20.0 소스에서 Go 및 HTTP/2·gRPC 의존성을 갱신함 | AMD64 후보 High·Critical 0. ARM64 격리 K3s에서 Node·Pod·Deployment 상태 변경 수집, 메트릭 이름 90개, health·telemetry 확인 |
-| `grafana` | v13.2.7 소스의 OpenFGA를 v1.23.0으로 올려 백엔드를 재빌드함. BusyBox·OpenSSL 및 7개 데이터소스 플러그인을 갱신하며 Grafana Catalog 서명을 유지함 | AMD64 High 탐지 22 → 2, Critical 0. OpenFGA 관련 테스트 및 활성 상태의 같은 시험 SQLite 기동·원복, 플러그인 서명과 대시보드·데이터소스 확인. [OpenFGA 공식 보안 권고](https://github.com/advisories/GHSA-637h-v79h-mvqf) |
+| `grafana` | 공식 13.2.9 백엔드와 서명된 번들을 사용한다. Alpine 패키지와 Loki 플러그인은 별도 갱신한다. | 본체와 각 데이터소스 바이너리를 분리해 검사한다. 서명된 플러그인에 포함된 Go 모듈은 카탈로그의 패치 버전을 확인한다. |
+| `grafana-chown` | Alpine 서명과 체크섬을 검증한 정적 BusyBox 패키지에서 chown 경로와 패키지 정보를 복사한다. | 로그인 셸이나 glibc 없이 초기화할 때만 `chown -R 472:472 /var/lib/grafana`를 실행한다. |
 | Local Path Provisioner | 공식 [v0.0.38](https://github.com/rancher/local-path-provisioner/releases/tag/v0.0.38) AMD64 manifest `sha256:0f06f43fe58c1aa24fc9d62efd8f6fffe62afa6204f026e5882313991bcb4af7` 사용 | AMD64 후보 High·Critical 0. ARM64 격리 K3s에서 기존 PVC·PV 귀속과 데이터, 새 PVC, K3s 재기동 및 원복 확인 |
 | `local-path-helper` | 기존 셸 기반 PVC 생성·정리 스크립트용 Alpine 사용자 공간 패키지를 갱신함 | AMD64 후보 High·Critical 0. ARM64 격리 K3s에서 전용 헬퍼의 새 PVC 생성·읽기·쓰기·삭제와 기존 PVC 데이터·ID 보존 확인 |
 
 헬퍼 이미지는 기본 UID/GID를 `65534:65534`로 지정함. 격리 검증에서는 호스트 경로를 만들고 권한을 설정하는 Local Path Provisioner 전용 헬퍼의 컨테이너 템플릿에만 `runAsUser: 0`과 `runAsGroup: 0`을 지정함. 생산 반영 전에는 기존 헬퍼 설정과 이 실행 범위를 함께 검토함.
 
-Helm 차트 94.5.0에서 Grafana, kube-state-metrics, Prometheus와 Alertmanager 후보를 렌더함. 생성 리소스 112개에서 네 대상의 이미지 참조와 Prometheus Operator CR의 대응 이미지 해시만 바뀜을 대조함. 이 결과는 Mac 렌더링 증거이며 운영 릴리스의 실제 값과 적용 결과는 별도 확인 사항임.
+### Grafana 교체와 복구
 
-Grafana 실행 이미지 `sha256:b907143fadb311526d87726cc16da808b703c77b65670bbe8009eaa30d541156`의 Trivy 원본 High 2건은 번들 Tempo 데이터소스의 Go 의사 버전에서 탐지됨. 해당 바이너리의 내장 참조 `bcfe9f230c1de0f79cfd2110b38062e0f41c81e9`에서 검색 결과 상한과 S3 SSE-C 키 마스킹 수정이 모두 적용된 것을 대조함. 이 판정은 검증한 이미지 다이제스트에만 적용함. OpenFGA 탐지는 공식 수정 버전 v1.23.0에서 해소됨. [Tempo 검색 결과 상한 수정](https://grafana.com/security/security-advisories/cve-2026-21728/) · [Tempo S3 키 마스킹 수정](https://grafana.com/security/security-advisories/cve-2026-28377/)
+[릴리스 설정](../release.n100.yaml)의 본체와 초기화 이미지에 Linux AMD64 manifest digest를 각각 고정한다. 로컬에서 전체 이미지를 검사하고, 빈 볼륨에서 파일 소유권 변경·기동·서명 검증과 이전 버전 SQLite 사본의 업그레이드를 확인한다. 이전 버전의 보안 예외를 새 번들에 자동 적용하지 않는다. 운영 대시보드의 데이터소스와 플러그인 버전을 비교하고, 서명 검사 우회나 미서명 플러그인 허용은 사용하지 않는다.
 
-Grafana의 Logger 호환 코드는 OpenFGA 진단 계산을 허용하고 기존 Grafana 로그 출력 필터를 유지함. 운영 트래픽의 진단 비용과 실제 권한 정책·데이터소스의 회귀 여부는 운영 적용 전에 대조할 항목임.
+두 이미지와 이전 참조를 미리 확보한다. SQLite를 일관되게 백업한 후 단일 복제본과 Recreate를 유지하며 두 이미지 참조와 Grafana 버전 라벨만 함께 교체한다. 운영 PVC를 두 프로세스에 동시에 연결하지 않는다. 실패하면 이전 참조를 함께 복원한다. DB 호환성 문제가 있으면 쓰기를 중지하고 보존한 DB를 검증한 후 복구한다. 내부 `/api/health`의 버전·DB 상태, 대시보드와 데이터소스, 기존 관측·알림을 다시 확인한다.
 
 Alloy에서 사용한 두 로컬 교체 모듈은 Trivy가 업스트림 배포 버전과 동일한 방식으로 식별하기 어려울 수 있음. 두 건의 제거 근거는 스캔 수치와 함께 체크섬으로 고정된 수정, 링크된 모듈 정보, 스캔한 아카이브와 동일한 실행 바이너리를 대조한 결과임.
 
