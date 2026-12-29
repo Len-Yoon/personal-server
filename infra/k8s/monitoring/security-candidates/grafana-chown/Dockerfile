@@ -10,4 +10,5 @@ COPY --from=package /out/bin/busybox.static /bin/chown
 COPY --from=package /out/lib/apk/db/installed /lib/apk/db/installed
 COPY --from=package /etc/alpine-release /etc/alpine-release
 ENV PATH=/bin
+USER 65534:65534
 ENTRYPOINT ["/bin/chown"]

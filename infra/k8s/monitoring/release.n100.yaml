@@ -30,7 +30,7 @@ grafana:
       registry: docker.io
       repository: library/personal-server-grafana-chown
       tag: "1.38.0-r13"
-      sha: a0416a49630848579db89d22ed5b54fa9acf2bf2960468586ff9e7cab4ccd379
+      sha: 6546630e82bd621dd63ec263c04631adb21d3ec1f9c8f45817446879d5d04088
   sidecar:
     resources:
       requests:
