@@ -131,7 +131,8 @@ spec:
         - alert: ObservationArchiveCoveragePartial
           expr: >-
             ((slo_observation_archive_latest_partial == 1)
-             unless on(namespace,pod) (slo_observation_archive_latest_minor_news_gap == 1))
+             unless on(namespace,pod) (slo_observation_archive_latest_minor_news_gap == 1)
+             unless on(namespace,pod) (slo_observation_archive_latest_planned_reboot_gap == 1))
             and on(namespace,pod) (slo_observation_archive_verification_success == 1)
           for: 10m
           labels:
