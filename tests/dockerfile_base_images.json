@@ -46,12 +46,9 @@
     "rancher/mirrored-coredns-coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26"
   ],
   "infra/k8s/monitoring/security-candidates/grafana/Dockerfile": [
-    "grafana/grafana:13.2.7@sha256:6a18782a9a4b67d468f98775c0e8ef6074c1f9f6e2556c3e21f15f326d4bcd79",
+    "grafana/grafana:13.2.9@sha256:cb1a08413deb73d42b7ff6af8850b53f6535b923dfc6e9b30bddb2a839450927",
     "upstream",
-    "golang:1.26.11-alpine@sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38",
-    "upstream",
-    "upstream",
-    "grafana-runtime"
+    "upstream"
   ],
   "infra/k8s/monitoring/security-candidates/kube-state-metrics/Dockerfile": [
     "golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
