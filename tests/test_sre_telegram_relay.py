@@ -3781,6 +3781,11 @@ class IndependentDailyCheckTests(unittest.TestCase):
         self.assertEqual(self.dc.coverage(self.now, values), "minor")
         values["latest_minor_news_gap"] = 0
         self.assertEqual(self.dc.coverage(self.now, values), "partial")
+        values["latest_planned_reboot_gap"] = 1
+        self.assertEqual(self.dc.coverage(self.now, values), "planned_reboot")
+        values["latest_planned_reboot_gap"] = 0
+        self.assertEqual(self.dc.coverage(self.now, values), "partial")
+        values.pop("latest_planned_reboot_gap")
         values["latest_partial"] = 0
         self.assertEqual(self.dc.coverage(self.now, values), "complete")
         values["latest_preserved_day_timestamp_seconds"] -= 86400

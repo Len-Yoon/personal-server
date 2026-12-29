@@ -18,7 +18,7 @@ LABELS = {"relay": "릴레이 응답 실패", "snapshot": "7종 집계 미확인
 
 
 def archive_status(now):
-    query = '{__name__=~"' + PREFIX + '(' + '|'.join(FIELDS) + ')",namespace="monitoring"}'
+    query = '{__name__=~"' + PREFIX + '(' + '|'.join((*FIELDS, "latest_planned_reboot_gap")) + ')",namespace="monitoring"}'
     url = relay.PROMETHEUS_API_URL + "/api/v1/query?" + urlencode({"query": query})
     with urlopen(url, timeout=10) as response:
         obj = json.loads(response.read(16384))
@@ -34,7 +34,9 @@ def archive_status(now):
 
 
 def coverage(now, values):
-    if (values.keys() != set(FIELDS) or values["verification_success"] != 1
+    values = values.copy()
+    planned = values.pop("latest_planned_reboot_gap", 0)
+    if (planned not in (0, 1) or values.keys() != set(FIELDS) or values["verification_success"] != 1
             or not 0 <= now.timestamp() - values["last_verified_timestamp_seconds"] <= 900
             or values["unacknowledged_missing_required_days"] != 0):
         return "unknown"
@@ -44,6 +46,8 @@ def coverage(now, values):
         if latest == expected.timestamp() - 86400 and now < expected + timedelta(days=1, minutes=45):
             return "pending"
         return "unknown"
+    if planned:
+        return "planned_reboot" if (values["latest_partial"], values["latest_minor_news_gap"]) == (1, 0) else "unknown"
     return {(0, 0): "complete", (1, 1): "minor", (1, 0): "partial"}.get(
         (values["latest_partial"], values["latest_minor_news_gap"]), "unknown")
 
