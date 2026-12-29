@@ -50,6 +50,10 @@
     "upstream",
     "upstream"
   ],
+  "infra/k8s/monitoring/security-candidates/grafana-chown/Dockerfile": [
+    "alpine:3.25.1@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1",
+    "scratch"
+  ],
   "infra/k8s/monitoring/security-candidates/kube-state-metrics/Dockerfile": [
     "golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a",
     "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
