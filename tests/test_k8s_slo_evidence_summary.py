@@ -843,6 +843,37 @@ class SloObservationArchiveTests(unittest.TestCase):
         payload['news'] = {'step_seconds': 60, 'queries': queries}
         return payload
 
+    def test_reboot_context_only_counts_unknown_samples_near_boot(self):
+        import gzip
+        import io
+        import runpy
+        diag = runpy.run_path(str(SCRIPT.with_name('slo-observation-reboot.py')))
+        module = self.module()
+        raw = self.news(self.payload(complete=True))
+        start = raw['start']
+        raw['queries']['available']['data']['result'][0]['values'][2][1] = '0'
+        for i in (81, 60, 40):  # Outside, at, and before boot
+            del raw['queries']['desired']['data']['result'][0]['values'][i]
+        del raw['news']['queries']['initialized']['values']['data']['result'][0]['values'][15]
+        _, payload, _ = module.checked_payload(raw, date(2026, 10, 27))
+        capsule = dict(schema_version=1, date='2026-10-26', payload=payload,
+                       payload_sha256=module.digest(module.canonical(payload)))
+        stream = lambda: io.BytesIO(gzip.compress(module.canonical(capsule)))
+        report = diag['diagnose'](stream(), start + 900, date(2026, 10, 27))
+        self.assertEqual(report['replicas']['near_boot'], 2)
+        self.assertEqual(report['replicas']['other'], 1)
+        self.assertEqual(report['replica_bad'], 1)
+        self.assertEqual(report['news']['near_boot'], 1)
+        self.assertIn('09:10:00+09:00', report['replicas']['first_near_kst'])
+        self.assertNotIn('private', str(report))
+        self.assertEqual(diag['diagnose'](stream(), start + 90000, date(2026, 10, 27))['news']['other'], 1)
+        capsule['payload_sha256'] = '0' * 64
+        with self.assertRaises(ValueError):
+            diag['diagnose'](stream(), start + 900, date(2026, 10, 27))
+        with self.assertRaises(ValueError):
+            diag['diagnose'](io.BytesIO(gzip.compress(b'x' * (module.LIMIT + 1))),
+                             start, date(2026, 10, 27))
+
     def test_news_archive_preserves_all_rotated_origins_and_keeps_overlap_unknown(self):
         module = self.module()
         payload = self.news(self.payload(), complete=False)
