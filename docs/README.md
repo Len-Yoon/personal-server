@@ -2,7 +2,7 @@
 
 ## 현재 운영 기준
 
-[운영 구조와 화면 출처](images/README.md) · [Windows 노트북에서 개발하기](n100-remote-development.md) · [12월 운영 검증](operations-reference.md#운영-상태-확인-기록)
+[운영 구조와 화면 출처](images/README.md) · [Windows 노트북에서 개발하기](n100-remote-development.md) · [운영 상태 점검](operations-reference.md#운영-상태-확인-기록)
 
 | 문서 | 내용 |
 |---|---|

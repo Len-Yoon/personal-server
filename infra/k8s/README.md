@@ -57,7 +57,7 @@ python3 infra/k8s/tools/service-pvc-backup-production-state.py --check
 
 별도05:30 차량 timer는해제했고02:30 기존timer만 백업을 시작함. 차량 보관 정리·5분 누락 감지와 인증 관리자 상태도 운영 적용됨. [현재 백업 안내](../../docs/operations-reference.md#차량-db-백업과-자동-보관)를 참조함.
 
-맥 저장소의 [순차 백업 설계](../../docs/superpowers/specs/2026-09-29-sequential-night-backup-design.md)는 네 백업을 서울 시각 02:30에 Portal → Book Memo → YouTube Memo → News Hub 수집기 순서로 실행하도록 정의함. 앞 Job의 최종 종료를 확인한 직후 다음 Job을 시작하며, 실패해도 최종 종료가 확인되면 다음 백업을 시도함. 종료 상태가 불명확하면 중복 백업을 피하기 위해 중단함. 네 개별 CronJob은 중지하고 기존 jobTemplate을 순차 실행에 재사용함. Portal 증거 export·SystemAgent 최신 판정, 잠금 해제·writer 복귀도 확인함. [정책·이미지·정기 검증](../../docs/reviews/20261009_백업보관정책_보완.md)을 따름.
+[순차 백업 설계](../../docs/superpowers/specs/2026-09-29-sequential-night-backup-design.md)는 네 백업을 서울 시각 02:30에 Portal → Book Memo → YouTube Memo → News Hub 수집기 순서로 실행하도록 정의함. 앞 Job의 최종 종료를 확인한 직후 다음 Job을 시작하며, 실패해도 최종 종료가 확인되면 다음 백업을 시도함. 종료 상태가 불명확하면 중복 백업을 피하기 위해 중단함. 네 개별 CronJob은 중지하고 기존 jobTemplate을 순차 실행에 재사용함. Portal 증거 export·SystemAgent 최신 판정, 잠금 해제·writer 복귀도 확인함. [정책·이미지·정기 검증](../../docs/reviews/20261009_백업보관정책_보완.md)을 따름.
 
 아래 명령은 신규 환경의 전환·재설치 참고이며 이미 활성화된 현재 운영에 반복 실행하지 않음. 운영 전환에는 Relay의 순차 실행 상태 감시 적용, 기존 네 CronJob 중지, `pvc-backup-sequence-state` ConfigMap 최초 생성, N100 사용자 systemd 단위 설치·활성화가 필요함. 상태 ConfigMap은 한 번 생성한 뒤 다시 manifest로 적용하면 기존 실행 기록이 초기화될 수 있으므로 재적용하지 않음. 기존 Book·YouTube·Crawler 목표는 위 전용 도구로 제한 적용함. Portal은 현재 CronJob의 UID·resourceVersion·기존 schedule·jobTemplate을 읽기 전용으로 확인한 뒤, UID·resourceVersion 일치 조건의 JSON patch로 `startingDeadlineSeconds: 300`과 `suspend: true`만 변경함. 기존 active Job이 없고 writer·잠금 상태가 정상인지 먼저 확인하며 설치용 전체 manifest는 재적용하지 않음. installer의 `--preflight`는 사용자 systemd·linger·K3s 접근을 확인함. `--activate`는 네 CronJob 중지·시작 마감 300초·기존 Portal timer 및 service 비활성·활성 백업 Job 부재·현재 네 백업 템플릿의 보안 계약·호스트 잠금 획득 가능성을 확인한 뒤 timer를 켬.
 
@@ -99,7 +99,7 @@ bash infra/k8s/tools/monitoring-verify.sh
 
 ### 대시보드를 보존하는 Helm 렌더·업그레이드
 
-2026-12-08 운영 확인 기준 `monitoring`의 `personal-server-monitoring` 릴리스는 차트 `94.5.0`, 리비전 `11`을 운영함. 복귀용 리비전은 `9`(`88.6.1`)와 `10`(`94.5.0`)임. Operator와 Prometheus·Alertmanager 설정 리로더는 각각 `v0.95.2`임. Portal·Book·YouTube·Crawler 앱과 별도 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리함.
+`monitoring`의 `personal-server-monitoring` 릴리스는 변경 전 Helm 이력에서 현재 리비전과 복구할 리비전을 확인합니다. Portal·Book·YouTube·Crawler 앱과 WSL 수집 자원, Portal 대시보드 2개는 Git YAML로 관리합니다.
 
 Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-install.sh --render` 또는 `--render-upgrade`로 설치/업그레이드용 렌더를 검증함. 후자는 `--is-upgrade`를 사용하지만 운영의 저장된 values를 읽지 않는 오프라인 렌더임. stdout은 Secret을 포함할 수 있는 전체 YAML이고 성공 상태는 stderr이므로 Git·공유 로그에 남기지 않음.
 
@@ -107,13 +107,13 @@ Helm 3와 Python 3/PyYAML이 필요함. 저장소 루트에서 `monitoring-insta
 
 업그레이드는 고정 SHA-256의 차트 패키지에서 CRD 10종을 읽고 Helm과 CRD 서버 dry-run을 통과한 뒤 CRD → Helm 순서로 진행함. 초기 Helm이 소유한 두 버전 주석과 CRD 버전 정의만 검토된 소유권 충돌로 처리함. 운영 Prometheus의 control-plane 수집은 kubelet이 회전하는 토큰을 사용하며 admission 인증서 Secret은 기존 형식을 유지함. Telegram 설치 도구의 적용은 대상 차트가 이미 배포된 경우에만 허용함. [업스트림 업그레이드 문서](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-94.5.0/charts/kube-prometheus-stack/UPGRADE.md)
 
-Helm 서버 dry-run은 대시보드 후처리기에 원래 렌더 입력을 전달하고 명령 출력과 오류를 폐기함. 실패는 고정 상태 메시지로 기록하며 CRD 갱신 전에 중단함. [사전 검사 수정 PR #743](https://github.com/Len-Yoon/personal-server/pull/743)
+Helm 서버 dry-run은 대시보드 후처리기에 원래 렌더 입력을 전달하고 명령 출력과 오류를 폐기함. 실패는 고정 상태 메시지로 기록하며 CRD 갱신 전에 중단함.
 
-차트나 CRD를 갱신하는 Helm 변경은 이 경로를 사용함. 대시보드 보존에는 post-renderer가 필요함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함. 리비전 11은 같은 차트에서 서버 사전 검사로 사이드카 이미지 참조 2개만 달라짐을 확인한 뒤 CRD와 차트 hook 실행을 건너뛰고 적용함. [Grafana 사이드카 변경](https://github.com/Len-Yoon/personal-server/pull/747) · [운영 확인](https://github.com/Len-Yoon/personal-server/pull/748)
+차트나 CRD를 갱신하는 Helm 변경은 이 경로를 사용함. 대시보드 보존에는 post-renderer가 필요함. 다른 차트 버전·대시보드 원본·release profile이면 검사를 중단하며, 차트 pin과 원본/결과 정책을 함께 검토·검증해야 함.
 
 운영 업그레이드 전에는 실제 저장 values와 최종 manifest 차이, 현재 대시보드 19개 원본과 검증된 복구 revision을 준비함. 과거 Helm revision은 수동 수정 이전 manifest일 수 있음. 실패하면 CRD와 Helm의 실제 상태를 각각 조회하고, 이전 Helm revision으로 복구할 경우에도 새 CRD 위의 호환성을 확인함. Helm 롤백은 CRD를 복구하지 않음. 업그레이드 후에는 기존 PVC와 수집 대상, 규칙 평가, Alertmanager·Relay를 통한 알림 전달을 대조함. [구현 검증](../../docs/20261102_Grafana_Helm지속성_검증.md)과 [revision 7 운영 기록](../../docs/20261102_Grafana_Helm운영검증.md)을 참조함.
 
-2026-12-07에는 과거 리비전 1~8과 사용처가 없는 Alertmanager `v0.34.0`, Node Exporter `v1.12.1-distroless`, Prometheus `v3.14.0-distroless` 및 각 이미지 별칭을 정리함. 복귀용 리비전 9의 manifest와 hooks에 필요한 Operator·리로더 `v0.93.1`과 인증서 생성기 `1.8.8`은 보존함. 정리 직후 리비전 9·10 기록과 이미지 참조, 기존 Pod·PVC·과거 시계열이 유지됐고 재부팅 없이 수집 대상 18개와 규칙 224개의 정상 상태를 확인함.
+복구할 리비전의 manifest와 hooks에서 참조하는 이미지와 별칭은 정리 대상에서 제외합니다.
 
 ## metrics-server 이미지 유지와 복구
 
@@ -259,7 +259,7 @@ Portal 증거는 기본 24시간이며 다음 일일 실행과 완료 여유까�
 
 ## 일별 SLO 증적
 
-`slo-daily-evidence` CronJob은 서울 기준 매일 02:15에 실행하도록 정의됨. 당일 증적은 `ok`로 검증됐음. [SLO 원인 분석](../../docs/reviews/20260921_SLO증적실패_원인분석.md)과 [운영 적용 검증 결과](../../docs/reviews/20260922_뉴스_SLO_운영적용_검증결과.md)를 참조함. `monitoring/slo-daily-evidence` ConfigMap의 `records.json`에 날짜별 검증 기록을 최대 30건 보관함. 같은 날짜의 재수집은 해당 기록을 교체함. Prometheus retention은 변경하지 않으며, 결측·질의 오류는 `unobservable`로 기록하고 Job이 실패함. 공개 health 비-200은 `failed`로 기록하며 관측 자체가 성공했다면 Job 실패로 취급하지 않음.
+`slo-daily-evidence` CronJob은 서울 기준 매일 02:15에 실행하도록 정의됨. 정상 결과는 `ok`로 기록함. `monitoring/slo-daily-evidence` ConfigMap의 `records.json`에 날짜별 검증 기록을 최대 30건 보관함. 같은 날짜의 재수집은 해당 기록을 교체함. Prometheus retention은 변경하지 않으며, 결측·질의 오류는 `unobservable`로 기록하고 Job이 실패함. 공개 health 비-200은 `failed`로 기록하며 관측 자체가 성공했다면 Job 실패로 취급하지 않음.
 
 [사전검토](../../docs/reviews/20260928_Book_SLO_뉴스백업_운영반영_사전검토.md)의 새 이미지는 앞으로 공개 health의 비-200 상태 코드만 Job 로그에 남기며, 기존 판정과 증적은 바꾸지 않음. 과거 실패 원인은 확인 필요임.
 
@@ -270,7 +270,7 @@ kubectl --context <조회용-컨텍스트> -n monitoring get configmap slo-daily
   python3 infra/k8s/tools/slo-evidence-summary.py --input /dev/stdin --end-date YYYY-MM-DD --period-status
 ```
 
-2026-12-06 기준 최근 30일에 23일 기록이 있었고 11-20~11-26의 7일은 기록이 없었음. 기록이 있는 날 중 1일은 부분 수집이었음. 이 증적은 일일 점검 건수이며 전체 구간 가동률은 별도 시계열로 계산함.
+일일 점검 건수와 부분 수집 여부를 확인합니다. 전체 구간 가동률은 별도 시계열로 계산합니다.
 
 실행 권한은 고정 증적 ConfigMap의 `get`, `patch`로 제한함. CronJob은 동시 실행 금지, 재시도 없음, 최대 180초 실행, non-root, read-only root filesystem, capability 전체 제거 및 크기가 제한된 `/tmp`만 사용함. Secret·PVC·host volume을 mount하지 않으며 Portal·K3s 복구 또는 배포 차단을 수행하지 않음.
 

@@ -22,7 +22,7 @@
 
 ## 2026-12-04 서비스 화면
 
-아래는 12월 초 운영 촬영본입니다. 현재 관리자 수치나 복구 성공 여부는 [운영 증적](../operations-reference.md#운영-상태-확인-기록)에서 별도로 확인합니다.
+현재 관리자 수치와 복원 결과는 [운영 점검 절차](../operations-reference.md#운영-상태-확인-기록)에 따라 별도로 확인합니다.
 
 - [도서 검색](current/books.png) · [목차 미리보기](current/books-toc.png) · [영상 등록](current/youtube.png)
 - [촬영용 PDF 미리보기](current/files-preview.png)
