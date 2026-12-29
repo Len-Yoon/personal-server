@@ -1,0 +1,64 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: check-continuity
+  namespace: monitoring
+  labels:
+    release: personal-server-monitoring
+spec:
+  groups:
+    - name: monitoring.check-continuity
+      rules:
+        # Latest due start = floor((UTC + 9h - KST start - allowed delay) / day)
+        # * day - 9h + KST start. Absent CronJobs or missing metrics also alert.
+        # First valid 04:20 schedule after the change, plus 3600s + 300s grace.
+        - alert: BackupNotificationCheckMissing
+          expr: |
+            (vector(time()) >= 1798575900)
+            unless on() (
+              (kube_cronjob_status_last_schedule_time{job="kube-state-metrics",namespace="monitoring",cronjob="backup-notification-check"}
+                >= time() - ((time() + 12900) % 86400) - 3900)
+              and on(namespace, cronjob)
+              (kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="monitoring",cronjob="backup-notification-check"}
+                >= time() - ((time() + 12900) % 86400) - 3900)
+            )
+          for: 5m
+          labels:
+            namespace: monitoring
+            cronjob: backup-notification-check
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: 새벽 백업 자동 점검 성공 기록 누락
+            description: 04:20 KST 점검의 예약·성공 기록이 05:25까지 확인되지 않았습니다. Job 상태와 kube-state-metrics를 확인하세요.
+        # A partial archive is a real run. Coverage and job failure alerts are separate.
+        - alert: ObservationArchiveRunMissing
+          expr: |
+            vector(1) unless on() (
+              kube_cronjob_status_last_schedule_time{job="kube-state-metrics",namespace="monitoring",cronjob="slo-observation-archive"}
+              >= time() - ((time() - 2580) % 86400) - 1980
+            )
+          for: 5m
+          labels:
+            namespace: monitoring
+            cronjob: slo-observation-archive
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: 관측 원본 보존 실행 기록 누락
+            description: 09:10 KST 관측 작업의 예약 실행이 09:43까지 확인되지 않았습니다. CronJob과 kube-state-metrics를 확인하세요.
+        - alert: DailyEvidenceRunMissing
+          expr: |
+            vector(1) unless on() (
+              kube_cronjob_status_last_schedule_time{job="kube-state-metrics",namespace="monitoring",cronjob="slo-daily-evidence"}
+              >= time() - ((time() + 23520) % 86400) - 780
+            )
+          for: 5m
+          labels:
+            namespace: monitoring
+            cronjob: slo-daily-evidence
+            severity: warning
+            sre_telegram: "true"
+          annotations:
+            summary: 일일 관측 요약 실행 기록 누락
+            description: 02:15 KST 요약 작업의 예약 실행이 02:28까지 확인되지 않았습니다. CronJob과 kube-state-metrics를 확인하세요.

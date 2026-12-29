@@ -821,3 +821,113 @@ class Mt4StandaloneAppTests(unittest.TestCase):
         for stamp in ("2026-11-01 01:30:00", "2026-03-08 02:30:00"):
             with self.subTest(stamp=stamp), self.assertRaises(uploader["RetryableUploadError"]):
                 uploader["broker_time_to_utc"](stamp, zone)
+
+
+class CollectorStartupTests(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        import os
+        from pathlib import Path
+        import sys
+        from unittest.mock import patch
+
+        tools = Path(__file__).resolve().parents[1] / "trade-results/tools/mt4"
+        spec = importlib.util.spec_from_file_location("collector", tools / "launch.py")
+        self.collector = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(tools), *sys.path]), patch.dict(sys.modules):
+            spec.loader.exec_module(self.collector)
+        self.enterContext(patch.dict(os.environ, {
+            "MT4_SERVER_OFFSET": "+00:00", "MT4_IMPORT_TOKEN": "x" * 32, "TRADE_RESULTS_ACCOUNT": "1",
+        }, clear=True))
+        self.snapshot = self.enterContext(patch.object(
+            self.collector, "snapshot_with_metadata", return_value=(b"rows", 2, 42)))
+        self.upload = self.enterContext(patch.object(self.collector, "upload", return_value=(2, 2, 0)))
+        self.factory = self.enterContext(patch("urllib.request.build_opener"))
+        self.probe = self.factory.return_value.open
+        self.now = 0
+
+    def _clock(self):
+        from unittest.mock import patch
+        clock = self.enterContext(patch.object(self.collector, "time"))
+        clock.monotonic.side_effect = lambda: self.now
+        clock.sleep.side_effect = lambda seconds: setattr(self, "now", self.now + seconds)
+
+    @staticmethod
+    def _response(body=b'{"service":"trade-results","status":"ready"}'):
+        from unittest.mock import MagicMock
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = body
+        return response
+
+    def test_boot_waits_for_service_before_reading_csv_and_uploads_once(self):
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+
+        self._clock()
+        self.probe.side_effect = [
+            ConnectionRefusedError(), HTTPError("internal", 503, "", {}, None),
+            *[TimeoutError() for _ in range(6)], self._response(),
+        ]
+        self.snapshot.side_effect = lambda path: (b"rows", 2, self.now)
+        with patch("builtins.print"):
+            self.collector.main()
+        self.assertEqual(self.now, 16)
+        self.snapshot.assert_called_once()
+        self.upload.assert_called_once_with(
+            "http://trade-results.personal-server.svc.cluster.local:8004/trades/import",
+            b"rows", "+00:00", "x" * 32, "1", 2, source_updated_at=16)
+        proxy, redirect = self.factory.call_args.args
+        self.assertEqual(proxy.proxies, {})
+        self.assertIsInstance(redirect, self.collector.NoRedirect)
+        for call in self.probe.call_args_list:
+            self.assertEqual(call.args, ("http://trade-results.personal-server.svc.cluster.local:8004/ready",))
+            self.assertLessEqual(call.kwargs["timeout"], 1)
+
+    def test_exhausted_readiness_budget_never_uploads(self):
+        self._clock()
+        self.probe.side_effect = TimeoutError()
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.collector.main()
+        self.assertEqual(self.probe.call_count, 10)
+        self.assertLessEqual(self.now, 20)
+        self.snapshot.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_slow_response_after_deadline_cannot_start_a_write(self):
+        self._clock()
+
+        def late(*args, **kwargs):
+            self.now += 21
+            return self._response()
+
+        self.probe.side_effect = late
+        with self.assertRaisesRegex(SystemExit, "not ready"):
+            self.collector.main()
+        self.probe.assert_called_once()
+        self.snapshot.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_redirect_auth_failure_or_wrong_service_stops_immediately(self):
+        from urllib.error import HTTPError
+
+        self._clock()
+        for result in [HTTPError("internal", 302, "", {}, None), HTTPError("internal", 401, "", {}, None),
+                       self._response(b'{"service":"other","status":"ready"}'), self._response(b"invalid")]:
+            with self.subTest(result=result):
+                self.probe.side_effect = [result]
+                with self.assertRaises(SystemExit):
+                    self.collector.main()
+        self.assertEqual(self.now, 0)
+        self.snapshot.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_post_failure_is_not_retried(self):
+        self._clock()
+        self.probe.return_value = self._response()
+        self.upload.side_effect = self.collector.UploadError("delivery unknown")
+        with self.assertRaisesRegex(SystemExit, "delivery unknown"):
+            self.collector.main()
+        self.probe.assert_called_once()
+        self.upload.assert_called_once()

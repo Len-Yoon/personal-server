@@ -306,6 +306,23 @@ class HelmDashboardPostRendererTests(unittest.TestCase):
         import yaml
         return yaml.safe_dump_all(cms, allow_unicode=True, sort_keys=False).encode()
 
+    def test_reviewed_job_failure_rule_only_and_refuse_drift(self):
+        targets, cms = self.fixture()
+        rule = {"alert": "KubeJobFailed", "for": "15m", "labels": {"severity": "warning"},
+                "expr": 'kube_job_failed{job="kube-state-metrics", namespace=~".*"}  > 0'}
+        manifest = {"apiVersion": "monitoring.coreos.com/v1", "kind": "PrometheusRule",
+                    "metadata": {"namespace": "monitoring", "name": "personal-server-monitoring-kubernetes-apps",
+                                 "labels": cms[0]["metadata"]["labels"]},
+                    "spec": {"groups": [{"rules": [{"alert": "Other", "expr": "vector(1)"}, rule]}]}}
+        with patch.object(self.module, "TARGETS", targets):
+            result = self.post.render(self.encoded(cms + [manifest]))
+            self.assertEqual(self.post.render(result), result)
+            rule["expr"] = (DASHBOARD.parent / "job-failure.promql").read_text().strip()
+            self.assertEqual(list(yaml.safe_load_all(result))[-1], manifest)
+            rule["expr"] = "vector(0)"
+            with self.assertRaises(ValueError):
+                self.post.render(self.encoded(cms + [manifest]))
+
     def test_only_allowlisted_scalars_change_and_helm_subset_is_idempotent(self):
         import yaml
         targets, cms = self.fixture()

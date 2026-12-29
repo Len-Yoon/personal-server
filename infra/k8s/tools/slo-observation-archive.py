@@ -144,7 +144,7 @@ def search_block(block, start, *, stored=False):
                         'semantics': 'raw_counter_and_source_timestamp_samples_not_period_slo'}
 
 
-def news_block(block, start, *, stored=False):
+def news_block(block, start, *, stored=False, gaps=None):
     """Preserve gauges; coverage describes source samples, never news SLO state."""
     if (not isinstance(block, dict) or set(block) != {'step_seconds', 'queries'}
             or type(block['step_seconds']) is not int or block['step_seconds'] != 60
@@ -227,6 +227,8 @@ def news_block(block, start, *, stored=False):
             reason = ('nonfinite' if any(not math.isfinite(v) for v in values) else
                       'future_timestamp' if min(ages) < 0 else 'stale' if max(ages) > 60 else None)
         if reason:
+            if gaps is not None:
+                gaps.append(start + index * 60)
             reasons[reason] += 1
         else:
             observed += 1

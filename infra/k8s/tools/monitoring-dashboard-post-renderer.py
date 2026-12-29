@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Apply reviewed dashboard data to Helm's manifest stream, entirely in memory.
+"""Apply reviewed dashboards and job failure policy to Helm's manifest stream, entirely in memory.
 
-Only allowlisted ConfigMap data scalar spans are replaced. All other input bytes,
+Only approved dashboard scalars and the KubeJobFailed expression change. All other input bytes,
 including Secrets, annotations, comments and document separators, are preserved.
 No manifest content or parser exceptions may be printed on failure.
 Git preserves LF here so WSL can execute the shebang after a Windows checkout.
@@ -50,6 +50,30 @@ def field(node: MappingNode, name: str):
     if len(matches) != 1:
         raise ValueError("missing_or_duplicate_field")
     return matches[0]
+
+
+def job_failure_span(document, node, source):
+    metadata = document["metadata"]
+    labels = metadata.get("labels", {})
+    release = "personal-server-monitoring"
+    if (document["apiVersion"] != "monitoring.coreos.com/v1"
+            or metadata.get("namespace") != "monitoring"
+            or labels.get("release") != release
+            or labels.get("app.kubernetes.io/instance") != release
+            or labels.get("app.kubernetes.io/managed-by") != "Helm"
+            or labels.get("chart") not in {"kube-prometheus-stack-88.6.1", "kube-prometheus-stack-94.5.0"}):
+        raise ValueError("unexpected_rule_owner")
+    (i, j, rule), = [(i, j, rule) for i, group in enumerate(document["spec"]["groups"])
+                    for j, rule in enumerate(group["rules"]) if rule.get("alert") == "KubeJobFailed"]
+    desired = (Path(__file__).parents[1] / "monitoring/job-failure.promql").read_text().strip()
+    original = 'kube_job_failed{job="kube-state-metrics", namespace=~".*"} > 0'
+    if (not desired or rule.get("for") != "15m" or rule.get("labels") != {"severity": "warning"}
+            or (rule["expr"] != desired and " ".join(rule["expr"].split()) != original)):
+        raise ValueError("unexpected_job_failure_policy")
+    group = field(field(node, "spec"), "groups").value[i]
+    expr = field(field(group, "rules").value[j], "expr")
+    start, end = expr.start_mark.index, expr.end_mark.index
+    return start, end, json.dumps(desired) + ("\n" if source[start:end].endswith("\n") else "")
 
 
 def render(raw: bytes) -> bytes:
@@ -103,6 +127,12 @@ def render(raw: bytes) -> bytes:
     plan = renderer.build_plan(configmaps, helm_rendered=True)
     replacements = {(entry["name"], entry["key"]): entry["after"] for entry in plan}
     spans = []
+    rules = [(doc, node) for doc, node in zip(documents, nodes)
+             if doc["kind"] == "PrometheusRule"
+             and doc["metadata"].get("name") == "personal-server-monitoring-kubernetes-apps"]
+    if rules:
+        (doc, node), = rules
+        spans.append(job_failure_span(doc, node, source))
     for document, node in zip(documents, nodes):
         if document["kind"] != "ConfigMap":
             continue

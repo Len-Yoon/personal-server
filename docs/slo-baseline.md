@@ -226,6 +226,33 @@ sudo -n k3s kubectl get jobs,pods -A -o json | python3 infra/k8s/tools/slo-job-s
 - 후속 실행 중, 시간 정보 부족, 수동 Job, CronJob 재생성 등은 `unresolved`로 남김. 서비스 장애 여부는 외부 health와 개별 로그로 확인함. 목록에 없는 실행이나 일정 누락은 이 도구로 판정할 수 없음. 도구 종료 코드는 미해결 건이 있으면 2, 입력 오류는 1, 그 외에는 0임.
 - `monitoring/slo-observation-archive`의 실패 Job에 UID로 연결된 유일한 실패 Pod에서 `archive` 컨테이너 종료 코드 2가 확인되면 `partial`로 구분함. 코드 1이나 Pod 증거 부족은 `failed`로 유지함. 원본 로그의 UTC 날짜·요약·해시와 파일 검증 결과를 대조함. 전원 중단 등 원인은 별도 기록으로 확인하며 결측을 0이나 정상으로 채우지 않음.
 
+### 정기 실행 누락과 보존된 실패 이력
+
+[실행 누락 경보](../infra/k8s/monitoring/check-continuity.yaml)는 KST 기준으로 각 기한이 지난 뒤에도 5분간 증거가 없으면 Telegram으로 알립니다. 예약 작업 삭제, 일시 중지, kube-state-metrics 수집 장애도 점검합니다. 기존 릴레이는 미등록 경보를 `운영 상태 경고`로 표시합니다. Prometheus에서 `ALERTS{alertstate="firing",namespace="monitoring",cronjob!=""}`의 `cronjob`과 경보 설명을 확인합니다.
+
+| 작업 | 예약 | 확인 기한 | 필요한 증거 |
+|---|---|---|---|
+| `slo-daily-evidence` | 02:15 | 02:28 | 당일 예약 실행 |
+| `backup-notification-check` | 04:20 | 05:25 | 당일 예약 실행 및 점검 프로세스 성공 |
+| `slo-observation-archive` | 09:10 | 09:43 | 당일 예약 실행 |
+
+점검 성공은 백업 자체의 성공과 구분합니다. 관측 결측을 발견한 작업도 실행 이력은 남습니다. 실제 결과는 개별 경보와 원본으로 확인합니다. 일정 변경 시 `startingDeadlineSeconds`와 `activeDeadlineSeconds`를 합한 유예 시간, 첫 유효 기한과 테스트를 함께 조정합니다.
+
+Helm 설치·갱신 시 [후처리기](../infra/k8s/tools/monitoring-dashboard-post-renderer.py)는 기존 `KubeJobFailed`의 [조건식](../infra/k8s/monitoring/job-failure.promql)만 교체하고 15분 대기와 경고 등급을 유지합니다. 위 세 작업과 `personal-server/trade-results-uploader`에 한해 동시 실행 금지(`Forbid`), 같은 namespace·CronJob 소유자 이름, 현재 CronJob 생성 이후의 실패 Job, 그보다 늦게 생성된 성공 Job이 모두 확인되면 이전 실패 경보를 해제합니다. Prometheus에서 소유자 UID와 실패 전환 시각은 확인할 수 없어 재생성·수동 실행이 의심되면 위 `slo-job-status.py`로 대조합니다. 과거 실패 기록과 원본은 남깁니다.
+
+### 재기동과 결측 시각 대조
+
+N100의 WSL에서 `day`에 보존 파일의 UTC 날짜를 지정해 실행합니다.
+
+```bash
+set -o pipefail
+day=$(date -u -d yesterday +%F)
+sudo -n k3s kubectl -n monitoring exec deploy/slo-observation-health -- cat "/archive/observations/$day.json.gz" |
+  python3 -IB infra/k8s/tools/slo-observation-reboot.py
+```
+
+원본 해시와 구조를 확인한 뒤 복제본·뉴스 결측을 최근 WSL 커널 부팅 전후 5분(`near_boot`)과 그 밖의 시점(`other`)으로 나눕니다. 겹친 구간의 첫 시각과 마지막 시각은 KST로 표시합니다. 이전 부팅이나 Windows 재시작 여부는 별도 이벤트 로그로 확인합니다. 시간 일치만으로 원인을 확정하거나 결측을 정상으로 바꾸지 않습니다.
+
 읽기 전용 검증기는 검증한 최신 보존 파일에 대해 `slo_observation_archive_latest_partial`을 제공함. 같은 접두사의 `latest_replica_unknown_samples`, `latest_search_unobserved`, `latest_news_unobserved`로 누락 범위를 구분함. 검색은 기존 시계열 보존 기준을 사용함. 구형 파일의 미수집 블록도 미관측으로 표시하며 파일이 없으면 최신 지표를 내보내지 않음.
 
 매일 09:10 KST에 전날 UTC 기준 1,440개의 뉴스 관측 시점을 검증합니다. `ObservationArchiveCoveragePartial`은 검증 성공 상태에서 최신 파일의 경고 조건이 10분 지속되면 발생합니다.

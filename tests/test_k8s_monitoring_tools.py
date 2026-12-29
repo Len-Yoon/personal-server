@@ -1127,3 +1127,112 @@ class OpsImagesTest(unittest.TestCase):
             self.assertEqual(result["unassessed"], 3)
             self.assertEqual(result["images"]["a"]["reason"], "large_image")
             self.assertEqual(result["images"]["c"]["reason"], "pressure")
+
+class ImageAuditTest(unittest.TestCase):
+    def setUp(self):
+        import runpy
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.a = runpy.run_path(str(TOOLS / "ops_image_audit.py"))["main"].__globals__
+        self.a.update(STATE=self.root, CACHE=self.root / "sbom")
+        self.a["CACHE"].mkdir()
+        self.ops = self.a["OPS"]
+        self.key = "k3s/sha256:" + "a" * 64
+        self.ref = "repo@" + self.key.split("/")[1]
+
+    def test_throttle_limits_and_fail_closed(self):
+        import io
+        from unittest.mock import Mock
+        sleep = Mock()
+        with patch("time.sleep", sleep):
+            dst = io.BytesIO()
+            self.a["paced_copy"](io.BytesIO(b"abc"), dst, 3)
+            sleep.assert_called_once_with(3 / (8 * 1024 ** 2))
+            for length in (2, 4):
+                with self.assertRaises(ValueError):
+                    self.a["paced_copy"](io.BytesIO(b"abc"), io.BytesIO(), length)
+            self.a["guard"] = Mock(side_effect=self.a["Busy"])
+            with self.assertRaises(self.a["Busy"]):
+                self.a["wait_for_quiet"]()
+        self.assertIn("--cpus=0.5", self.a["RUN"])
+        self.assertIn("--memory=768m", self.a["RUN"])
+
+    def test_checked_inventory_and_cache_rebuild(self):
+        from unittest.mock import Mock
+        bom = {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:pypi/p@1", "version": "1"}]}
+        sample = self.root / "sample"
+        sample.write_text(json.dumps(bom))
+        run = self.a["run"] = Mock(return_value=sample)
+        with self.assertRaises(ValueError):
+            self.a["packages"](self.key, "repo:tag")
+        run.assert_not_called()
+        target = self.a["packages"](self.key, self.ref)
+        self.assertIn("--network=none", run.call_args.args[0])
+        self.assertNotIn("docker.sock", str(run.call_args))
+        self.assertEqual(target, self.a["packages"](self.key, self.ref))
+        self.assertEqual(run.call_count, 2)
+        target.write_text("{}")
+        self.a["packages"](self.key, self.ref)
+        target.with_suffix(".sha256").unlink()
+        self.a["packages"](self.key, self.ref)
+        self.assertEqual(run.call_count, 6)
+        self.assertEqual(target.stat().st_mode & 0o077, 0)
+        self.assertNotEqual(target, self.a["cache_path"](self.key.replace("k3s/", "docker/")))
+
+    def test_cache_scan_incomplete_and_counts(self):
+        from unittest.mock import Mock
+        sample = self.root / "sample"
+        run = self.a["run"] = Mock(return_value=sample)
+        self.assertTrue(self.a["assess"](None)["unassessed"])
+        sample.write_text('{"Results":[]}')
+        self.assertTrue(self.a["assess"](sample)["unassessed"])
+        sample.write_text(json.dumps(dict(SchemaVersion=2, Results=[
+            dict(Packages=[{}], Vulnerabilities=[dict(Severity="HIGH")])])))
+        self.assertEqual(self.a["assess"](sample), {"HIGH": 1, "CRITICAL": 0})
+        self.assertIn("--network=none", run.call_args.args[0])
+
+    def test_database_rollover_and_incomplete_input(self):
+        import hashlib
+        import io
+        import tarfile
+        from unittest.mock import Mock
+        db = self.root / "db/db"
+        db.mkdir(parents=True)
+        (db / "trivy.db").write_bytes(b"old")
+        stamp = datetime.now(timezone.utc).isoformat()
+        for unsafe in (True, False):
+            buf = io.BytesIO()
+            with tarfile.open(mode="w:gz", fileobj=buf) as arc:
+                for name, data in [("metadata.json", json.dumps({"UpdatedAt": stamp}).encode()),
+                                   ("../bad" if unsafe else "trivy.db", b"new")]:
+                    member = tarfile.TarInfo(name)
+                    member.size = len(data)
+                    arc.addfile(member, io.BytesIO(data))
+            raw = buf.getvalue()
+            manifest = {"layers": [{"digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+                                    "mediaType": "application/vnd.aquasec.trivy.db.layer.v1.tar+gzip",
+                                    "size": len(raw)}]}
+            self.a.update(urlopen=Mock(side_effect=[io.BytesIO(json.dumps(manifest).encode()), io.BytesIO(raw)]),
+                          wait_for_quiet=Mock())
+            if unsafe:
+                with self.assertRaises(ValueError):
+                    self.a["refresh"]()
+                self.assertEqual((db / "trivy.db").read_bytes(), b"old")
+            else:
+                self.assertEqual(self.a["refresh"](), stamp)
+                self.assertEqual(self.a["refresh"](), stamp)
+                self.assertEqual((db / "trivy.db").read_bytes(), b"new")
+
+    def test_defer_and_inventory_change_never_pass(self):
+        from unittest.mock import Mock
+        start = ({self.key: self.ref}, 0)
+        self.ops["inventory"] = Mock(side_effect=[start, start, ({}, 0)])
+        self.a.update(packages=Mock(), refresh=lambda: "stamp", assess=lambda _: {"HIGH": 0, "CRITICAL": 0},
+                      wait_for_quiet=Mock(side_effect=[self.a["Busy"], None]))
+        with patch("time.sleep"):
+            self.assertEqual(self.a["audit"](), 2)
+            self.a["packages"].assert_not_called()
+            self.assertTrue(json.loads((self.root / "images.json").read_text())["deferred"])
+            self.assertEqual(self.a["audit"](), 2)
+            self.assertTrue(json.loads((self.root / "images.json").read_text())["inventory_changed"])
