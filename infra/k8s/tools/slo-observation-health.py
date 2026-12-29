@@ -31,7 +31,8 @@ FIELDS = frozenset(('present_days', 'stored_bytes', 'filesystem_available_bytes'
                     'search_series_unobserved_days', 'news_series_unobserved_days', 'required_days',
                     'missing_required_days', 'unacknowledged_missing_required_days'))
 LATEST_FIELDS = frozenset(('latest_partial', 'latest_replica_unknown_samples',
-                           'latest_search_unobserved', 'latest_news_unobserved', 'latest_minor_news_gap'))
+                           'latest_search_unobserved', 'latest_news_unobserved', 'latest_minor_news_gap',
+                           'latest_planned_reboot_gap'))
 
 
 def latest_coverage(rows):
@@ -41,7 +42,8 @@ def latest_coverage(rows):
     unknown = summary['samples']['unknown']
     search = summary['search_archive']['status'] != 'preserved'
     news = summary['news_archive']['status'] != 'preserved'
-    return {'latest_partial': int(bool(unknown or search or news)),
+    return {'latest_planned_reboot_gap': int(summary.get('planned_reboot_gap', False)),
+            'latest_partial': int(bool(unknown or search or news)),
             'latest_minor_news_gap': int(ARCHIVE.minor_news_gap(summary)),
             'latest_replica_unknown_samples': unknown,
             'latest_search_unobserved': int(search),
@@ -275,6 +277,42 @@ def serve(path, required_from, port=9091, *, acknowledged_window=None):
         server.server_close()
 
 
+def code_mount(path, name, target):
+    source = path.read_text(encoding='utf-8')
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    ref = name + '-' + digest[:16]
+    code = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'immutable': True,
+            'metadata': {'name': ref, 'namespace': 'monitoring',
+                         'annotations': {'personal-server/code-sha256': digest}},
+            'data': {path.name: source}}
+    volume = {'name': name, 'configMap': {'name': ref, 'defaultMode': 0o444}}
+    mount = {'name': name, 'mountPath': target + '/' + path.name, 'subPath': path.name, 'readOnly': True}
+    return code, volume, mount
+
+
+def archive_mounts():
+    code, volume, mount = code_mount(Path(__file__).with_name('slo-observation-archive.py'),
+                                     'slo-archive-code', '/opt/observations')
+    events = {'name': 'planned-reboots', 'configMap': {'name': 'slo-planned-reboots', 'optional': True}}
+    directory = {'name': 'planned-reboots', 'mountPath': '/var/run/slo-reboots', 'readOnly': True}
+    return code, [volume, events], [mount, directory]
+
+
+def job_patches():
+    # Strategic merge only. Never replace live schedules, images, PVCs or credentials.
+    archive, volumes, mounts = archive_mounts()
+    daily, volume, mount = code_mount(Path(__file__).resolve().parents[3] / 'sre-telegram-relay/app/daily_check.py',
+                                      'slo-daily-check-code', '/app/app')
+
+    def patch(container, volumes, mounts):
+        pod = {'containers': [{'name': container, 'volumeMounts': mounts}], 'volumes': volumes}
+        return {'spec': {'jobTemplate': {'spec': {'template': {'spec': pod}}}}}
+
+    return {'configMaps': [archive, daily], 'patches': {
+        'slo-observation-archive': patch('archive', volumes, mounts),
+        'backup-notification-check': patch('check', [volume], [mount])}}
+
+
 def render(image, required_from, *, acknowledged_window=None):
     # Source-bound immutable code CM keeps the already scanned collector image
     # unchanged. No workflow/build allowlist or production CronJob is edited.
@@ -302,7 +340,10 @@ def render(image, required_from, *, acknowledged_window=None):
     code = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'immutable': True,
             'metadata': {'name': name, 'namespace': 'monitoring', 'annotations': {'personal-server/health-code-sha256': sha}},
             'data': {'slo-observation-health.py': source}}
-    return {'apiVersion': 'v1', 'kind': 'List', 'items': [code, *docs]}
+    archive, volumes, mounts = archive_mounts()
+    pod['volumes'].extend(volumes)
+    pod['containers'][0]['volumeMounts'].extend(mounts)
+    return {'apiVersion': 'v1', 'kind': 'List', 'items': [code, archive, *docs]}
 
 
 def main(argv=None):
@@ -310,11 +351,17 @@ def main(argv=None):
     parser.add_argument('--directory')
     parser.add_argument('--snapshot', action='store_true')
     parser.add_argument('--render', action='store_true')
+    parser.add_argument('--job-patches', action='store_true')
     parser.add_argument('--image')
-    parser.add_argument('--required-from', required=True)
+    parser.add_argument('--required-from')
     parser.add_argument('--acknowledged-missing-window', metavar='YYYY-MM-DD..YYYY-MM-DD')
     args = parser.parse_args(argv)
     try:
+        if args.job_patches:
+            if any((args.render, args.directory, args.snapshot, args.image, args.required_from, args.acknowledged_missing_window)):
+                raise ValueError('invalid_arguments')
+            print(json.dumps(job_patches(), sort_keys=True))
+            return 0
         required_from = date.fromisoformat(args.required_from)
         if required_from.isoformat() != args.required_from:
             raise ValueError('invalid_retention_start')

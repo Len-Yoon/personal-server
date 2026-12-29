@@ -1353,6 +1353,23 @@ function Start-Supervisor {
             Write-Info "Initial stack bootstrap failed: $($_.Exception.Message)"
         }
         Invoke-PostBootRecoveryCheck
+        try {
+            Invoke-LegacyBootstrapAdmission {
+                $helper = Join-Path $ProjectRoot "infra\k8s\tools\windows-observation-reboots.ps1"
+                $publisher = Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -PassThru -ErrorAction Stop -ArgumentList @(
+                    "-NoProfile", "-NonInteractive", "-File", ('"' + $helper + '"'), "-Publish"
+                )
+                try {
+                    if (-not $publisher.WaitForExit(30000)) {
+                        $publisher.Kill()
+                        throw "Observation evidence publication timed out."
+                    }
+                    if ($publisher.ExitCode -ne 0) { throw "Observation evidence unavailable." }
+                } finally { $publisher.Dispose() }
+            }
+        } catch {
+            Write-Info "Planned restart evidence unavailable; observation alerts remain enabled."
+        }
 
         $rapidFailureCount = 0
         while ($true) {

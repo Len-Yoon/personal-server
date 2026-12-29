@@ -1142,6 +1142,50 @@ class SloObservationHealthTests(unittest.TestCase):
             self.assertEqual(out['news_series_unobserved_days'], 2)
             self.assertEqual(old.read_bytes(), original)
 
+    def test_planned_reboot_requires_one_bounded_episode_and_verified_events(self):
+        from unittest.mock import patch
+        module = self.module()
+        archive = module.ARCHIVE
+        fixtures = SloObservationArchiveTests()
+        payload = fixtures.news(fixtures.search(fixtures.payload(complete=True)))
+        replica = payload['queries']['available_timestamp']['data']['result'][0]['values']
+        news = payload['news']['queries']['initialized']['timestamps']['data']['result'][0]['values']
+        for row in replica[40:60] + news[10:15]:
+            row[1] = str(row[0] - 90)
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / 'archive'
+            archive.initialize(folder)
+            proof = Path(root) / 'events.json'
+            with patch.object(archive, 'REBOOT_EVENTS', proof):
+                def evaluate():
+                    _, clean, summary = archive.checked_payload(payload, date(2026, 10, 27))
+                    return archive.planned_reboot_gap(clean, summary)
+                for invalid in ('', 'null', '[[]]', '{}', '[]', '[["2026-10-26T00:09:00Z","2026-10-26T00:11:01Z"]]',
+                                '[["2026-10-25T00:09:55Z","2026-10-25T00:10:25Z"]]'):
+                    proof.write_text(invalid)
+                    self.assertFalse(evaluate())
+                proof.write_text('[["2026-10-26T00:09:55Z","2026-10-26T00:10:25Z"]]')
+                out = archive.archive(payload, folder, today=date(2026, 10, 27))
+                self.assertEqual(out['status'], 'partial')
+                self.assertEqual(archive.archive_exit_code(out), 0)
+                def snapshot():
+                    return module.snapshot(folder, required_from=date(2026, 10, 26), today=date(2026, 10, 27))
+                self.assertEqual(snapshot()['latest_planned_reboot_gap'], 1)
+                self.assertEqual(snapshot()['latest_partial'], 1)
+                for row, value in ((replica[60], '0'), (replica[400], '0'), (news[100], '0'),
+                                   (replica[50], str(replica[50][0])), (news[12], 'NaN'),
+                                   (payload['queries']['available']['data']['result'][0]['values'][100], '0')):
+                    original, row[1] = row[1], value
+                    self.assertFalse(evaluate())
+                    row[1] = original
+                proof.write_text('[["2026-10-26T00:10:10Z","2026-10-26T00:10:25Z"]]')
+                for row in replica[41:60] + news[10:15]:
+                    row[1] = str(row[0])
+                self.assertFalse(evaluate())
+                proof.unlink()
+                self.assertEqual(snapshot()['latest_planned_reboot_gap'], 0)
+                self.assertFalse(evaluate())
+
     def test_news_gap_notification_preserves_raw_coverage(self):
         module = self.module()
         fixtures = SloObservationArchiveTests()
@@ -1398,6 +1442,24 @@ class SloObservationHealthTests(unittest.TestCase):
             (base / 'health-test.yaml').write_text((ROOT / 'tests/fixtures/observation-health-alerts.test.yaml').read_text())
             result = subprocess.run([promtool, 'test', 'rules', 'health-test.yaml'], cwd=base, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_reboot_evidence_rollout_patches_only_code_and_readonly_proof(self):
+        module = self.module()
+        plan = module.job_patches()
+        for config, name in zip(plan['configMaps'], ('slo-observation-archive', 'backup-notification-check')):
+            self.assertTrue(config['immutable'])
+            pod = plan['patches'][name]['spec']['jobTemplate']['spec']['template']['spec']
+            self.assertEqual(set(pod), {'containers', 'volumes'})
+            container, = pod['containers']
+            self.assertEqual(set(container), {'name', 'volumeMounts'})
+            self.assertTrue(all(m['readOnly'] for m in container['volumeMounts']))
+            self.assertEqual(pod['volumes'][0]['configMap']['name'], config['metadata']['name'])
+            self.assertIn(container['volumeMounts'][0]['subPath'], config['data'])
+            if name == 'slo-observation-archive':
+                self.assertTrue(pod['volumes'][1]['configMap']['optional'])
+                self.assertNotIn('subPath', container['volumeMounts'][1])
+            else:
+                self.assertEqual(container['volumeMounts'][0]['mountPath'], '/app/app/daily_check.py')
 
     def test_rendered_code_is_exact_source_bound_immutable_and_ro_without_rebuilding_image(self):
         import hashlib

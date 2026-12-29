@@ -1839,5 +1839,81 @@ $result = & $Startup -VmAIdSha256 $PinA -VmBIdSha256 $PinB -StartGuests | Conver
                                           'database_authority':'separate_admission_required'})
 
 
+REBOOT_SCRIPT = ROOT / "infra/k8s/tools/windows-observation-reboots.ps1"
+
+REBOOT_FIXTURE = """
+$ErrorActionPreference = 'Stop'
+function Get-WinEvent($FilterHashtable, [switch]$Oldest) {
+    if ($FilterHashtable.EndTime.Kind -ne 'Local') { throw 'Expected host local time' }
+    if (!$Oldest -or $FilterHashtable.LogName -ne 'System' -or
+        ($FilterHashtable.EndTime - $FilterHashtable.StartTime).TotalDays -ne 4) {
+        throw 'Unexpected log query'
+    }
+    $events
+}
+function Event($seconds, $id, $reason='0x81000000', $action='다시 시작') {
+    $providers = @{1074='User32'; 6006='EventLog'; 12='Microsoft-Windows-Kernel-General';
+                   41='Microsoft-Windows-Kernel-Power'; 6008='EventLog'}
+    [pscustomobject]@{
+        ProviderName=$providers[$id]
+        Id=$id
+        TimeCreated=([datetime]'2026-12-28T05:42:23Z').AddSeconds($seconds)
+        Properties=@(0,0,0,@{Value=$reason},@{Value=$action})
+    }
+}
+"""
+
+
+class WindowsObservationRebootsTests(unittest.TestCase):
+    def test_publisher_is_bounded_and_guarded_before_daemon(self):
+        block = SCRIPT.split("        Invoke-PostBootRecoveryCheck\n", 1)[1].split("$rapidFailureCount = 0", 1)[0]
+        self.assertIn("Invoke-LegacyBootstrapAdmission {", block)
+        self.assertLess(block.index("Invoke-LegacyBootstrapAdmission"), block.index("-Publish"))
+        self.assertIn("$publisher.WaitForExit(30000)", block)
+        self.assertIn("$publisher.Kill()", block)
+        self.assertIn("} catch {", block)
+        self.assertNotIn("throw", block.split("} catch {")[-1])
+
+    def test_publication_is_opt_in_and_scoped(self):
+        source = REBOOT_SCRIPT.read_text(encoding="utf-8-sig")
+        self.assertTrue(REBOOT_SCRIPT.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertIn("if ($Publish) { Publish-PlannedReboots $json }", source)
+        self.assertIn("namespace = 'monitoring'; name = 'slo-planned-reboots'", source)
+        self.assertIn("'events.json' = $Json", source)
+        self.assertIn("timeout -k 2s 15s sudo -n k3s kubectl -n monitoring", source)
+        self.assertIn("WaitForExit(20000)", source)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required")
+    def test_system_log_sequences(self):
+        triplet = "Event 0 1074; Event 3 6006; Event 23 12"
+        first = ["2026-12-28T05:42:23Z", "2026-12-28T05:42:46Z"]
+        second = ["2026-12-28T05:43:23Z", "2026-12-28T05:44:10Z"]
+        cases = [
+            ("", []),
+            (triplet, [first]),
+            (triplet + "; Event 60 1074 0x80020010 restart; Event 89 6006; Event 107 12",
+             [first, second]),
+            ("Event 0 1074; Event 3 6006; Event 120 12", [[first[0], "2026-12-28T05:44:23Z"]]),
+            ("Event 0 1074; Event 3 6006; Event 121 12", []),
+            ("Event 0 1074; Event 23 12", []),
+            ("Event 0 1074; Event 3 6006; Event 2 12", []),
+            ("Event 0 1074; Event 3 6006; Event 4 6006; Event 23 12", []),
+            ("Event 0 1074; Event 3 6006; Event 4 41; Event 23 12", []),
+            ("Event 0 1074; Event 1 1074 0x0; Event 3 6006; Event 23 12", []),
+            (triplet + "; Event 34 6008", []),
+            (triplet + "; Event 25 41", []),
+        ]
+        for detail in ("0x0", "0x8100000", "0x81000000x", "0x81000000 shutdown",
+                       "0x81000000 unknown"):
+            cases.append((f"Event 0 1074 {detail}; Event 3 6006; Event 23 12", []))
+        commands = [REBOOT_FIXTURE]
+        for events, _ in cases:
+            commands.append(f"$events = @({events}); & ./infra/k8s/tools/windows-observation-reboots.ps1")
+        output = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-Command", "\n".join(commands)], cwd=ROOT, text=True, timeout=30,
+        )
+        self.assertEqual([json.loads(line) for line in output.splitlines()], [case[1] for case in cases])
+
+
 if __name__ == "__main__":
     unittest.main()

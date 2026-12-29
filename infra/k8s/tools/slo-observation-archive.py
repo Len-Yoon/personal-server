@@ -343,7 +343,8 @@ def entries(directory, today, held=None, enforce_quota=True):
     if len(names) > 66 or any(n not in ('.owner', '.lock') and not NAME.fullmatch(n) for n in names):
         raise ValueError('unexpected_files')
     found = []
-    for name in sorted(n for n in names if NAME.fullmatch(n)):
+    files = sorted(n for n in names if NAME.fullmatch(n))
+    for name in files:
         if held is None:
             compressed, identity = read_at(directory, name, identity=True)
         else:
@@ -382,6 +383,8 @@ def entries(directory, today, held=None, enforce_quota=True):
                 labels = row['metric']
                 if set(labels) != {'namespace', 'deployment', 'source_sha256'} or not re.fullmatch('[0-9a-f]{64}', labels['source_sha256']):
                     raise ValueError('unsanitized_archive')
+        if name == files[-1] and planned_reboot_gap(payload, summary):
+            summary['planned_reboot_gap'] = True
         found.append({'name': name, 'date': day, 'bytes': len(compressed),
                       'identity': identity, 'holder': holder if held is not None else None,
                       'payload_sha256': capsule['payload_sha256'], 'summary': summary})
@@ -451,6 +454,8 @@ def archive(payload, path, *, today=None, prune=False, captured_sha256=None):
             os.link(pending, day.isoformat() + '.json.gz', src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
             os.unlink(pending, dir_fd=directory); pending = None
             os.fsync(directory)
+        if planned_reboot_gap(clean, summary):
+            summary['planned_reboot_gap'] = True
         incomplete_search = 'search' in clean and summary['search_archive']['status'] != 'preserved'
         incomplete_news = 'news' in clean and summary['news_archive']['status'] != 'preserved'
         return {'status': 'partial' if summary['samples']['unknown'] or incomplete_search or incomplete_news else 'complete',
@@ -474,6 +479,60 @@ def prune_expired(path, *, today=None):
         return {'status': 'pruned', 'expired_removed': deleted, 'present_days': len(keep)}
 
 
+REBOOT_EVENTS = Path('/var/run/slo-reboots/events.json')
+
+
+def planned_reboot_gap(payload, summary):
+    """Classify only a single short gap corroborated by a clean Windows restart."""
+    replicas = summary['samples']
+    news = summary['news_archive'].get('samples', {})
+    if (payload['step_seconds'] != 15 or replicas['bad'] or not 1 <= replicas['unknown'] <= 20
+            or summary['search_archive']['status'] != 'preserved'
+            or not 0 <= news.get('unknown', -1) <= 5):
+        return False
+    for sample in (replicas, news):
+        if any(n and reason not in ('stale', 'ambiguous_sources', 'missing')
+               for reason, n in sample['unknown_reasons'].items()):
+            return False
+    try:
+        with REBOOT_EVENTS.open('rb') as stream:
+            raw = stream.read(8193)
+        if len(raw) > 8192:
+            return False
+        events = json.loads(raw)
+        if not isinstance(events, list) or not 1 <= len(events) <= 64:
+            return False
+        intervals = []
+        for pair in events:
+            if not isinstance(pair, list) or len(pair) != 2:
+                return False
+            request, boot = (datetime.strptime(s, '%Y-%m-%dT%H:%M:%SZ').replace(
+                tzinfo=timezone.utc).timestamp() for s in pair)
+            if not 0 < boot - request <= 120:
+                return False
+            intervals.append((request, boot))
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        return False
+
+    episodes = _ANALYZER.summarize_samples(payload, archive_sources=True, include_episodes=True)['episodes']
+    first = datetime.fromisoformat(episodes[0]['first_sample_at']).timestamp()
+    last = datetime.fromisoformat(episodes[-1]['last_sample_at']).timestamp()
+    if last - first != (replicas['unknown'] - 1) * 15:
+        return False
+    gaps = []
+    news_block(payload['news'], payload['start'], stored=True, gaps=gaps)
+    if gaps and (gaps[-1] - gaps[0] != (len(gaps) - 1) * 60
+                 or gaps[0] < first - 60 or gaps[-1] > last + 60):
+        return False
+    start, end = min([first, *gaps]), max([last, *gaps])
+    # An incomplete day at either edge cannot bound the total downtime.
+    if start <= payload['start'] or last >= payload['end'] or (gaps and gaps[-1] >= payload['start'] + 86340):
+        return False
+    return end - start < 300 and sum(
+        request - 15 <= start and last >= request and first <= boot + 75 and end <= boot + 300
+        for request, boot in intervals) == 1
+
+
 def minor_news_gap(summary):
     """Only isolated missing samples in an otherwise valid UTC day are quiet."""
     news = summary['news_archive']
@@ -488,7 +547,8 @@ def minor_news_gap(summary):
 
 def archive_exit_code(result):
     # Preserve partial status in the file and log even on a non-paging run.
-    if result['status'] == 'partial' and not minor_news_gap(result['summary']):
+    if (result['status'] == 'partial' and not minor_news_gap(result['summary'])
+            and result['summary'].get('planned_reboot_gap') is not True):
         return 2
     return 0
 
