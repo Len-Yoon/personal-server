@@ -94,6 +94,17 @@ class MonitoringValuesContractTests(unittest.TestCase):
         self.assertRegex(image["tag"], rf"^{tag_pattern}$")
         self.assertRegex(image["sha"], r"^[a-f0-9]{64}$")
 
+    def test_grafana_excludes_only_unused_bundled_data_sources(self):
+        recipe = (ROOT / "infra/k8s/monitoring/security-candidates/grafana/Dockerfile").read_text()
+        setting, = [line for line in recipe.splitlines() if line.startswith("ENV GF_PLUGINS_DISABLE_PLUGINS=")]
+        ids = setting.split("=", 1)[1].strip('"').split(",")
+        self.assertCountEqual(ids, [
+            "grafana-postgresql-datasource", "grafana-pyroscope-datasource", "influxdb",
+            "jaeger", "mssql", "mysql", "opentsdb", "stackdriver", "tempo", "zipkin",
+        ])
+        for values in (load_values(), load_release()):
+            self.assertNotIn("GF_PLUGINS_DISABLE_PLUGINS", values["grafana"].get("env", {}))
+
     def test_values_keep_grafana_internal_and_persistent(self):
         values = load_values()
 
