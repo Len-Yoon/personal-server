@@ -99,6 +99,8 @@ foreach ($taskName in $taskNames) {
 
 ## 재부팅 뒤 상태 확인
 
+부팅 후 상태 점검이 끝나면 Windows 감시 프로그램이 [재부팅 기록 도구](../infra/k8s/tools/windows-observation-reboots.ps1)를 `-Publish`로 호출합니다. 최근 4일간 확인한 계획 재부팅의 요청·부팅 시각만 N100의 `monitoring/slo-planned-reboots` ConfigMap에 전달합니다. 실패 시 자동복구는 계속되고 새 재부팅의 결측에는 기존 경보 기준을 적용합니다. Windows에서 인자 없이 실행하면 게시 없이 시각만 확인할 수 있습니다. [관측 결측 판정](slo-baseline.md#재기동과-결측-시각-대조)
+
 WSL에서 실행함.
 
 ```bash
