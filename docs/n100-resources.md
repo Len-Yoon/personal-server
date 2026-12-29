@@ -30,6 +30,6 @@
 
 ### 실행 이미지와 Helm 기록이 다를 때
 
-- 2026-12-26 사전 점검에서 Prometheus·Alertmanager·Grafana 사이드카의 기존 실행 digest와 저장소 값이 달랐다. [보안 빌드 기록](../infra/k8s/monitoring/security-candidates/README.md)을 확인한다. 해당 노드에 검증한 이미지를 먼저 반입하고 로컬 이름, digest와 이미지 ID를 대조한다. 공개 레지스트리에서 로컬 패치 태그를 가져오지 않는다.
+- Prometheus·Alertmanager·Grafana 사이드카의 실행 digest를 저장소 값과 대조한다. [보안 빌드 기록](../infra/k8s/monitoring/security-candidates/README.md)을 확인한다. 해당 노드에 검증한 이미지를 먼저 반입하고 로컬 이름, digest와 이미지 ID를 대조한다. 공개 레지스트리에서 로컬 패치 태그를 가져오지 않는다.
 - 이 경우 Helm 전체 적용을 보류하고 기존 리소스의 대상 필드만 별도 승인 후 변경한다. 변경 직전 Deployment·DaemonSet·Prometheus·Alertmanager의 이미지와 resources, 리로더 인자, Grafana GOMEMLIMIT을 보존한다. 이전 값이 일치할 때만 패치한다. 관리 대상 StatefulSet을 직접 편집하지 않는다. operator가 조정하는 일반·초기화 리로더까지 확인한다.
 - 실패한 경우 이후 작업을 중단하고 현재 값이 방금 적용한 값인지 확인한다. 변경한 필드만 역순으로 복구하며 원래 없던 필드는 제거한다. 실제 운영 버전과 다른 과거 Helm revision을 덮어쓰지 않는다. 롤아웃·수집 대상·경보·공개 상태를 재검증한 뒤 다음 Helm 작업 전 실제 필드와 차트를 다시 비교한다.
