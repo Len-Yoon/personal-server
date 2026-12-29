@@ -22,9 +22,15 @@ grafana:
   image:
     registry: docker.io
     repository: library/personal-server-grafana
-    # Keep the Grafana application version label on the existing Helm resources.
-    tag: "13.2.7"
-    sha: ead25844c7a18c90ea94fc4f4d0ae566dc35a27f0879f25bbe680a61429d2ea9
+    tag: "13.2.9"
+    sha: 2d4e558adf3cda56cf6c5d0a8953353e3d47b07898f7ac3f5199ac0c4915f771
+  initChownData:
+    enabled: true
+    image:
+      registry: docker.io
+      repository: library/personal-server-grafana-chown
+      tag: "1.38.0-r13"
+      sha: a0416a49630848579db89d22ed5b54fa9acf2bf2960468586ff9e7cab4ccd379
   sidecar:
     resources:
       requests:
