@@ -14,7 +14,7 @@
 
 ## 핵심 요약
 
-본 문서는 승인된 통제 훈련 절차임. 정기 운영 결과는 N100에서 활성화된 `monthly-sre-audit` CronJob이 Portal·최신 백업·복원 증적·격리 Pod 복구를 한 번에 점검하고 기존 SRE Telegram relay로 결과를 전달함. 2026-09-15 첫 수동 Job은 세 단계와 relay 전달을 통과했고, 공개 health도 10초 간격 3회 HTTP 200으로 확인됨. 공개 경로의 5분 외부 상태 감시는 GitHub Actions에서 독립 유지하며 이 감사로 통합하지 않음. 실제 Tunnel 중지·자동복구·재부팅은 수행하지 않으며, Tunnel-only 훈련은 별도 사용자 승인 뒤에만 실행함.
+본 문서는 승인된 통제 훈련 절차임. 정기 운영 결과는 N100에서 활성화된 `monthly-sre-audit` CronJob이 Portal·최신 백업·복원 증적·격리 Pod 복구를 한 번에 점검하고 기존 SRE Telegram relay로 결과를 전달함. 공개 경로의 5분 외부 상태 감시는 GitHub Actions에서 독립 유지하며 이 감사로 통합하지 않음. 실제 Tunnel 중지·자동복구·재부팅은 수행하지 않으며, Tunnel-only 훈련은 별도 사용자 승인 뒤에만 실행함.
 
 ```bash
 bash infra/k8s/tools/monthly-recovery-drill.sh
@@ -47,7 +47,7 @@ bash infra/k8s/tools/check-portal-backup-evidence.sh
 
 성공 기준은 순차 실행기의 소유 백업 Job이 기록한 최신 K3s PVC 백업·복원 증적의 유효성, 암호화 상태, runtime marker가 통과하는 것임. 이 명령은 백업 업로드·복원·원격 저장소 접근을 수행하지 않으며, Secret·rclone 자격 증명을 읽지 않음.
 
-2026-09-27에는 별도 읽기 전용 점검으로 원격 암호문 전체의 SHA-256을 재계산해 증적과 일치함을 확인함. 위의 정기 증적 점검 명령이 원격 파일 자체를 매번 다시 읽는다는 뜻은 아님. 원격 공유·접근 권한은 해시 점검과 별개로 확인 필요함.
+정기 증적 조회는 원격 파일 전체를 다시 읽지 않습니다. 필요하면 원격 암호문의 SHA-256을 재계산해 증적과 대조하고 공유·접근 권한도 별도로 확인합니다.
 
 CronJob 전환을 준비하거나 상태를 점검할 때는 다음을 추가로 사용함. 이 점검은 Secret 값이 아니라 Secret 이름·key 이름과 PVC mount 계약만 확인함.
 
