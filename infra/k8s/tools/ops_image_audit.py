@@ -69,6 +69,42 @@ def disk_limits():
     return ["--device-write-bps", device + ":16mb", "--device-read-bps", device + ":24mb"]
 
 
+def pause_until_quiet(proc, name):
+    if proc.poll() is not None:
+        return
+    try:
+        subprocess.run(["docker", "pause", name], check=True, timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        # The CLI may still be draining output after the container exited.
+        # run() checks the final status. A live or stuck process must stop.
+        proc.wait(timeout=2)
+        return
+    wait_for_quiet()
+    subprocess.run(["docker", "unpause", name], check=True, timeout=10,
+                   stdout=subprocess.DEVNULL)
+
+
+def prepare_archive(archive):
+    # Read large archives sequentially before Trivy seeks across their layers.
+    # Do not pin pages. The kernel can reclaim them when needed.
+    size = archive.stat().st_size
+    if size < 128 * MIB:
+        return
+    with archive.open("rb") as src:
+        copied = 0
+        while copied < size:
+            wait_for_quiet()
+            for _ in range(8):
+                block = src.read(MIB)
+                if not block:
+                    if copied != size:
+                        raise ValueError("truncated image")
+                    return
+                copied += len(block)
+                time.sleep(len(block) / RATE)
+
+
 def run(args, directory, *, stream=False, seconds=780):
     """Throttle exports through a pipe. Check pressure even if no output arrives."""
     wait_for_quiet()
@@ -81,6 +117,7 @@ def run(args, directory, *, stream=False, seconds=780):
             args, stdout=subprocess.PIPE if stream else out,
             stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as proc:
         try:
+            flush_at = RATE
             while True:
                 now = time.monotonic()
                 if now - start > seconds:
@@ -92,13 +129,7 @@ def run(args, directory, *, stream=False, seconds=780):
                         try:
                             guard()
                         except Busy:
-                            if proc.poll() is not None:
-                                break
-                            subprocess.run(["docker", "pause", name], check=True, timeout=10,
-                                           stdout=subprocess.DEVNULL)
-                            wait_for_quiet()
-                            subprocess.run(["docker", "unpause", name], check=True, timeout=10,
-                                           stdout=subprocess.DEVNULL)
+                            pause_until_quiet(proc, name)
                     last = time.monotonic()
                 if not stream:
                     if proc.poll() is not None:
@@ -113,6 +144,10 @@ def run(args, directory, *, stream=False, seconds=780):
                 if out.tell() + len(data) > LIMIT:
                     raise Busy
                 out.write(data)
+                if out.tell() >= flush_at:
+                    out.flush()
+                    os.fdatasync(out.fileno())
+                    flush_at = out.tell() + RATE
                 time.sleep(len(data) / RATE)
             if proc.wait(timeout=10):
                 raise ValueError("tool failed")
@@ -163,6 +198,7 @@ def packages(key, ref):
     with tempfile.TemporaryDirectory(dir=STATE) as folder:
         path = Path(folder)
         archive = run(cmd, path, stream=True)
+        prepare_archive(archive)
         output = run(["--network=none", "-v", f"{archive}:/image.tar:ro", TRIVY,
                       "image", "--cache-dir", "/tmp/cache", *OFFLINE, "--parallel", "1",
                       "--format", "cyclonedx", "--input", "/image.tar"], path)

@@ -1236,3 +1236,36 @@ class ImageAuditTest(unittest.TestCase):
             self.assertTrue(json.loads((self.root / "images.json").read_text())["deferred"])
             self.assertEqual(self.a["audit"](), 2)
             self.assertTrue(json.loads((self.root / "images.json").read_text())["inventory_changed"])
+
+    def test_pause_race_requires_process_exit_and_never_resumes_on_pressure(self):
+        from unittest.mock import Mock
+        proc = Mock()
+        proc.poll.return_value = None
+        pause = self.a["pause_until_quiet"]
+        with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "pause")):
+            pause(proc, "owned")
+            proc.wait.assert_called_once_with(timeout=2)
+            proc.wait.side_effect = subprocess.TimeoutExpired("docker", 2)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                pause(proc, "owned")
+        with patch("subprocess.run") as run:
+            self.a["wait_for_quiet"] = Mock(side_effect=self.a["Busy"])
+            with self.assertRaises(self.a["Busy"]):
+                pause(proc, "owned")
+            self.assertEqual([c.args[0] for c in run.call_args_list], [["docker", "pause", "owned"]])
+
+    def test_archive_preparation_is_paced_and_checks_pressure(self):
+        from unittest.mock import Mock
+        f = self.root / "archive"
+        self.a.update(MIB=1, RATE=8, wait_for_quiet=Mock())
+        with patch("time.sleep") as sleep:
+            f.write_bytes(b"x" * 127)
+            self.a["prepare_archive"](f)
+            sleep.assert_not_called()
+            f.write_bytes(b"x" * 129)
+            self.a["prepare_archive"](f)
+            self.assertEqual(sleep.call_count, 129)
+            self.assertEqual(self.a["wait_for_quiet"].call_count, 17)
+            self.a["wait_for_quiet"].side_effect = self.a["Busy"]
+            with self.assertRaises(self.a["Busy"]):
+                self.a["prepare_archive"](f)
