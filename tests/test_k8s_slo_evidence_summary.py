@@ -1482,5 +1482,79 @@ class SloJobStatusTests(unittest.TestCase):
         self.run_status([{'kind': 'private-data'}], 1)
 
 
+MONITORING = ROOT / 'infra/k8s/monitoring'
+
+
+def series(metric, values, namespace='monitoring', **labels):
+    selector = ','.join(f'{k}="{v}"' for k, v in dict(job='kube-state-metrics', namespace=namespace, **labels).items())
+    return {'series': f'{metric}{{{selector}}}', 'values': values}
+
+
+def count(name, when, expected):
+    return {'eval_time': when,
+            'expr': f'count(ALERTS{{alertname="{name}",alertstate="firing"}}) or vector(0)',
+            'exp_samples': [{'labels': '{}', 'value': expected}]}
+
+
+class CheckContinuityTests(unittest.TestCase):
+    def evaluate(self, spec, tests):
+        import yaml
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / 'rules.yaml').write_text(yaml.safe_dump(spec))
+            suite = {'rule_files': ['rules.yaml'], 'evaluation_interval': '1m', 'tests': tests}
+            (directory / 'suite.yaml').write_text(yaml.safe_dump(suite))
+            result = subprocess.run(['promtool', 'test', 'rules', 'suite.yaml'], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_due_windows_absent_metrics_and_partial_runs(self):
+        import yaml
+        manifest = yaml.safe_load((MONITORING / 'check-continuity.yaml').read_text())
+        self.assertEqual(manifest['metadata']['labels']['release'], 'personal-server-monitoring')
+        for rule in manifest['spec']['groups'][0]['rules']:
+            self.assertEqual(rule['labels']['sre_telegram'], 'true')
+            # promtool starts at epoch zero. Shift its clock to the first applicable UTC midnight.
+            rule['expr'] = rule['expr'].replace('time()', '(time() + 1798502400)')
+        archive, daily, backup = 'ObservationArchiveRunMissing', 'DailyEvidenceRunMissing', 'BackupNotificationCheckMissing'
+        metric = 'kube_cronjob_status_last_schedule_time'
+        check = 'backup-notification-check'
+        scheduled = [series(metric, '1798503000x1240', cronjob='slo-observation-archive'),
+                     series(metric, '1798564500x1240', cronjob='slo-daily-evidence'),
+                     series(metric, '1798572000x1240', cronjob=check)]
+        self.evaluate(manifest['spec'], [
+            {'interval': '1m', 'input_series': [
+                series(metric, '1798416600x1240', cronjob='slo-observation-archive'),
+                series(metric, '1798478100x1240', cronjob='slo-daily-evidence')],
+             'promql_expr_test': [count(archive, '47m', 0), count(archive, '48m', 1),
+                                  count(daily, '17h32m', 0), count(daily, '17h33m', 1),
+                                  count(backup, '20h29m', 0), count(backup, '20h30m', 1)]},
+            {'interval': '1m', 'input_series': scheduled,
+             'promql_expr_test': [count(archive, '20h30m', 0), count(daily, '20h30m', 0), count(backup, '20h30m', 1)]},
+            {'interval': '1m', 'input_series': scheduled + [
+                series('kube_cronjob_status_last_successful_time', '1798572100x1240', cronjob=check)],
+             'promql_expr_test': [count(backup, '20h30m', 0)]},
+        ])
+
+    def test_only_later_completed_sibling_of_approved_controller_resolves(self):
+        rule = {'alert': 'KubeJobFailed', 'expr': (MONITORING / 'job-failure.promql').read_text(), 'for': '15m'}
+        owner = 'slo-observation-archive'
+        data = [series('kube_cronjob_created', '100x20', cronjob=owner),
+                series('kube_cronjob_info', '1x20', cronjob=owner, concurrency_policy='Forbid')]
+        for name, created in [('old', 200), ('success', 300), ('current', 400), ('recreated', 50), ('manual', 150)]:
+            data.append(series('kube_job_created', f'{created}x20', job_name=name))
+            if name != 'manual':
+                data.append(series('kube_job_owner', '1x20', job_name=name, owner_name=owner,
+                                   owner_kind='CronJob', owner_is_controller='true'))
+            if name == 'success':
+                data.append(series('kube_job_complete', '0x15 1x4', job_name=name, condition='true'))
+            else:
+                data.append(series('kube_job_failed', '1x20', job_name=name))
+        self.evaluate({'groups': [{'name': 'jobs', 'rules': [rule]}]}, [
+            {'interval': '1m', 'input_series': data,
+             'promql_expr_test': [count('KubeJobFailed', '15m', 4), count('KubeJobFailed', '16m', 3),
+                                  {'expr': 'ALERTS{alertname="KubeJobFailed",job_name="old"}',
+                                   'eval_time': '16m', 'exp_samples': []}]}])
+
+
 if __name__ == '__main__':
     unittest.main()
