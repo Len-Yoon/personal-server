@@ -16,4 +16,11 @@ RUN apk add --no-cache --upgrade \
     'apk-tools>=3.0.15-r0' 'libapk>=3.0.15-r0' \
     && rm -rf /usr/share/grafana/data/plugins-bundled/loki
 COPY --from=loki-plugin --chown=472:0 /plugins/loki/ /usr/share/grafana/data/plugins-bundled/loki/
+# Grafana also installs these IDs asynchronously into its persistent plugin path.
+ENV GF_PLUGINS_DISABLE_PLUGINS="grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,mssql,mysql,opentsdb,stackdriver,tempo,zipkin"
+RUN set -eu; cd /usr/share/grafana/data/plugins-bundled; \
+    for plugin in $(echo "$GF_PLUGINS_DISABLE_PLUGINS" | tr ',' ' '); do \
+        test -f "$plugin/plugin.json"; rm -rf -- "$plugin"; \
+    done; \
+    for keep in prometheus loki elasticsearch; do test -s "$keep/MANIFEST.txt"; done
 USER 472

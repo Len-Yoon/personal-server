@@ -23,7 +23,7 @@ grafana:
     registry: docker.io
     repository: library/personal-server-grafana
     tag: "13.2.9"
-    sha: 2d4e558adf3cda56cf6c5d0a8953353e3d47b07898f7ac3f5199ac0c4915f771
+    sha: b2424fae4685fc468852b952190d6f11286700f86c8dad1cd7450ed6077e67a1
   initChownData:
     enabled: true
     image:
