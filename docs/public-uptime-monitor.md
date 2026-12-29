@@ -16,7 +16,7 @@ HetrixTools는 Portal 한 곳을 1분마다, GitHub Actions는 아래 공개 서
 
 [Uptime Monitors](https://hetrixtools.com/dashboard/uptime-monitors/)에 로그인해 **Personal Server Portal** 행의 상태와 마지막 점검 시각을 확인합니다. **Up/Down** 열에서 장애 이력과 기간별 가동률을 확인할 수 있습니다. 비공개 보고서 링크와 연락처는 공유하지 않습니다.
 
-| 항목 | 2026-12-25에 확인한 설정 |
+| 항목 | 설정 |
 |---|---|
 | 대상 | Website 모니터 1개, `GET https://len.pe.kr/health` |
 | 주기와 지역 | 1분마다 도쿄·싱가포르·샌프란시스코에서 점검 |
@@ -24,13 +24,13 @@ HetrixTools는 Portal 한 곳을 1분마다, GitHub Actions는 아래 공개 서
 | 상태 전환 | 시도 횟수 3회, 3개 지역 중 2곳 이상에서 판정이 일치하면 상태 변경 |
 | 알림 | Telegram 연결. 장애 판정 후 추가 대기 없이 알리고 복구 시 다시 알림. 장애 지속 중 반복 알림 없음 |
 
-확인 당시 모니터는 활성 상태로 정상 응답 중이었고 목록에 표시된 가동률은 99.9910%였습니다. 등록 후 약 9시간의 관측값이므로 월간 가동률로 사용하지 않습니다. Telegram 채널 연결까지 확인했으며 실제 단말 수신은 별도 확인이 필요합니다.
+가동률은 실제 관측 기간과 함께 확인합니다. Telegram 채널 연결과 단말 수신 여부는 별도로 점검합니다.
 
 GitHub Actions 실행 기록이 오래됐다면 여기서 Portal 상태를 먼저 확인합니다. 뉴스·유튜브 메모·책 메모·거래는 [외부 헬스 체크](#외부-헬스-체크)로 따로 확인합니다. HetrixTools는 GitHub Actions의 실행 여부를 감시하지 않습니다.
 
 ## N100 대체 점검
 
-2026-12-27 점검 당시 GitHub 예약 실행이 지연돼 N100 대체 점검이 동작했습니다. 확인한 최근 3회는 모두 실패 대상이 0곳이었습니다. N100 내부에서 검사한 결과이므로 독립된 외부 접속률로 집계하지 않습니다.
+N100 내부에서 수행한 대체 점검은 외부 접속률 집계에서 제외합니다.
 
 릴레이가 약 5분마다 공개 GitHub API에서 main의 최근 예약 실행 3건을 읽습니다. 마지막 성공 실행의 시작 시각이 20분을 넘거나 성공 이력을 확인할 수 없으면 N100에서 고정된 공개 주소 5곳의 상태·기능을 확인합니다. GitHub 인증이나 사이트 로그인을 사용하지 않습니다. 외부 요청에는 Telegram·Kubernetes 자격 증명을 넣지 않습니다.
 
@@ -93,9 +93,9 @@ Portal과 터널은 연속 실패 임계치에 도달한 뒤 복구 시도를 �
 
 ### N100 전원 점검
 
-2026-12-26 확인한 전원 연결 상태의 일반 절전과 최대 절전 대기 시간은 모두 0초(사용 안 함)입니다. 예약 이벤트 등으로 사용자 없이 절전에서 깨어난 뒤 적용되는 [무인 절전 타이머](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-unattended-idle-timeout)는 120초입니다. 기존 값은 유지했습니다.
+전원 연결 상태의 일반 절전과 최대 절전 대기 시간은 모두 0초(사용 안 함)입니다. 예약 이벤트 등으로 사용자 없이 절전에서 깨어난 뒤 적용되는 [무인 절전 타이머](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-unattended-idle-timeout)는 120초입니다.
 
-2026-12-25 11:31 KST에 Windows 전원 끄기 요청이 기록됐으며 전원 전환 기록의 복귀 시각은 13:14입니다. Prometheus에 102분과 2분의 공백이 있었습니다. 이를 유휴 절전 타이머 때문으로 단정하거나 서비스 장애 104분으로 집계하지 않습니다.
+관측이 끊기면 Windows 전원 전환 기록과 외부 점검 시각을 대조합니다. Prometheus 공백만으로 절전 원인이나 서비스 중단 시간을 확정하지 않습니다.
 
 ```powershell
 powercfg.exe /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE
@@ -107,7 +107,7 @@ powercfg.exe /qh SCHEME_CURRENT SUB_SLEEP UNATTENDSLEEP
 
 Supervisor가 잠금을 획득하고 시작되면 `supervisor_started` 이벤트를 기록함. `BootTrigger`에 의한 시작, 예약 작업 재시작, 수동 `-Supervisor` 실행은 모두 같은 이벤트를 기록하므로 Windows 부팅의 증명으로 사용하지 않음. WSL·K3s·Portal의 정상 여부는 별도 `post_boot_check` 결과로 확인함. Supervisor는 스택 준비를 확인하는 초기 대기 후 `post_boot_check`를 정확히 1회 수행함. 스택 기동이 실패한 경우에도 이 초기 점검을 수행함. 초기 점검은 WSL, K3s, Portal 상태를 확인하고, Tunnel이 정상인 경우 `https://len.pe.kr/health`를 10초 간격으로 3회 호출해 모두 HTTP 200인지 확인함. 시작·완료·실패 결과는 `recovery-events.jsonl`에 이벤트로만 기록하며, 초기 점검 자체에 대한 신규 Telegram 메시지는 발송하지 않음. Telegram은 기존 정책대로 Cloudflare Tunnel 장애·복구 전환에만 사용함.
 
-`post_boot_check`와 종전 `boot_observed` 구현의 N100 적용과 검증을 완료함. 2026-09-18 15:49 재부팅 뒤 종전 `boot_observed` 이벤트와 외부 health 10초 간격 3회 HTTP 200을 확인했음. 2026-09-23 승인된 Windows 재부팅 뒤에는 두 BootTrigger 작업과 WSL이 `Running`으로 시작됐고, `supervisor_started` 뒤 `post_boot_check=passed`, Tunnel 정상, 외부 health는 10초 간격 3회 모두 HTTP 200으로 확인함. 초기 점검 결과는 `recovery-events.jsonl`의 `post_boot_check` 이벤트로 확인하며, 이후 자동복구 변경이 있을 때도 같은 기준으로 재검증함.
+재부팅 후 두 BootTrigger 작업과 WSL의 실행 상태, `recovery-events.jsonl`의 `supervisor_started`와 `post_boot_check` 결과, Tunnel 연결을 확인합니다. 외부 응답도 10초 간격으로 3회 점검합니다.
 
 N100 알림 자격증명은 `window` 사용자 계정의 Windows Credential Manager에서 `personal-server-tunnel-telegram` 대상을 읽음. 일반 자격 증명의 사용자 이름에는 Telegram Chat ID를, 암호에는 Bot token을 입력함. 실제 값은 명령 출력·문서·로그에 표시하지 않음.
 
@@ -184,10 +184,6 @@ GitHub 저장소의 `Actions` → `Public Portal Uptime Monitor` → `Run workfl
 
 `Public Service Functional Probe`는 별도 수동 점검임. Portal·뉴스·유튜브·책·거래의 공개 `/health` 응답에서 서비스 이름과 상태를 검사함. 뉴스·유튜브·책은 공개 `/ready`도 검사함. Portal은 관리자 로그인 양식, 거래는 로그인 이동과 비밀번호 양식을 비인증 상태에서 확인함. Portal과 거래 결과지의 `/ready`는 K3s 내부에서 확인하며 공개 점검에는 포함하지 않음. 기능 점검은 실제 로그인이나 쓰기, Telegram 발송을 수행하지 않음.
 
-2026-12-04 13:41 KST, PR #722 병합 후 수동으로 실행한 첫 점검을 확인함. 공개 health 5곳이 모두 HTTP 200이어서 장애 전환 및 Telegram 전송 단계는 건너뜀. N100에서는 배포된 relay의 상태 검사와 뉴스 수집 지연·경고 해제 메시지 형식을 발송 없이 검증함. [첫 공개 점검](https://github.com/Len-Yoon/personal-server/actions/runs/47268386127)
-
-2026-12-05 21:57 KST 예약 실행에서 공개 health 5곳이 모두 HTTP 200으로 성공함. 장애 전환이 없어 Telegram 전송 단계는 건너뜀. [예약 점검 결과](https://github.com/Len-Yoon/personal-server/actions/runs/47522341837)
-
 N100 직접 알림은 다음 순서로 수동 검증함.
 
 1. 외부 health가 정상인지 먼저 확인함.
@@ -202,7 +198,7 @@ Credential Manager 등록 여부는 자격증명 원문을 출력하지 않고 �
 
 ## 동작 범위와 한계
 
-- GitHub Actions는 5분 간격으로 실행하도록 예약함. 2026-12-05에는 12:53 KST와 21:57 KST 사이에 약 9시간의 실행 공백이 관측됐음. 실행 공백의 원인은 확인 필요하며, 장애 판정이나 복구 시간 측정에서 실제 점검 간격을 확인해야 함. 즉시 확인이 필요하면 수동 점검을 실행함. [12:53 예약 실행](https://github.com/Len-Yoon/personal-server/actions/runs/47475725589) · [21:57 예약 실행](https://github.com/Len-Yoon/personal-server/actions/runs/47522341837)
+- GitHub Actions의 5분 간격 예약은 지연되거나 누락될 수 있습니다. 장애와 복구 시간을 판단할 때 실제 실행 간격을 확인하고 필요하면 수동 점검을 실행합니다.
 - 재부팅이 점검 사이에 끝나면 장애 전환이 확인되지 않으므로 알림을 보내지 않음.
 - 이는 재부팅 알림 기능이 아니라, 외부에서 실제 접속 실패를 확인했을 때만 알리는 기능임.
 - 완료된 GitHub Actions 실행의 실패와 Telegram 전달 실패는 감시 경로 Issue·Telegram 전환으로 구분함. 다만 GitHub Actions 예약 실행 자체가 시작되지 않는 경우는 외부 제공자 없이 감지하지 못함.

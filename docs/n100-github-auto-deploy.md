@@ -4,7 +4,7 @@
 
 현재 N100은 Windows·WSL에서 Docker Compose와 K3s를 운영함. Hyper-V VM A/B는 [이전 운영 검증 기록](n100-vm-operations.md)이며, 현행 구성과 재구축은 [N100 재구축 런북](20261203_N100_재구축_런북.md)을 따름.
 
-2026-12-05 GitHub에서 `Deploy N100` workflow가 수동 비활성 상태(`disabled_manually`)임을 확인함. 현재 PR 병합과 `main` CI 성공으로 N100 배포가 시작되지 않음. 운영 변경은 대상·절차를 별도로 승인받아 적용하며 아래 자동배포 흐름은 workflow를 활성화했을 때의 동작임. [Deploy N100 실행 기록](https://github.com/Len-Yoon/personal-server/actions/workflows/deploy-n100.yml)
+GitHub의 `Deploy N100` workflow는 수동 비활성 상태(`disabled_manually`)임. 현재 PR 병합과 `main` CI 성공으로 N100 배포가 시작되지 않음. 운영 변경은 대상·절차를 별도로 승인받아 적용하며 아래 자동배포 흐름은 workflow를 활성화했을 때의 동작임. [Deploy N100 실행 기록](https://github.com/Len-Yoon/personal-server/actions/workflows/deploy-n100.yml)
 
 > 서비스·도메인·환경변수의 최신 기준은 [운영 참조](operations-reference.md)를 우선함. 이 문서는 N100 self-hosted runner 배포 절차와 장애 대응만 다룸.
 

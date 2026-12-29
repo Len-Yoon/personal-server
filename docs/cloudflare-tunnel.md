@@ -2,11 +2,11 @@
 
 ## 현재 운영 경로
 
-2026-12-05 확인한 공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo·Trade Results**임. 파일함과 관리자 화면은 Portal이 제공함. 거래 결과지는 공용 Caddy의 전용 루프백 리스너를 거치며, Hyundai OAuth callback은 별도의 비공개 경로를 사용함. [N100 재구축 런북](20261203_N100_재구축_런북.md)
+공개 경로는 **Cloudflare Tunnel → WSL loopback Caddy → K3s Portal·Crawler Worker·Book Memo·YouTube Memo·Trade Results**임. 파일함과 관리자 화면은 Portal이 제공함. 거래 결과지는 공용 Caddy의 전용 루프백 리스너를 거치며, Hyundai OAuth callback은 별도의 비공개 경로를 사용함. [N100 재구축 런북](20261203_N100_재구축_런북.md)
 
 ## 현재 ingress 기준
 
-2026-12-05 `cloudflared-personal-server.service`가 실행 중이었으며, Caddy 호스트 설정과 Tunnel 연결 유형을 대조함. 공개 health 5곳과 파일함·관리자 인증 진입이 HTTP 200으로 응답함. Tunnel ID, 인증 파일, private IP는 문서에 기록하지 않음.
+`cloudflared-personal-server.service`의 상태와 Caddy 호스트 설정, Tunnel 연결 유형을 대조합니다. 공개 서비스 5곳의 응답과 파일함·관리자 인증 화면도 확인합니다. Tunnel ID, 인증 파일, 내부 IP는 기록하지 않습니다.
 
 | 호스트 | Tunnel 대상 유형 | 최종 대상 |
 |---|---|---|
@@ -17,9 +17,7 @@
 | `trades.len.pe.kr` | WSL 루프백 전용 Caddy 리스너 | K3s `trade-results` Service |
 | `car.len.pe.kr` | `car-care-worker` 비공개 callback upstream | Hyundai OAuth callback |
 
-뉴스는 Caddy를 거쳐 K3s `crawler-worker` Service로 연결되며, Book Memo·YouTube Memo도 각각 K3s Service로 연결됨. Caddy 경유 여부나 private callback upstream은 Tunnel 설정 대조 결과이며, 주소 값 자체는 운영 문서에 기록하지 않음.
-
-Crawler Worker는 Docker 중지, PVC 데이터 검증, K3s readiness, Caddy 내부 health, Tunnel 전환과 외부 health 3회 확인을 마쳐 현재 K3s 단일 writer로 운영함. 상세 경계는 [운영 참조](operations-reference.md#뉴스-수집-k3s-현재-운영-기준)를 따름.
+뉴스는 Caddy를 거쳐 K3s `crawler-worker` Service로 연결됩니다. 뉴스 데이터는 K3s 수집기만 기록합니다. 상세 경계는 [운영 참조](operations-reference.md#뉴스-수집-k3s-현재-운영-기준)를 따름.
 
 ## 차량 OAuth callback ingress
 
@@ -31,7 +29,7 @@ Tunnel은 WSL 사용자 서비스임. Windows 부팅 시 `PersonalServer-WSL-Kee
 
 ## 전송 프로토콜 기준
 
-2026-09-22 N100에서 QUIC용 UDP 통신이 차단되고 HTTP/2용 TCP 연결은 정상인 상태를 확인함. QUIC 연결 손실로 Tunnel 프로세스가 종료되어 3분 감시 주기마다 장애·복구 알림이 반복됐음. `cloudflared-personal-server.service`의 systemd drop-in에서 실행 명령을 `cloudflared tunnel --protocol http2 run personal-server`로 재정의해 HTTP/2를 고정함.
+N100은 UDP 차단에 따른 QUIC 연결 실패를 피하기 위해 HTTP/2를 사용합니다. `cloudflared-personal-server.service`의 systemd drop-in에서 실행 명령을 `cloudflared tunnel --protocol http2 run personal-server`로 재정의해 HTTP/2를 고정합니다.
 
 적용 뒤 Tunnel 연결 4개가 HTTP/2로 등록되고, Portal·News 공개 health와 Caddy 내부 NodePort health가 모두 HTTP 200임을 확인함. QUIC 차단 자체는 해소되지 않았으나, HTTP/2가 정상 통신 경로로 사용되므로 방화벽·공유기·WSL 네트워크 설정을 추가 변경하지 않음. ICMP proxy 경고는 ping 기능 제한에 관한 것으로 Tunnel의 HTTP 요청 연결 장애 원인으로 처리하지 않음.
 
