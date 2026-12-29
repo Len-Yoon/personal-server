@@ -33,6 +33,10 @@ OFFLINE = ["--cache-backend", "memory", "--offline-scan", "--skip-db-update",
            "--skip-java-db-update", "--quiet", "--timeout", "12m"]
 
 
+class LargeImage(Exception):
+    pass
+
+
 class Busy(Exception):
     pass
 
@@ -195,6 +199,9 @@ def packages(key, ref):
             raise ValueError("unexpected image")
         cmd = ["sudo", "-n", "k3s", "ctr", "-n", "k8s.io", "images", "export",
                "--local", "--platform", "linux/amd64", "/dev/stdout", ref]
+    size = OPS["image_size"](key, ref)
+    if not 0 < size <= 256 * MIB:
+        raise LargeImage
     with tempfile.TemporaryDirectory(dir=STATE) as folder:
         path = Path(folder)
         archive = run(cmd, path, stream=True)
@@ -330,6 +337,8 @@ def audit():
             wait_for_quiet()
             try:
                 rows[key] = assess(packages(key, images[key]))
+            except LargeImage:
+                rows[key] = {"unassessed": True, "reason": "large_image"}
             except ERRORS:
                 rows[key] = {"unavailable": True}
                 result["missing"] += 1

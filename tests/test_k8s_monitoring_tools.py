@@ -1137,7 +1137,9 @@ class ImageAuditTest(unittest.TestCase):
         self.a = runpy.run_path(str(TOOLS / "ops_image_audit.py"))["main"].__globals__
         self.a.update(STATE=self.root, CACHE=self.root / "sbom")
         self.a["CACHE"].mkdir()
-        self.ops = self.a["OPS"]
+        self.ops = self.a["OPS"].copy()
+        self.a["OPS"] = self.ops
+        self.ops["image_size"] = lambda *_: 256 * 1024**2
         self.key = "k3s/sha256:" + "a" * 64
         self.ref = "repo@" + self.key.split("/")[1]
 
@@ -1170,9 +1172,14 @@ class ImageAuditTest(unittest.TestCase):
         target = self.a["packages"](self.key, self.ref)
         self.assertIn("--network=none", run.call_args.args[0])
         self.assertNotIn("docker.sock", str(run.call_args))
+        self.ops["image_size"] = lambda *_: 257 * 1024**2
         self.assertEqual(target, self.a["packages"](self.key, self.ref))
         self.assertEqual(run.call_count, 2)
         target.write_text("{}")
+        with self.assertRaises(self.a["LargeImage"]):
+            self.a["packages"](self.key, self.ref)
+        self.assertEqual(run.call_count, 2)
+        self.ops["image_size"] = lambda *_: 1
         self.a["packages"](self.key, self.ref)
         target.with_suffix(".sha256").unlink()
         self.a["packages"](self.key, self.ref)
