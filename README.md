@@ -8,7 +8,7 @@ Intel N100 한 대에서 파일, 뉴스, 책·영상 메모, 차량관리와 자
 
 ## 🖥️ 운영 구조
 
-[![N100 운영 구조. Cloudflare Tunnel과 Caddy를 거쳐 K3s 앱에 접속하며, MT4 거래 수집과 7종 암호화 백업을 수행합니다. HetrixTools·GitHub Actions 외부 점검과 N100 대체 점검, 내부 모니터링 및 Telegram 보고 경로를 표시합니다.](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
+[![N100 운영 구조. Cloudflare Tunnel과 Caddy를 거쳐 K3s 앱에 접속하며, MT4 거래 수집과 7종 암호화 백업을 수행합니다. HetrixTools·GitHub Actions 외부 점검과 N100 상시 점검, 내부 모니터링 및 Telegram 보고 경로를 표시합니다.](docs/images/n100-current-architecture.svg)](docs/images/n100-current-architecture.svg)
 
 | 위치 | 담당 |
 |---|---|
@@ -165,7 +165,7 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 
 ## 🔔 텔레그램 운영 보고
 
-텔레그램으로 장애와 복구를 알리고 정상 운영은 월요일 주간 보고로 요약합니다. HetrixTools가 1분마다 Portal을 점검하고 GitHub Actions가 공개 서비스 5곳의 상태와 기능을 점검합니다. 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
+텔레그램으로 장애와 복구를 알리고 정상 운영은 월요일 주간 보고로 요약합니다. HetrixTools가 1분마다 Portal을 점검하고 GitHub Actions가 공개 서비스 5곳의 상태와 기능을 점검합니다. N100도 약 5분마다 공개 주소 5곳을 자체 점검합니다. 내부 서비스와 수집 상태는 Prometheus·Alertmanager와 SRE 알림 릴레이가 확인합니다. [장애 알림·보고 경로](docs/operations-reference.md#장애-알림과-복구)
 
 <details>
 <summary>운영 알림 · 장애 감지와 복구, 백업 및 월간 점검</summary>
@@ -181,6 +181,7 @@ Portal의 관리자 화면에서 서버 자원, 서비스 상태와 백업·복�
 | 장애 복구 보고 | Alertmanager 복구 메시지에서 발생·복구 시각, 소요 시간과 발생 당시 추정 원인을 확인합니다. |
 | 주간 운영 보고 | 월요일 오전 9시 10분(KST) 이후 Portal 관측 가용률, 백업 7종, 저장된 경고와 복구, 자원 사용량을 보고합니다. [집계 기준과 예외](docs/operations-reference.md#주간-운영-보고) |
 | 관측 공백 | 뉴스 지표가 5분 연속 비면 실시간으로 알립니다. 일별 결측 중 확인된 계획 재부팅의 짧은 공백과 소량의 단순 뉴스 누락은 기록만 남깁니다. [원본 보존과 예외 기준](docs/slo-baseline.md#실패-job-이력과-최신-관측-결측-판정) |
+| Windows 보안 업데이트 | [수동 업데이트 확인](docs/n100-mt4-setup.md#windows-수동-보안-업데이트-점검)은 설치 기록이 45일 이상 지났거나 두 번 연속 확인되지 않을 때만 알립니다. |
 | 월간 SRE 점검 | 이상·판정 보류와 이후 복구를 알립니다. 백업 증적, 격리 복구 훈련, 30일 관측 자료의 충족 여부를 확인합니다. 7일 대시보드만으로 월간 목표를 판정하지 않습니다. |
 
 [공개 상태와 알림 전달 확인 절차](docs/public-uptime-monitor.md)
@@ -232,7 +233,7 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **운영 요약**은 [Grafana 대시보드](infra/k8s/README.md#운영-추세와-관측-공백-알림) 상단에서 확인합니다. 배포 가용성, 네 가지 PVC 백업 성공 후 경과 시간, 발송 대상 경고, Windows C: 여유 공간, 노드 CPU·메모리를 표시합니다. 7종 전체는 [서비스별 완료 증적](docs/operations-reference.md#백업-7종-완료-점검과-telegram-알림)에서 확인합니다. 알림이 없다는 사실만으로 성공을 판정하지 않습니다.
 
-**GitHub 공개 점검**의 마지막 성공 실행이 시작된 지 20분을 넘었거나 성공 이력을 확인할 수 없으면 [N100 대체 점검](docs/public-uptime-monitor.md#n100-대체-점검)이 시작됩니다. 서버 밖에서 확인하는 HetrixTools의 Portal 감시는 유지합니다.
+**[N100 상시 점검](docs/public-uptime-monitor.md#n100-상시-점검)**은 GitHub 실행 시각과 관계없이 약 5분마다 공개 서비스 5곳을 확인합니다. 서버 전체가 꺼지면 N100 점검도 멈추므로 Portal 외부 감시는 HetrixTools를 우선 확인합니다.
 
 **자동복구**는 Portal이 계획 정지·배포 중이거나 이미 복구된 경우 재시작을 보류합니다. 터널 조치 전에도 내부 연결과 공개 응답을 다시 확인합니다. [자동복구 조건과 전원 점검](docs/public-uptime-monitor.md#자동복구-실행-조건)
 
@@ -240,7 +241,7 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **최근 7일 상태**는 [SLO 기준](docs/slo-baseline.md)에 따라 Grafana에서 확인합니다. N100의 Prometheus는 7일 또는 3GB 한도 중 먼저 도달한 기준으로 보관합니다. 관측이 끊긴 시간은 정상으로 간주하지 않습니다. 외부 접속은 HetrixTools의 Portal 기록과 함께 확인하세요.
 
-**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. `ps-retention`은 14일이 지난 차량 백업 성공 Pod를 하루 최대 5개 정리합니다. 차량 자체 감시기의 실행 기록 정리는 [별도 기준](docs/operations-reference.md#차량-db-백업과-자동-보관)을 따릅니다. 백업 파일의 보존 기간은 그대로 유지합니다. GitHub 저장소 검사와 N100 주간 이미지 검사 타이머의 활성 여부는 따로 확인합니다.
+**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. `ps-retention`은 14일이 지난 차량 백업 성공 Pod를 하루 최대 5개 정리합니다. 차량 자체 감시기의 실행 기록 정리는 [별도 기준](docs/operations-reference.md#차량-db-백업과-자동-보관)을 따릅니다. 백업 파일의 보존 기간은 그대로 유지합니다. 매주 일요일 14:15에 N100 실행 이미지의 보안 경고를 직전 완료 결과와 비교합니다. Telegram 조회와 발송 오류는 구분해 집계합니다.
 
 **알림 묶음**은 Alertmanager에서 받은 경고를 발생과 복구로 나누고 같은 식별자의 중복을 제거합니다. 한 메시지에 최대 4건을 담고 전송에 성공한 묶음부터 기록합니다. 전송 직후 상태 저장이 실패하면 재시도 때 일부 알림이 중복될 수 있습니다. 서로 독립적인 감시 도구의 알림도 겹칠 수 있습니다.
 

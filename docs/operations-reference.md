@@ -209,6 +209,8 @@ N100은 정상일에 메시지를 보내지 않아도 서비스별 완료 기록
 |---|---|---|
 | Portal 공개 접속 장애 | [HetrixTools](public-uptime-monitor.md#hetrixtools-portal-감시) 3개 지역에서 1분마다 Portal만 점검 | 장애 판정·복구 시 Telegram 알림. 반복 발송 꺼짐 |
 | 공개 주소 장애 | GitHub Actions 공개 주소 5곳 점검(5분 간격 예약, 지연 가능) | Telegram 장애·복구 전환 시 1회. N100 알림과 중복 가능 |
+| N100 상시 점검 | [공개 주소 5곳](public-uptime-monitor.md#n100-상시-점검)을 약 5분마다 확인 | 연속 2회 실패·복구 시 알림. GitHub 예약 성공 공백 12시간 또는 3회 연속 확인 불가는 별도 경고 |
+| Windows 수동 업데이트 | [설치 기록](n100-mt4-setup.md#windows-수동-보안-업데이트-점검)을 24시간마다 확인 | 45일 경과 또는 2회 연속 미확인 시 기존 Telegram으로 알림. 자동 설치와 재부팅 없음 |
 | N100 기반 구성요소 이상 | `personal-server-autostart`의 Supervisor가 Daemon을 단일 관리하고, Daemon이 3분 간격으로 WSL·K3s·Portal·NodePort·Tunnel 점검 | Tunnel 장애 알림 전송 성공 뒤 정상 복구 전환 시 Telegram 각 1회 |
 | K3s·노드·워크로드 이상 | Prometheus Alertmanager → SRE relay | Telegram |
 | Portal PVC 백업·복원 검증 | 02:30 순차 실행기의 소유 K3s Job·증적·순차 상태 | Telegram SRE relay |

@@ -6,7 +6,7 @@
 |---|---|---|
 | `ps-digest.timer` | 활성 | 오류·경고 요약 |
 | `ps-retention.timer` | 활성 | 성공한 차량 백업 Pod 정리 |
-| `ps-images.timer` | 승인 후 활성화 | 로컬 실행 이미지 검사 |
+| `ps-images.timer` | 활성 | 로컬 실행 이미지 검사 |
 
 결과 파일만으로 정기 실행 여부를 판단하지 않습니다. `systemctl --user list-timers --all`에서 타이머별 최근 실행과 다음 예약을 확인합니다. GitHub의 [저장소 검사](security-hardening.md)와 실행 대상·검증 범위가 다릅니다. 아래 표의 시각은 설정된 일정입니다. `ps-retention`의 14일 기준은 성공 Pod에만 적용합니다. [차량 자체 감시기](operations-reference.md#차량-db-백업과-자동-보관)는 30일이 지난 성공 Pod와 완료 저널 쌍을 한 번에 최대 1개 정리합니다.
 
@@ -30,8 +30,20 @@ journalctl --user -u ps-images.service -n 5 --no-pager
 
 - [로그 집계](../infra/k8s/tools/ops_digest.py)는 앱 Deployment 6개와 Telegram relay, Docker 서비스 5개를 대상으로 한다. 서비스당 최근 500줄, K3s는 최대 128 KiB를 읽고 UTC 시각과 키워드로 분류한다. 로그 원문은 저장하지 않는다. 키워드 오탐, 교체 전 Pod와 다른 복제본의 누락이 가능하다. 부분 수집은 partial, 조회 실패는 missing, 실행되지 않은 시각은 행 자체가 없다. 종료 2는 불완전한 수집이다. 파일은 다음 수집 시 정리된다.
 - [차량 Pod 정책](../infra/k8s/tools/car-pod-retention.py)은 기본 조회 전용이다. 적용 시에만 --apply를 붙인다. 네임스페이스·이름·날짜·라벨·이미지·명령·종료 코드와 소유 관계를 재확인하고 같은 UID에만 삭제를 요청한다. 삭제한 Pod와 그 로그는 되돌릴 수 없다. 실패·실행 중 Pod, 백업 데이터, 완료 증적, PVC는 유지한다.
-- [주간 검사](../infra/k8s/tools/ops_image_audit.py)는 personal-server와 monitoring의 실행 Pod의 고정 이미지와 초기화 이미지, Docker 5종의 실행 이미지 ID를 수집한다. 태그가 붙은 고정 참조는 같은 저장소와 digest의 로컬 이름을 조회한다. 태그만 있는 경우 같은 컨테이너 상태의 imageID와 저장소가 일치해야 한다. 중복 digest는 런타임별 한 번 검사한다. 미실행 CronJob과 다른 네임스페이스는 범위 밖이다. DB만 갱신한 뒤 네트워크가 차단된 Trivy에서 아카이브를 순차 검사한다. 호스트 소켓을 공유하지 않는다. 최신 결과만 남기며 종료 1은 검출, 2는 누락 또는 평가 불가이며 검출이 함께 있으면 2가 우선한다. missing은 조회·내보내기·검사 오류를 나타내며 목록 조회 자체가 실패하면 실제 이미지 수와 다를 수 있다. unassessed는 평가 결과가 없거나 자원 보호를 위해 보류한 이미지 수다. 두 값과 HIGH·CRITICAL을 모두 확인한다. 시각·누락·검출을 함께 확인하고, 검출 시 해당 digest의 로컬 상세 검사를 거쳐 업데이트를 검토한다. 자동 교체와 외부 전송은 하지 않는다. 강제 종료 후에는 상태 경로의 임시 아카이브 잔류 여부를 확인한다.
+- [주간 검사](../infra/k8s/tools/ops_image_audit.py)는 personal-server와 monitoring의 실행 Pod의 고정 이미지와 초기화 이미지, Docker 5종의 실행 이미지 ID를 수집한다. 태그가 붙은 고정 참조는 같은 저장소와 digest의 로컬 이름을 조회한다. 태그만 있는 경우 같은 컨테이너 상태의 imageID와 저장소가 일치해야 한다. 중복 digest는 런타임별 한 번 검사한다. 미실행 CronJob과 다른 네임스페이스는 범위 밖이다. DB만 갱신한 뒤 네트워크가 차단된 Trivy에서 아카이브를 순차 검사한다. 호스트 소켓을 공유하지 않는다. 종료 1은 검출, 2는 누락·비교 불가 또는 평가 불가이며 검출이 함께 있으면 2가 우선한다. missing은 조회·내보내기·검사 오류를 나타내며 목록 조회 자체가 실패하면 실제 이미지 수와 다를 수 있다. unassessed는 평가 결과가 없거나 자원 보호를 위해 보류한 이미지 수다. 두 값과 HIGH·CRITICAL을 모두 확인한다. 시각·누락·검출을 함께 확인하고, 검출 시 해당 digest의 로컬 상세 검사를 거쳐 업데이트를 검토한다. 자동 교체와 외부 전송은 하지 않는다. 강제 종료 후에는 상태 경로의 임시 아카이브 잔류 여부를 확인한다.
 - Telegram 조회는 일시적인 통신 오류나 서버 오류에 한 번만 재시도한다. 요청 제한 시 최대 하루까지 대기해 폴링 경로의 보고가 지연될 수 있다. HTTP 알림 수신은 유지하며 sendMessage 자체에 재시도를 추가하지 않는다.
+
+## 릴레이 오류 구분
+
+`sre-telegram-relay`에서 `failed_count=0`인 정상 공개 점검은 오류에서 제외한다. 실패한 서비스 수는 `failed_probes`로 센다. Telegram 수신 조회 요청 실패와 조회 주기 실패는 각각 `poll_request_failures`, `poll_cycle_failures` 경고다. 발송 요청 실패와 최종 전달 실패는 `send_request_failures`, `delivery_failures` 오류다. 한 사건에서 여러 줄이 나올 수 있으므로 합계를 미전송 메시지 수로 해석하지 않는다. 기존 7일치 기록은 다시 분류하지 않는다.
+
+## 주간 이미지 비교
+
+`images.json`은 가장 최근 시도, `images-complete.json`은 마지막으로 비교까지 완료한 결과다. 검사 중단·목록 변경·누락·미평가 시 이전 비교 기준을 유지한다. `comparison_error`가 있으면 기준 파일을 확인하고 유효한 백업으로 복구한다. 검사 결과는 자동으로 외부에 보내지 않는다.
+
+- 같은 이미지 digest에서 취약점 ID·패키지명·심각도의 지문별 건수를 비교한다. `new`는 새 검출, `existing`은 재검출, `absent`는 이번에 보이지 않은 건수다. DB 변경으로도 결과가 달라질 수 있다.
+- 첫 검사나 교체된 이미지의 경고는 `baseline`으로 표시한다. 교체 전 이미지가 빠지면 `retired_images`가 증가하며 경고 해소로 계산하지 않는다. 패키지명과 검사 원문은 비교 보고서에 넣지 않는다.
+- 운영 점검 승인 후 최신 DB로 다시 검사할 때는 프로젝트 루트에서 `python3 -I -B infra/k8s/tools/ops_image_audit.py --refresh-db`를 사용한다. 새 DB 검증이 실패하면 이전 DB를 유지하고 해당 검사는 미완료로 기록한다.
 
 ## 설치와 중지
 
