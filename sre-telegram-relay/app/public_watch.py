@@ -1,4 +1,4 @@
-"""Independent, unauthenticated checks during gaps in scheduled GitHub runs."""
+"""Steady local checks of public endpoints, independent of GitHub timing."""
 from datetime import datetime, timezone
 from http.client import HTTPSConnection, HTTPException
 import json
@@ -122,22 +122,22 @@ def check_once(client, namespace, name, send, now):
     if not isinstance(old, dict):
         raise ValueError("invalid watch state")
     gap = age is None or age > 1200
-    # Keep checking an open incident until the same path really recovers.
+    # A successful GitHub run must not pause local checks or clear an incident.
     previous = old.get("open", [])
     active = [s for s in SERVICES.values() if s in previous]
     retry = old.get("failed", [])
-    results = {s: probe(h, s) for h, s in SERVICES.items() if gap or s in active or s in retry}
+    results = {s: probe(h, s) for h, s in SERVICES.items()}
     failed = [s for s, ok in results.items() if ok is not True]
     busy = [s for s, ok in results.items() if ok is None]
     opened = [s for s in failed if s in retry and s not in active]
     closed = [s for s in active if s not in failed and s not in retry]
     unknown = min(3, int(old.get("unknown", 0)) + 1) if age is None else 0
-    # A routine scheduling delay enables fallback silently. Escalate prolonged gaps.
+    # A routine scheduling delay only changes the recorded state. Escalate prolonged gaps.
     alarm = (age is not None and age >= 43200) or unknown >= 3
     alerted = bool(old.get("alerted"))
     lines = []
     if alarm and not alerted:
-        lines.append("GitHub 예약 점검 성공을 12시간 동안 확인하지 못했거나 조회가 3회 실패했습니다. N100 대체 점검 중입니다.")
+        lines.append("GitHub 예약 점검 성공을 12시간 동안 확인하지 못했거나 조회가 3회 실패했습니다. N100 자체 점검은 계속됩니다.")
         alerted = True
     elif alerted and not gap:
         lines.append("GitHub 예약 점검이 정상화됐습니다.")
@@ -156,13 +156,14 @@ def check_once(client, namespace, name, send, now):
              "open": [s for s in active if s not in closed] + opened}
     if state != old:
         client.patch_config_map(namespace, name, {KEY: json.dumps(state, separators=(",", ":"))})
-    LOG.info("public_watch fallback=%s failed_count=%d", gap, len(failed))
+    LOG.info("public_watch github_gap=%s failed_count=%d", gap, len(failed))
 
 
 def run(client, namespace, name, send):
     while True:
+        started = time.monotonic()
         try:
             check_once(client, namespace, name, send, datetime.now(timezone.utc))
         except Exception as exc:
             LOG.warning("public_watch_failed error_type=%s", type(exc).__name__)
-        time.sleep(300)
+        time.sleep(max(1, 300 - (time.monotonic() - started)))

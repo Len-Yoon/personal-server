@@ -1168,8 +1168,10 @@ class SloObservationHealthTests(unittest.TestCase):
                 out = archive.archive(payload, folder, today=date(2026, 10, 27))
                 self.assertEqual(out['status'], 'partial')
                 self.assertEqual(archive.archive_exit_code(out), 0)
+                verified = {}
                 def snapshot():
-                    return module.snapshot(folder, required_from=date(2026, 10, 26), today=date(2026, 10, 27))
+                    return module.snapshot(folder, required_from=date(2026, 10, 26),
+                                           today=date(2026, 10, 27), verified=verified)
                 self.assertEqual(snapshot()['latest_planned_reboot_gap'], 1)
                 self.assertEqual(snapshot()['latest_partial'], 1)
                 for row, value in ((replica[60], '0'), (replica[400], '0'), (news[100], '0'),
@@ -1352,15 +1354,64 @@ class SloObservationHealthTests(unittest.TestCase):
 
     def test_worker_timeout_and_malformed_output_fail_closed(self):
         from unittest.mock import patch
-        module = self.module()
-        with patch.object(module.subprocess, 'run', side_effect=subprocess.TimeoutExpired('private', 60)) as runner:
-            self.assertEqual(module.worker('unused', date(2026, 10, 26)), ('timeout', None))
-            self.assertEqual(runner.call_args.kwargs['timeout'], 60)
-        for result in (subprocess.CompletedProcess([], 0, b'{}', b''),
-                       subprocess.CompletedProcess([], 0, b'{}', b'private-error'),
-                       subprocess.CompletedProcess([], 3, b'{}', b'')):
-            with patch.object(module.subprocess, 'run', return_value=result):
-                self.assertEqual(module.worker('unused', date(2026, 10, 26)), ('invalid', None))
+        with tempfile.TemporaryDirectory() as root:
+            module, folder = self.prepared(root)
+            verifier = module.Verifier(folder, date(2026, 10, 26))
+            self.addCleanup(verifier.close)
+            self.assertEqual(verifier.read()[0], 'verified')
+            child = verifier.child
+            self.assertEqual(verifier.read()[0], 'verified')
+            self.assertIs(child, verifier.child)
+            with patch.object(module.select, 'select', return_value=([], [], [])) as wait:
+                self.assertEqual(verifier.read(), ('timeout', None))
+                self.assertEqual(wait.call_args.args[-1], 60)
+            self.assertIsNotNone(child.poll())
+            self.assertEqual(verifier.read()[0], 'verified')
+            self.assertIsNot(child, verifier.child)
+            with patch.object(module.select, 'select', return_value=([verifier.child.stderr], [], [])):
+                self.assertEqual(verifier.read(), ('invalid', None))
+            self.assertIsNone(verifier.child)
+            self.assertEqual(verifier.read()[0], 'verified')
+            (folder / '2026-10-26.json.gz').write_bytes(b'corrupt')
+            self.assertEqual(verifier.read(), ('invalid', None))
+            self.assertIsNone(verifier.child)
+            for line in (b'{}\n', b'private-error', b'x' * 4097, b'{"status":"busy"}'):
+                self.assertEqual(module.check_output(line), ('invalid', None))
+
+    def test_cache_hashes_every_file_checks_dates_permissions_and_drops_removed_days(self):
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as root:
+            module, folder = self.prepared(root)
+            archive = module.ARCHIVE
+            verified = {}
+            def check(today=date(2026, 10, 29)):
+                return module.snapshot(folder, required_from=date(2026, 10, 26), today=today, verified=verified)
+
+            check()
+            archive.archive(SloObservationArchiveTests().payload('2026-10-27'), folder, today=date(2026, 10, 29))
+            self.assertEqual(check()['present_days'], 2)
+            with patch.object(archive.gzip, 'GzipFile', side_effect=AssertionError('unexpected decompression')), \
+                    patch.object(archive, 'digest', wraps=archive.digest) as hashed:
+                self.assertEqual(check()['latest_preserved_day_timestamp_seconds'], 1793059200)
+                self.assertEqual(hashed.call_count, 2)
+                with self.assertRaisesRegex(ValueError, 'not_daily_grid'):
+                    check(date(2026, 10, 27))
+            (folder / '2026-10-27.json.gz').unlink()
+            self.assertEqual(check()['latest_preserved_day_timestamp_seconds'], 1792972800)
+            self.assertEqual(len(verified), 1)
+            old = folder / '2026-10-26.json.gz'
+            old.chmod(0o644)
+            with self.assertRaises(ValueError):
+                check()
+            old.chmod(0o600)
+            info = old.stat()
+            data = bytearray(old.read_bytes())
+            data[-8] ^= 1
+            old.write_bytes(data)
+            os.utime(old, ns=(info.st_atime_ns, info.st_mtime_ns))
+            with self.assertRaises(OSError):
+                check()
 
     def test_busy_does_not_refresh_integrity_success_time_and_error_clears_data(self):
         module = self.module()

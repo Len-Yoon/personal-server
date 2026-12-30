@@ -1530,6 +1530,15 @@ function Start-Daemon {
                     Write-Info "MT4 observation unavailable."
                 }
             }
+            try {
+                Assert-HaLegacyAllowed
+                . (Join-Path $ProjectRoot 'infra\k8s\tools\windows-update-age.ps1')
+                Invoke-WindowsUpdateAgeCheck -StatePath (Join-Path $RecoveryStateDirectory 'windows-update-age.json') -Notify {
+                    param($Message) Send-OperationalTelegram $Message
+                }
+            } catch {
+                Write-Info "Windows update age check unavailable."
+            }
             Write-Info "Sleeping 3 minutes before the next recovery check."
             Wait-RecoveryInterval $resumeState $RecoveryIntervalSeconds
         }

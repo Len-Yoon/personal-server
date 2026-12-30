@@ -338,7 +338,11 @@ def open_archive(path):
         raise
 
 
-def entries(directory, today, held=None, enforce_quota=True):
+def entries(directory, today, held=None, enforce_quota=True, *, verified=None):
+    # Only the read-only health process supplies its private last-pass cache.
+    if verified is not None and held is not None:
+        raise ValueError('cannot_cache_retained_files')
+    refreshed = {}
     names = os.listdir(directory)
     if len(names) > 66 or any(n not in ('.owner', '.lock') and not NAME.fullmatch(n) for n in names):
         raise ValueError('unexpected_files')
@@ -352,6 +356,19 @@ def entries(directory, today, held=None, enforce_quota=True):
             holder = ExitStack()
             holder.callback(os.close, fd)
             held.callback(holder.close)
+        latest = name == files[-1]
+        proof = None
+        if verified is not None:
+            # Bind the classification to the exact proof bytes used below.
+            proof = reboot_proof() if latest else None
+            key = (name, digest(compressed), proof)
+            cached = verified.get(key)
+            if cached is not None:
+                if cached['date'] >= today:
+                    raise ValueError('not_daily_grid')
+                refreshed[key] = cached
+                found.append(dict(cached, identity=identity))
+                continue
         # Gzip output is bounded as well as compressed input (zip-bomb guard).
         import io
         with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
@@ -383,13 +400,18 @@ def entries(directory, today, held=None, enforce_quota=True):
                 labels = row['metric']
                 if set(labels) != {'namespace', 'deployment', 'source_sha256'} or not re.fullmatch('[0-9a-f]{64}', labels['source_sha256']):
                     raise ValueError('unsanitized_archive')
-        if name == files[-1] and planned_reboot_gap(payload, summary):
+        if latest and planned_reboot_gap(payload, summary, proof=proof):
             summary['planned_reboot_gap'] = True
         found.append({'name': name, 'date': day, 'bytes': len(compressed),
                       'identity': identity, 'holder': holder if held is not None else None,
                       'payload_sha256': capsule['payload_sha256'], 'summary': summary})
+        if verified is not None:
+            refreshed[key] = found[-1]
     if enforce_quota and sum(x['bytes'] for x in found) > QUOTA:
         raise ValueError('quota_exceeded')
+    if verified is not None:
+        verified.clear()
+        verified.update(refreshed)
     return found
 
 
@@ -482,7 +504,15 @@ def prune_expired(path, *, today=None):
 REBOOT_EVENTS = Path('/var/run/slo-reboots/events.json')
 
 
-def planned_reboot_gap(payload, summary):
+def reboot_proof():
+    try:
+        with REBOOT_EVENTS.open('rb') as stream:
+            return stream.read(8193)
+    except OSError:
+        return b''
+
+
+def planned_reboot_gap(payload, summary, *, proof=None):
     """Classify only a single short gap corroborated by a clean Windows restart."""
     replicas = summary['samples']
     news = summary['news_archive'].get('samples', {})
@@ -495,8 +525,7 @@ def planned_reboot_gap(payload, summary):
                for reason, n in sample['unknown_reasons'].items()):
             return False
     try:
-        with REBOOT_EVENTS.open('rb') as stream:
-            raw = stream.read(8193)
+        raw = reboot_proof() if proof is None else proof
         if len(raw) > 8192:
             return False
         events = json.loads(raw)

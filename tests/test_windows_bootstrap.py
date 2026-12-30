@@ -24,6 +24,112 @@ WSL_SCRIPT = (ROOT / "scripts" / "windows-bootstrap.sh").read_text(encoding="utf
 
 
 class WindowsBootstrapTests(unittest.TestCase):
+    def test_windows_update_age_local_only_and_persistent(self):
+        helper = ROOT / "infra/k8s/tools/windows-update-age.ps1"
+        self.assertTrue(helper.read_bytes().startswith(b"\xef\xbb\xbf"))
+        daemon = SCRIPT[SCRIPT.index("function Start-Daemon"):SCRIPT.index("if ($InstallTask)")]
+        self.assertIn(r"infra\k8s\tools\windows-update-age.ps1", daemon)
+        self.assertIn("Invoke-WindowsUpdateAgeCheck -StatePath", daemon)
+        fixture = r"""
+$ErrorActionPreference = 'Stop'
+. ./infra/k8s/tools/windows-update-age.ps1
+function Write-Info {}
+function Get-BoundedWindowsUpdateAge { Get-WindowsUpdateAge -Now $Now }
+function Get-WinEvent($FilterHashtable, $MaxEvents, $ErrorAction) {
+    if ($FilterHashtable.Id -ne 19 -or $FilterHashtable.LogName -ne 'System' -or
+        $FilterHashtable.ProviderName -ne 'Microsoft-Windows-WindowsUpdateClient') { throw 'bad filter' }
+    $script:queries++
+    if ($script:unavailable) { throw 'unavailable' }
+    return $script:records
+}
+function New-Record($title, $days) {
+    [pscustomobject]@{ TimeCreated = $start.AddDays(-$days); Properties = @([pscustomobject]@{ Value = $title }) }
+}
+$start = [datetime]::UtcNow
+$path = Join-Path $env:AGE_TEST_DIR 'age.json'
+$queries = 0
+$records = @(
+    New-Record '2026-12 .NET Framework 보안 업데이트 (KB1234567)' 1
+    New-Record '2026-12 Cumulative Update Preview for Windows 11 (KB1234567)' 1
+    New-Record 'Security Intelligence Update for Microsoft Defender Antivirus (KB1234567)' 1
+    New-Record 'Update for Windows 11 (KB1234567)' 1
+)
+if ((Get-WindowsUpdateAge).Status -ne 'unknown') { throw 'non-OS update' }
+$records += New-Record '2026-12 보안 업데이트 (KB1111111) (26300.12345)' 44
+$messages = @()
+$success = $true
+function Test-Day($day, $expected) {
+    Invoke-WindowsUpdateAgeCheck -StatePath $path -Now $start.AddDays($day) -Notify {
+        param($message)
+        $script:messages += $message
+        return $script:success
+    }
+    if ($messages.Count -ne $expected) { throw "unexpected notification count on $day" }
+}
+Test-Day 0 0
+Test-Day 0.99 0
+if ($queries -ne 2) { throw 'schedule' }
+$success = $false
+Test-Day 1 1
+if ($messages[0] -notmatch 'KB1111111.*45일') { throw 'stale threshold' }
+$success = $true
+Test-Day 2 2
+Test-Day 3 2
+$unavailable = $true
+Test-Day 4 2
+Test-Day 5 3
+Test-Day 6 3
+$unavailable = $false
+$records = @(New-Record '2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB2222222)' 1)
+Test-Day 7 3
+Test-Day 44 4
+if ($messages[3] -notmatch 'KB2222222') { throw 'reset' }
+$records = @(New-Record '2026-12 x64 기반 시스템용 Windows 11용 누적 업데이트(KB3333333)' 2)
+if ((Get-WindowsUpdateAge).Days -ne 2) { throw 'Korean cumulative update' }
+$records = @(New-Record '2026-12 Security Update (KB1111111) (26300.12345)' -1)
+if ((Get-WindowsUpdateAge).Status -ne 'unknown') { throw 'future timestamp' }
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "age-test.ps1"
+            script.write_text(fixture, encoding="utf-8-sig")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)], cwd=ROOT,
+                env={**os.environ, "AGE_TEST_DIR": folder}, capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_windows_update_age_timeout_in_child_process(self):
+        helper = ROOT / "infra/k8s/tools/windows-update-age.ps1"
+        mock = r"""
+function Get-WinEvent {
+    if ($env:AGE_TEST_HANG) { Start-Sleep -Seconds 30 }
+    [pscustomobject]@{
+        TimeCreated = [datetime]::UtcNow.AddHours(-1140)
+        Properties = @([pscustomobject]@{ Value = '2026-12 Security Update (KB1111111) (26300.12345)' })
+    }
+}
+"""
+        fixture = r"""
+$ErrorActionPreference = 'Stop'
+. './age reader.ps1'
+$age = Get-BoundedWindowsUpdateAge
+if ($age.Status -ne 'stale' -or $age.Days -ne 47 -or $age.KB -ne 'KB1111111') { throw 'child output' }
+$env:AGE_TEST_HANG = 'yes'
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$age = Get-BoundedWindowsUpdateAge -TimeoutMs 1500
+if ($age.Status -ne 'unknown' -or $timer.Elapsed.TotalSeconds -gt 6) { throw 'query timeout' }
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            source = helper.read_text(encoding="utf-8-sig")
+            marker = "function Get-WindowsUpdateAge("
+            self.assertIn(marker, source)
+            (Path(folder) / "age reader.ps1").write_text(source.replace(marker, mock + marker), encoding="utf-8-sig")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", fixture], cwd=folder,
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_car_egress_hold_requires_private_marker_and_trusted_parent(self):
         read_hold = runpy.run_path(str(ROOT / "scripts/runtime-service-state-reader.py"))["read_car_egress_hold"]
         parent = "/var/lib/personal-server"

@@ -1028,6 +1028,28 @@ class CarRetentionTest(unittest.TestCase):
 
 
 class OpsDigestTest(unittest.TestCase):
+    def test_relay_classification_separates_poll_delivery_and_probe(self):
+        import runpy
+        summarize = runpy.run_path(str(TOOLS / "ops_digest.py"))["summarize"]
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        def digest(*messages):
+            raw = b"".join(b"2026-01-01T00:01:00Z " + m + b"\n" for m in messages)
+            return summarize(raw, start, start.replace(minute=10), service="sre-telegram-relay")
+        self.assertEqual(digest(b"public_watch fallback=True failed_count=0")["errors"], 0)
+        self.assertEqual(digest(b"other failed_count=0 ERROR")["errors"], 1)
+        row = digest(b"public_watch github_gap=False failed_count=2",
+                     b"telegram_http_request_failed method=getUpdates error_type=URLError",
+                     b"telegram_polling_failed error_type=TelegramPollingError consecutive_failures=1",
+                     b"telegram_http_request_failed method=sendMessage error_type=TimeoutError",
+                     b"telegram_delivery_failed reason=send_message_rejected",
+                     b"public_watch_failed error_type=RuntimeError")
+        self.assertEqual((row["errors"], row["warnings"]), (4, 2))
+        self.assertEqual((row["poll_request_failures"], row["poll_cycle_failures"]), (1, 1))
+        self.assertEqual((row["send_request_failures"], row["delivery_failures"]), (1, 1))
+        self.assertEqual(row["failed_probes"], 2)
+        self.assertNotIn("TimeoutError", json.dumps(row))
+
+
     def test_no_raw_lines_and_rotation(self):
         import runpy
         ops = runpy.run_path(str(TOOLS / "ops_digest.py"))
@@ -1195,9 +1217,51 @@ class ImageAuditTest(unittest.TestCase):
         sample.write_text('{"Results":[]}')
         self.assertTrue(self.a["assess"](sample)["unassessed"])
         sample.write_text(json.dumps(dict(SchemaVersion=2, Results=[
-            dict(Packages=[{}], Vulnerabilities=[dict(Severity="HIGH")])])))
-        self.assertEqual(self.a["assess"](sample), {"HIGH": 1, "CRITICAL": 0})
+            dict(Packages=[{}], Vulnerabilities=[dict(Severity="HIGH", VulnerabilityID="CVE-example", PkgName="test-package")])])))
+        row = self.a["assess"](sample)
+        self.assertEqual((row["HIGH"], row["CRITICAL"]), (1, 0))
+        self.assertEqual(len(row["fingerprints"][0]), 64)
+        self.assertNotIn("test-package", json.dumps(row))
         self.assertIn("--network=none", run.call_args.args[0])
+
+    def test_compare_only_complete_reports_by_image_and_finding(self):
+        a, b = self.key, self.key.replace("k3s", "docker")
+        def report(key, *ids):
+            return {"at": "2026-01-01", "missing": 0, "unassessed": 0, "images": {
+                key: {"HIGH": len(ids), "CRITICAL": 0, "fingerprints": sorted(ids)}}}
+        first, second, third = ("1"*64, "2"*64, "3"*64)
+        prior = report(a, first, second)
+        self.assertEqual(self.a["comparison"](prior, None)["baseline"], 2)
+        delta = self.a["comparison"](report(a, second, third), prior)
+        self.assertEqual((delta["new"], delta["existing"], delta["absent"]), (1, 1, 1))
+        changed = self.a["comparison"](report(b, third), prior)
+        self.assertEqual((changed["baseline"], changed["absent"]), (1, 0))
+        for key in ("deferred", "incomplete", "inventory_changed", "missing", "unassessed"):
+            self.assertIsNone(self.a["comparison"](dict(prior, **{key: 1}), prior))
+        self.assertIsNone(self.a["comparison"](report(a, "bad"), prior))
+        self.assertIsNone(self.a["comparison"](report(a, first), dict(prior, images={})))
+        self.assertEqual(self.a["comparison"](report(a, first), report(a, first))["existing"], 1)
+
+    def test_audit_baseline_survives_failed_scan(self):
+        from unittest.mock import Mock
+        pair = ({self.key: self.ref}, 0)
+        self.ops["inventory"] = Mock(return_value=pair)
+        self.a.update(packages=Mock(), refresh=lambda: "stamp", wait_for_quiet=Mock(),
+                      assess=lambda _: {"HIGH": 1, "CRITICAL": 0, "fingerprints": ["1"*64]})
+        with patch("time.sleep"):
+            self.assertEqual(self.a["audit"](), 1)
+            good = (self.root / "images-complete.json").read_bytes()
+            self.a["wait_for_quiet"].side_effect = self.a["Busy"]
+            self.assertEqual(self.a["audit"](), 2)
+            self.assertEqual((self.root / "images-complete.json").read_bytes(), good)
+            self.a["wait_for_quiet"].side_effect = None
+            self.assertEqual(self.a["audit"](), 1)
+            self.assertEqual(json.loads((self.root / "images.json").read_text())["comparison"]["existing"], 1)
+
+            baseline = self.root / "images-complete.json"
+            baseline.write_text("null")
+            self.assertEqual(self.a["audit"](), 2)
+            self.assertEqual(baseline.read_text(), "null")
 
     def test_database_rollover_and_incomplete_input(self):
         import hashlib
@@ -1230,6 +1294,11 @@ class ImageAuditTest(unittest.TestCase):
                 self.assertEqual(self.a["refresh"](), stamp)
                 self.assertEqual(self.a["refresh"](), stamp)
                 self.assertEqual((db / "trivy.db").read_bytes(), b"new")
+
+                with patch.dict(self.a, download_database=Mock(side_effect=OSError)):
+                    with self.assertRaises(OSError):
+                        self.a["refresh"](force=True)
+                    self.assertEqual(self.a["refresh"](), stamp)
 
     def test_defer_and_inventory_change_never_pass(self):
         from unittest.mock import Mock

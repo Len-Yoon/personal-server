@@ -122,6 +122,23 @@ exit "$failed"
 
 `recovery-events.jsonl`에서 `post_boot_check`의 `passed` 결과를 확인한 뒤 위 외부 health 3회가 모두 HTTP 200이어야 함. 각 probe는 HTTP 상태 코드를 출력하며, 전송 실패 또는 HTTP 200 이외의 코드가 하나라도 있으면 세 번째 probe까지 완료한 뒤 nonzero로 종료함. 공개 주소가 실패하면 [Cloudflare Tunnel 운영 가이드](cloudflare-tunnel.md)의 1033·502 대응 절차를 따름.
 
+## Windows 수동 보안 업데이트 점검
+
+Windows 데몬은 24시간마다 [설치 기록 점검 도구](../infra/k8s/tools/windows-update-age.ps1)로 로컬 System 로그에서 WindowsUpdateClient의 최근 설치 성공 이벤트 19번을 최대 2,048건 읽는다. 데몬은 별도 PowerShell 프로세스에서 조회하고 10초가 지나면 조회를 중단해 미확인으로 처리한다. 한국어·영어 Windows 10/11 누적 업데이트와 OS 빌드 번호가 붙은 월별 보안 업데이트 제목에서 KB와 설치 시각을 찾는다. .NET, Defender, 미리 보기와 일반 핫픽스는 기준일을 갱신하지 않는다. 온라인 검색·설치·재부팅을 실행하지 않으며 Windows 자동 업데이트와 MT4 설정을 그대로 유지한다.
+
+Windows PowerShell에서 저장소 루트를 기준으로 다음 명령을 실행하면 상태 저장과 알림 없이 판정만 확인할 수 있다.
+
+```powershell
+. .\infra\k8s\tools\windows-update-age.ps1
+Get-WindowsUpdateAge
+```
+
+- 마지막 설치 성공 기록에서 45일 이상 지나면 `stale`로 판정한다. 경과 일수는 UTC 기준으로 계산한다.
+- 로그 보존 기간이 짧거나 읽기 오류·제목 형식 변경 등으로 판정할 수 없으면 `unknown`으로 표시한다. 두 번 연속 확인할 수 없을 때 알린다.
+- 같은 문제가 지속되면 재시작 뒤에도 중복 알림을 억제한다. 전송 실패 시 다음 일일 검사에서 다시 시도한다. `recent`로 돌아오면 알림 없이 초기화한다. `data\windows-update-age.json`에 마지막 검사 시각, 연속 미확인 횟수, 마지막 알림 종류만 저장한다.
+
+설치 기록으로 현재 적용 여부나 최신 보안 패치 충족 여부를 보장할 수 없다. 알림을 받으면 Windows 설정의 업데이트 기록에서 마지막 OS 보안 KB와 제거 여부를 대조하고, MT4 운영 일정을 고려해 수동 점검 시간을 정한다.
+
 ## 자원 확인
 
 ```bash
