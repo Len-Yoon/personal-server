@@ -6,7 +6,6 @@ search series is not evidence of full sample coverage or a calculated SLO.
 """
 import argparse
 from datetime import date, datetime, timedelta, timezone
-from functools import partial
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
@@ -15,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import stat
 import subprocess
 import sys
@@ -114,7 +114,7 @@ def pending_publication(directory):
         raise ConcurrentChange()
 
 
-def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=None):
+def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=None, verified=None):
     now = now or (datetime.combine(today, datetime.min.time(), timezone.utc) + timedelta(hours=12)
                   if today else datetime.now(timezone.utc))
     if now.tzinfo is None or now.utcoffset() != timedelta(0):
@@ -129,7 +129,7 @@ def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=N
         error = None
         try:
             pending_publication(directory)
-            rows = ARCHIVE.entries(directory, today)
+            rows = ARCHIVE.entries(directory, today, verified=verified)
         except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError, EOFError, zlib.error, ConcurrentChange) as caught:
             error = caught
         try:
@@ -164,29 +164,76 @@ def snapshot(path, *, required_from, acknowledged_window=None, today=None, now=N
 VERIFICATION_TIMEOUT_SECONDS = 60
 
 
-def worker(path, required_from, *, acknowledged_window=None):
-    try:
-        command = [sys.executable, '-B', str(Path(__file__).resolve()),
-                   '--snapshot', '--directory', str(path), '--required-from', required_from.isoformat()]
-        if acknowledged_window is not None:
-            command.extend(('--acknowledged-missing-window', acknowledged_window))
-        result = subprocess.run(command,
-                                capture_output=True, timeout=VERIFICATION_TIMEOUT_SECONDS, check=False)
-        if len(result.stdout) > 4096 or result.stderr or result.returncode not in (0, 3):
-            return 'invalid', None
-        if result.returncode == 3:
-            return ('busy', None) if result.stdout == b'{"status":"busy"}\n' else ('invalid', None)
-        values = json.loads(result.stdout)
-        if not isinstance(values, dict):
-            return 'invalid', None
-        expected = FIELDS | LATEST_FIELDS if values.get('present_days') else FIELDS
-        if set(values) != expected or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values.values()):
-            return 'invalid', None
-        return 'verified', values
-    except subprocess.TimeoutExpired:
-        return 'timeout', None
-    except (OSError, ValueError, TypeError):
+def check_output(raw):
+    if len(raw) > 4096 or not raw.endswith(b'\n'):
         return 'invalid', None
+    if raw == b'{"status":"busy"}\n':
+        return 'busy', None
+    values = json.loads(raw)
+    if not isinstance(values, dict):
+        return 'invalid', None
+    expected = FIELDS | LATEST_FIELDS if values.get('present_days') else FIELDS
+    if set(values) != expected or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values.values()):
+        return 'invalid', None
+    return 'verified', values
+
+
+def verification_loop(path, required_from, acknowledged_window):
+    verified = {}
+    while sys.stdin.buffer.read(1) == b'?':
+        try:
+            values = snapshot(path, required_from=required_from,
+                              acknowledged_window=acknowledged_window, verified=verified)
+        except ConcurrentChange:
+            verified.clear()
+            values = {'status': 'busy'}
+        # A single atomic pipe write. Errors escape to main and end this child.
+        os.write(1, (json.dumps(values, separators=(',', ':'), allow_nan=False) + '\n').encode())
+
+
+class Verifier:
+    """Keep summaries private to one killable child between scheduled checks."""
+    def __init__(self, path, required_from, acknowledged_window=None):
+        self.command = [sys.executable, '-B', str(Path(__file__).resolve()), '--verification-loop',
+                        '--directory', str(path), '--required-from', required_from.isoformat()]
+        if acknowledged_window is not None:
+            self.command.extend(('--acknowledged-missing-window', acknowledged_window))
+        self.child = None
+
+    def close(self):
+        if self.child is not None:
+            with self.child:
+                self.child.kill()
+            self.child = None
+
+    def read(self):
+        try:
+            if self.child is None or self.child.poll() is not None:
+                self.close()
+                self.child = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                              stderr=subprocess.PIPE, bufsize=0)
+            self.child.stdin.write(b'?')
+            streams = [self.child.stdout, self.child.stderr]
+            ready, _, _ = select.select(streams, [], [], VERIFICATION_TIMEOUT_SECONDS)
+            if not ready:
+                status, values = 'timeout', None
+            elif self.child.stderr in ready or self.child.poll() is not None:
+                status, values = 'invalid', None
+            else:
+                status, values = check_output(self.child.stdout.read(4097))
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+            status, values = 'invalid', None
+        if status not in ('verified', 'busy'):
+            self.close()
+        return status, values
+
+
+def worker(path, required_from, *, acknowledged_window=None):
+    verifier = Verifier(path, required_from, acknowledged_window)
+    try:
+        return verifier.read()
+    finally:
+        verifier.close()
 
 
 class Collector:
@@ -234,7 +281,8 @@ class Collector:
 
 
 def serve(path, required_from, port=9091, *, acknowledged_window=None):
-    collector = Collector(path, required_from, reader=partial(worker, acknowledged_window=acknowledged_window))
+    verifier = Verifier(path, required_from, acknowledged_window)
+    collector = Collector(path, required_from, reader=lambda *_: verifier.read())
     stopped = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
@@ -254,9 +302,12 @@ def serve(path, required_from, port=9091, *, acknowledged_window=None):
             self.wfile.write(data)
 
     def refresh_loop():
-        while not stopped.is_set():
-            collector.refresh()
-            stopped.wait(300)
+        try:
+            while not stopped.is_set():
+                collector.refresh()
+                stopped.wait(300)
+        finally:
+            verifier.close()
 
     class BoundedServer(HTTPServer):
         def handle_error(self, *_args):
@@ -349,7 +400,9 @@ def render(image, required_from, *, acknowledged_window=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory')
-    parser.add_argument('--snapshot', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--snapshot', action='store_true')
+    mode.add_argument('--verification-loop', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--render', action='store_true')
     parser.add_argument('--job-patches', action='store_true')
     parser.add_argument('--image')
@@ -358,7 +411,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.job_patches:
-            if any((args.render, args.directory, args.snapshot, args.image, args.required_from, args.acknowledged_missing_window)):
+            if any((args.render, args.directory, args.snapshot, args.verification_loop, args.image, args.required_from, args.acknowledged_missing_window)):
                 raise ValueError('invalid_arguments')
             print(json.dumps(job_patches(), sort_keys=True))
             return 0
@@ -366,14 +419,16 @@ def main(argv=None):
         if required_from.isoformat() != args.required_from:
             raise ValueError('invalid_retention_start')
         if args.render:
-            if args.directory or args.snapshot or not args.image:
+            if args.directory or args.snapshot or args.verification_loop or not args.image:
                 raise ValueError('invalid_arguments')
             print(json.dumps(render(args.image, required_from, acknowledged_window=args.acknowledged_missing_window),
                              sort_keys=True))
             return 0
         if args.directory is None or args.image:
             raise ValueError('invalid_arguments')
-        if args.snapshot:
+        if args.verification_loop:
+            verification_loop(args.directory, required_from, args.acknowledged_missing_window)
+        elif args.snapshot:
             result = snapshot(args.directory, required_from=required_from,
                               acknowledged_window=args.acknowledged_missing_window)
             print(json.dumps(result, separators=(',', ':'), allow_nan=False))
