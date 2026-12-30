@@ -1028,6 +1028,28 @@ class CarRetentionTest(unittest.TestCase):
 
 
 class OpsDigestTest(unittest.TestCase):
+    def test_relay_classification_separates_poll_delivery_and_probe(self):
+        import runpy
+        summarize = runpy.run_path(str(TOOLS / "ops_digest.py"))["summarize"]
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        def digest(*messages):
+            raw = b"".join(b"2026-01-01T00:01:00Z " + m + b"\n" for m in messages)
+            return summarize(raw, start, start.replace(minute=10), service="sre-telegram-relay")
+        self.assertEqual(digest(b"public_watch fallback=True failed_count=0")["errors"], 0)
+        self.assertEqual(digest(b"other failed_count=0 ERROR")["errors"], 1)
+        row = digest(b"public_watch github_gap=False failed_count=2",
+                     b"telegram_http_request_failed method=getUpdates error_type=URLError",
+                     b"telegram_polling_failed error_type=TelegramPollingError consecutive_failures=1",
+                     b"telegram_http_request_failed method=sendMessage error_type=TimeoutError",
+                     b"telegram_delivery_failed reason=send_message_rejected",
+                     b"public_watch_failed error_type=RuntimeError")
+        self.assertEqual((row["errors"], row["warnings"]), (4, 2))
+        self.assertEqual((row["poll_request_failures"], row["poll_cycle_failures"]), (1, 1))
+        self.assertEqual((row["send_request_failures"], row["delivery_failures"]), (1, 1))
+        self.assertEqual(row["failed_probes"], 2)
+        self.assertNotIn("TimeoutError", json.dumps(row))
+
+
     def test_no_raw_lines_and_rotation(self):
         import runpy
         ops = runpy.run_path(str(TOOLS / "ops_digest.py"))

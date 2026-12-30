@@ -24,7 +24,24 @@ def save(path, value):
     os.replace(f.name, path)
 
 
-def summarize(raw, start, end):
+def relay_event(message):
+    # Match complete records so an unrelated failure on the same line stays visible.
+    match = re.fullmatch(rb"public_watch (?:fallback|github_gap)=(?:True|False) failed_count=([0-9]{1,3})", message)
+    if match:
+        count = int(match[1])
+        return "failed_probes", count, "errors"
+    if message.startswith(b"telegram_http_request_failed method=getUpdates "):
+        return "poll_request_failures", 1, "warnings"
+    if message.startswith(b"telegram_polling_failed "):
+        return "poll_cycle_failures", 1, "warnings"
+    if message.startswith(b"telegram_http_request_failed method=sendMessage "):
+        return "send_request_failures", 1, "errors"
+    if message.startswith(b"telegram_delivery_failed "):
+        return "delivery_failures", 1, "errors"
+    return None
+
+
+def summarize(raw, start, end, *, service=None):
     lines = raw.splitlines()
     result = dict(lines=0, errors=0, warnings=0, partial=len(lines) >= 500 or len(raw) >= 131072)
     for line in lines:
@@ -33,7 +50,12 @@ def summarize(raw, start, end):
             when = datetime.fromisoformat(stamp.decode().replace("Z", "+00:00"))
             if start <= when < end:
                 result["lines"] += 1
-                if re.search(rb"(?i)(?:^|[^a-z])(fatal|error|failed|exception|panic)(?:$|[^a-z])", message):
+                event = relay_event(message) if service == "sre-telegram-relay" else None
+                if event:
+                    key, count, severity = event
+                    result[key] = result.get(key, 0) + count
+                    result[severity] += int(count > 0)
+                elif re.search(rb"(?i)(?:^|[^a-z])(fatal|error|failed|exception|panic)(?:$|[^a-z])", message):
                     result["errors"] += 1
                 elif re.search(rb"(?i)\bwarn(?:ing)?\b", message):
                     result["warnings"] += 1
@@ -53,7 +75,7 @@ def collect(name, start, end):
     try:
         raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              timeout=18, check=True).stdout
-        return summarize(raw, start, end)
+        return summarize(raw, start, end, service=name)
     except (OSError, subprocess.SubprocessError):
         return {"missing": True}
 
