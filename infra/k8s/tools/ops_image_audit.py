@@ -1,5 +1,6 @@
 """Low-impact offline dependency checks of the N100's running image inventory."""
 import fcntl
+from collections import Counter
 import hashlib
 import json
 import os
@@ -279,11 +280,12 @@ def paced_copy(src, dst, limit, check=None):
         raise ValueError("truncated layer")
 
 
-def refresh():
+def refresh(*, force=False):
     base = STATE / "db"
     active = base / "db"
     try:
-        return database_time(active)
+        if not force:
+            return database_time(active)
     except ERRORS:
         pass
     with tempfile.TemporaryDirectory(dir=base) as stage:
@@ -314,10 +316,52 @@ def assess(bom):
         report = json.loads(path.read_bytes())
         if not any(r.get("Packages") for r in report.get("Results") or []):
             return {"unassessed": True, "reason": "no_results"}
-        return OPS["summarize"](report)
+        counts = OPS["summarize"](report)
+        # Compare identities, not totals. Persist no raw package list or targets in the summary.
+        fingerprints = []
+        for row in report["Results"]:
+            for issue in row.get("Vulnerabilities", []):
+                parts = [issue["VulnerabilityID"], issue["PkgName"], issue["Severity"]]
+                if not all(isinstance(value, str) and value for value in parts):
+                    raise ValueError("incomplete finding identity")
+                fingerprints.append(hashlib.sha256(json.dumps(parts).encode()).hexdigest())
+        return dict(counts, fingerprints=sorted(fingerprints))
 
 
-def audit():
+def validated_rows(report):
+    if (not isinstance(report, dict) or not isinstance(report.get("images"), dict) or not report["images"]
+            or report.get("missing") != 0 or report.get("unassessed") != 0
+            or any(report.get(k) for k in ("incomplete", "deferred", "inventory_changed"))):
+        return None
+    rows = {}
+    for key, row in report["images"].items():
+        if (not isinstance(row, dict) or row.get("unassessed") or row.get("unavailable")
+                or not re.fullmatch(r"(k3s|docker)/sha256:[a-f0-9]{64}", key)
+                or any(type(row.get(k)) is not int or row[k] < 0 for k in ("HIGH", "CRITICAL"))):
+            return None
+        ids = row.get("fingerprints")
+        if (not isinstance(ids, list) or len(ids) != row["HIGH"] + row["CRITICAL"]
+                or not all(isinstance(v, str) and re.fullmatch("[a-f0-9]{64}", v) for v in ids)):
+            return None
+        rows[key] = Counter(ids)
+    return rows
+
+
+def comparison(current, previous):
+    rows = validated_rows(current)
+    old = {} if previous is None else validated_rows(previous)
+    if rows is None or old is None:
+        return None
+    same = rows.keys() & old.keys()
+    return {"new": sum((rows[k] - old[k]).total() for k in same),
+            "existing": sum((rows[k] & old[k]).total() for k in same),
+            "absent": sum((old[k] - rows[k]).total() for k in same),
+            "baseline": sum(rows[k].total() for k in rows.keys() - same),
+            "comparable_images": len(same), "baseline_images": len(rows) - len(same),
+            "retired_images": len(old) - len(same)}
+
+
+def audit(*, refresh_db=False):
     result = {"at": datetime.now(timezone.utc).isoformat(), "images": {}, "missing": 0}
     OPS["OPS"]["save"](STATE / "images.json", dict(result, incomplete=True, missing=1))
     rows = result["images"]
@@ -327,7 +371,7 @@ def audit():
             raise ValueError("empty inventory")
         for key in images:
             rows[key] = {"unassessed": True, "reason": "pending"}
-        result["database"] = refresh()
+        result["database"] = refresh(force=True) if refresh_db else refresh()
         # Process cached entries first, leaving the largest uncached images until last.
         def priority(key):
             return (not cache_path(key).exists(), any(x in images[key] for x in
@@ -342,7 +386,7 @@ def audit():
             except ERRORS:
                 rows[key] = {"unavailable": True}
                 result["missing"] += 1
-            print("progress", key[:19], rows[key], flush=True)
+            print("progress", key[:19], {k: v for k, v in rows[key].items() if k != "fingerprints"}, flush=True)
         current, missing = OPS["inventory"]()
         if set(current) != set(images) or missing:
             result["inventory_changed"] = True
@@ -353,19 +397,38 @@ def audit():
     except ERRORS:
         result["missing"] += 1
     result["unassessed"] = sum(bool(r.get("unassessed")) for r in rows.values())
+    baseline = STATE / "images-complete.json"
+    if validated_rows(result) is not None:
+        try:
+            previous = None
+            if baseline.exists():
+                previous = json.loads(baseline.read_bytes())
+                if validated_rows(previous) is None:
+                    raise ValueError("invalid baseline")
+            result["comparison"] = comparison(result, previous)
+        except (OSError, ValueError, RecursionError):
+            result["comparison"] = None
+        if result["comparison"] is None:
+            result["comparison_error"] = True
+        else:
+            OPS["OPS"]["save"](baseline, result)
     OPS["OPS"]["save"](STATE / "images.json", result)
     findings = sum(r.get("HIGH", 0) + r.get("CRITICAL", 0) for r in rows.values())
     print(f"images={len(rows)} missing={result['missing']} unassessed={result['unassessed']} findings={findings}")
-    return 2 if result["missing"] or result["unassessed"] else int(bool(findings))
+    return 2 if result.get("comparison") is None else int(bool(findings))
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--refresh-db", action="store_true")
+    args = parser.parse_args()
     os.umask(0o077)
     CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
     (STATE / "db").mkdir(mode=0o700, exist_ok=True)
     with (STATE / "images.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return audit()
+        return audit(refresh_db=args.refresh_db)
 
 
 if __name__ == "__main__":
