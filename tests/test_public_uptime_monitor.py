@@ -231,7 +231,7 @@ class PublicUptimeMonitorTests(unittest.TestCase):
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
 
         self.assertIn("schedule:", workflow)
-        self.assertIn("*/5 * * * *", workflow)
+        self.assertIn("2-59/5 * * * *", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("https://len.pe.kr/health", workflow)
         self.assertIn("--max-time", workflow)
@@ -571,17 +571,17 @@ class PublicWatchTests(unittest.TestCase):
             self.watch.check_once(self, "monitoring", "state", send, None)
             return probe.call_count
 
-    def test_fallback_and_recovery_require_two_matching_probes(self):
-        self.assertEqual(self.tick(1200), 0)
+    def test_always_on_and_recovery_require_two_matching_probes(self):
+        self.assertEqual(self.tick(1200), 5)
         self.assertEqual(self.tick(1201, True), 5)
         self.assertFalse(self.messages)
         self.tick(1500, True)
         self.tick(1800, True)
         self.assertEqual(len(self.messages), 1)
         self.assertIn("book-memo", self.messages[0])
-        self.assertEqual(self.tick(10), 1)
-        self.assertEqual(self.tick(20), 1)
-        self.assertEqual(self.tick(30), 0)
+        self.assertEqual(self.tick(10), 5)
+        self.assertEqual(self.tick(20), 5)
+        self.assertEqual(self.tick(30), 5)
         self.assertEqual(len(self.messages), 2)
 
     def test_missing_api_and_long_gap_dedup_and_retry(self):
@@ -619,9 +619,9 @@ class PublicWatchTests(unittest.TestCase):
             self.assertFalse(self.watch.probe("trades.len.pe.kr", "trade-results"))
             self.assertEqual(fetch.call_count, 2)
 
-    def test_retry_precedes_handoff_to_scheduled_monitor(self):
+    def test_github_recovery_does_not_interrupt_local_retry(self):
         self.tick(1800, True)
-        self.assertEqual(self.tick(0, True), 1)
+        self.assertEqual(self.tick(0, True), 5)
         self.assertEqual(len(self.messages), 1)
 
     def test_stuck_origin_does_not_block_next_host_or_spawn_unbounded_workers(self):
