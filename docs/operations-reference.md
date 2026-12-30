@@ -66,7 +66,7 @@ Portal PVC는 `portal-web-files-dynamic`, `portal-web-state-dynamic` 두 개임.
 | 웹·수집 | [공개 서비스 5곳](public-uptime-monitor.md)의 응답과 뉴스·MT4의 마지막 수집 성공 시각을 각각 확인합니다. |
 | 백업 | [7종 완료 기록](#백업-7종-완료-점검과-telegram-알림)에서 대상별 실행일과 복원 결과를 대조합니다. [N100 자체 점검](#n100-알림-자체-점검)은 작업 로그의 `issues`를 확인합니다. |
 | 가용성 | [관측 기준](slo-baseline.md)에 따라 표본 누락과 실제 장애를 구분합니다. |
-| 보안 | [보안 검사 범위](security-hardening.md)와 N100에서 실제로 실행 중인 이미지가 일치하는지 확인합니다. |
+| 보안 | [보안 검사 범위](security-hardening.md)와 N100에서 실제로 실행 중인 이미지가 일치하는지 확인합니다. 일요일 [Prometheus 플러그인 출시 알림](ops-housekeeping.md#grafana-prometheus-플러그인-출시-알림)은 업데이트 검토용입니다. 보안 경고 해소 여부는 별도로 검사합니다. |
 
 운영 판정은 현재 Job·원본 백업/복원 증적·만료·공유잠금·앱별 writer 경계·Ready와 외부 health를 함께 대조함. 코드 병합·Job 종료·업로드 성공만으로 복원 가능성과 알림 수신을 확정하지 않음. 백업 생성 시각과 상태 조회 시각을 구분하며 다음 정기 실행까지 유효하지 않은 이전 증거는 재사용하지 않음.
 
