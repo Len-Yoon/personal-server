@@ -241,7 +241,7 @@ python3.12 tests/run_service_tests.py --suite portal
 
 **최근 7일 상태**는 [SLO 기준](docs/slo-baseline.md)에 따라 Grafana에서 확인합니다. N100의 Prometheus는 7일 또는 3GB 한도 중 먼저 도달한 기준으로 보관합니다. 관측이 끊긴 시간은 정상으로 간주하지 않습니다. 외부 접속은 HetrixTools의 Portal 기록과 함께 확인하세요.
 
-**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. `ps-retention`은 14일이 지난 차량 백업 성공 Pod를 하루 최대 5개 정리합니다. 차량 자체 감시기의 실행 기록 정리는 [별도 기준](docs/operations-reference.md#차량-db-백업과-자동-보관)을 따릅니다. 백업 파일의 보존 기간은 그대로 유지합니다. 매주 일요일 14:15에 N100 실행 이미지의 보안 경고를 직전 완료 결과와 비교합니다. Telegram 조회와 발송 오류는 구분해 집계합니다.
+**N100 운영 점검**은 [로그·백업 Pod·이미지 검사 안내](docs/ops-housekeeping.md)에서 확인합니다. 서비스 12개의 경고·오류 건수를 10분마다 모아 7일간 보관합니다. `ps-retention`은 14일이 지난 차량 백업 성공 Pod를 하루 최대 5개 정리합니다. 차량 자체 감시기의 실행 기록 정리는 [별도 기준](docs/operations-reference.md#차량-db-백업과-자동-보관)을 따릅니다. 백업 파일의 보존 기간은 그대로 유지합니다. 매주 일요일 14:15에 N100 실행 이미지의 보안 경고를 직전 완료 결과와 비교합니다. 같은 작업에서 [Grafana의 Prometheus 플러그인 새 안정판](docs/ops-housekeeping.md#grafana-prometheus-플러그인-출시-알림)이 있으면 Telegram으로 한 번 알립니다. 자동 설치는 하지 않습니다. Telegram 조회와 발송 오류는 구분해 집계합니다.
 
 **알림 묶음**은 Alertmanager에서 받은 경고를 발생과 복구로 나누고 같은 식별자의 중복을 제거합니다. 한 메시지에 최대 4건을 담고 전송에 성공한 묶음부터 기록합니다. 전송 직후 상태 저장이 실패하면 재시도 때 일부 알림이 중복될 수 있습니다. 서로 독립적인 감시 도구의 알림도 겹칠 수 있습니다.
 

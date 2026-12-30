@@ -1150,6 +1150,87 @@ class OpsImagesTest(unittest.TestCase):
             self.assertEqual(result["images"]["a"]["reason"], "large_image")
             self.assertEqual(result["images"]["c"]["reason"], "pressure")
 
+
+class OpsPluginReleaseTest(unittest.TestCase):
+    def setUp(self):
+        import runpy
+        from unittest.mock import Mock
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "release.json"
+        module = runpy.run_path(str(TOOLS / "ops_plugin_release.py"))
+        self.latest = module["latest"]
+        self.check = module["check"]
+        self.send = Mock(return_value=True)
+
+    @staticmethod
+    def release(version, **overrides):
+        return dict({"pluginSlug": "prometheus", "status": "active", "version": version,
+                     "packages": {"linux-amd64": {"sha256": "a" * 64}}}, **overrides)
+
+    def test_latest_requires_active_stable_prometheus_linux_amd64(self):
+        rejected = [
+            self.release("14.0.0-rc.1"),
+            self.release("14.0"),
+            self.release("14.0.1", pluginSlug="loki"),
+            self.release("14.0.2", status="inactive"),
+            self.release("14.0.3", packages={"linux-arm64": {"sha256": "a" * 64}}),
+            self.release("14.0.4", packages={"linux-amd64": {"sha256": "x" * 64}}),
+        ]
+        with self.assertRaises(ValueError):
+            self.latest(rejected)
+        valid = [self.release("13.9.9"), self.release("13.10.1"), self.release("13.10.0")]
+        self.assertEqual(self.latest(rejected + valid), "13.10.1")
+
+    def test_no_send_for_current_older_or_dry_run(self):
+        self.assertEqual(self.check(self.path, "13.10.0", "13.10.1", False, self.send), "available")
+        self.assertFalse(self.path.exists())
+        for version in ("13.10.0", "13.9.9"):
+            self.assertEqual(self.check(self.path, "13.10.0", version, True, self.send), "current")
+        self.send.assert_not_called()
+
+    def test_retry_unconfirmed_then_suppress_only_notified_releases(self):
+        self.send.side_effect = [False, True, True]
+        for result in ("unconfirmed", "sent", "already_sent"):
+            self.assertEqual(self.check(self.path, "13.3.2", "13.3.3", True, self.send), result)
+        self.assertEqual(self.send.call_count, 2)
+        message, = self.send.call_args.args
+        self.assertIn("13.3.2", message)
+        self.assertIn("13.3.3", message)
+        self.assertEqual(self.check(self.path, "13.3.2", "13.4.0", True, self.send), "sent")
+        self.assertEqual(self.send.call_count, 3)
+
+    def test_weekly_check_is_bounded_and_failure_does_not_block_audit(self):
+        service = (TOOLS.parent / "ops/ps-images.service").read_text()
+        self.assertIn("ExecStartPre=-/usr/bin/timeout --kill-after=3s 65s /usr/bin/python3 -I -B "
+                      "infra/k8s/tools/ops_plugin_release.py --notify", service)
+        self.assertIn("ExecStart=/usr/bin/python3 -I -B infra/k8s/tools/ops_image_audit.py", service)
+
+    def test_real_entry_point_with_mock_catalog_and_relay(self):
+        import sys
+        from unittest.mock import Mock
+        mod = self.check.__globals__
+        installed = {"id": "prometheus", "info": {"version": "13.3.2"}}
+        catalog = {"items": [self.release("13.4.0")]}
+        with patch.dict(mod["OPS"], STATE=self.path.parent), patch.object(sys, "argv", ["check", "--notify"]), \
+                patch("subprocess.run") as run, patch("builtins.print"):
+            run.side_effect = [Mock(stdout=json.dumps(installed)), Mock(stdout=json.dumps(catalog)),
+                               Mock(stdout=b"slo_followup_delivery=PASS\n")]
+            self.assertEqual(mod["main"](), 0)
+            self.assertEqual(run.call_args_list[1].args[0][-1], "https://grafana.com/api/plugins/prometheus/versions")
+            self.assertIn("deployment/sre-telegram-relay", run.call_args.args[0])
+            self.assertIn("13.4.0", json.loads(run.call_args.kwargs["input"])["text"])
+            run.side_effect = subprocess.TimeoutExpired("check", 15)
+            self.assertEqual(mod["main"](), 2)
+            self.assertEqual(run.call_count, 4)
+
+    def test_invalid_versions_never_sent(self):
+        for installed, candidate in (("unknown", "13.3.3"), ("13.3.2", "13.4.0 extra")):
+            with self.assertRaises(ValueError):
+                self.check(self.path, installed, candidate, True, self.send)
+        self.send.assert_not_called()
+
+
 class ImageAuditTest(unittest.TestCase):
     def setUp(self):
         import runpy

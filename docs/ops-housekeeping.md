@@ -37,6 +37,16 @@ journalctl --user -u ps-images.service -n 5 --no-pager
 
 `sre-telegram-relay`에서 `failed_count=0`인 정상 공개 점검은 오류에서 제외한다. 실패한 서비스 수는 `failed_probes`로 센다. Telegram 수신 조회 요청 실패와 조회 주기 실패는 각각 `poll_request_failures`, `poll_cycle_failures` 경고다. 발송 요청 실패와 최종 전달 실패는 `send_request_failures`, `delivery_failures` 오류다. 한 사건에서 여러 줄이 나올 수 있으므로 합계를 미전송 메시지 수로 해석하지 않는다. 기존 7일치 기록은 다시 분류하지 않는다.
 
+## Grafana Prometheus 플러그인 출시 알림
+
+매주 일요일 14:15 KST에 `ps-images.service`가 이미지 검사 직전에 [버전 확인 도구](../infra/k8s/tools/ops_plugin_release.py)를 실행한다. 이 서비스를 수동으로 시작할 때도 알림이 활성화된다. 이미지 검사 스크립트만 직접 실행할 때는 발송하지 않는다.
+
+- 실행 중인 Grafana의 번들 `prometheus/plugin.json`과 [공식 버전 목록](https://grafana.com/api/plugins/prometheus/versions)을 비교한다. 활성 Linux amd64 패키지가 있는 정식 버전 중 가장 높은 버전만 확인한다. Grafana 본체와 다른 플러그인은 대상에서 제외한다.
+- 설치 버전보다 새 버전이 있으면 기존 SRE 릴레이의 Telegram 대화방에 현재·신규 버전과 공식 링크를 보낸다. 호환성과 보안 경고 해소 여부는 별도로 검증한다. 자동 설치나 재시작은 하지 않는다.
+- 발송이 확인된 최고 버전은 `~/.local/state/personal-server-ops/prometheus-release.json`에 기록한다. 같은 버전이나 이전 버전은 다시 알리지 않는다. 전송 결과가 불확실하거나 기록이 실패하면 다음 검사에 재시도하므로 중복될 수 있다.
+- 조회나 발송이 실패해도 이미지 검사는 계속한다. `journalctl --user -u ps-images.service -g prometheus_release`에서 `current`(최신), `sent`(발송), `already_sent`(기발송), `failed`(점검 실패), `unconfirmed`(전달 미확인)를 확인한다. 시간 초과 시 같은 서비스의 종료 기록도 확인한다.
+- 프로젝트 루트에서 `python3 -I -B infra/k8s/tools/ops_plugin_release.py`로 발송과 상태 기록 없이 점검한다. `available`이면 새 알림 대상이다. 중지하려면 기존 서비스 정의로 복원하고 사용자 서비스 설정을 다시 불러온다. 타이머와 이미지 검사 기록은 유지한다.
+
 ## 주간 이미지 비교
 
 `images.json`은 가장 최근 시도, `images-complete.json`은 마지막으로 비교까지 완료한 결과다. 검사 중단·목록 변경·누락·미평가 시 이전 비교 기준을 유지한다. `comparison_error`가 있으면 기준 파일을 확인하고 유효한 백업으로 복구한다. 검사 결과는 자동으로 외부에 보내지 않는다.
