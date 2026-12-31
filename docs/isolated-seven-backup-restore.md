@@ -23,6 +23,8 @@
 
 ## 입력 manifest
 
+[HomeOps 성공 증적](20261203_HomeOps_독립백업_준비.md#성공-증적-확인)의 `ciphertext_sha256`을 같은 날짜의 Drive 사본과 대조한 뒤 `sha256:`을 붙여 `homeops-executor.artifact_digest`에 넣는다. 해시가 없는 과거 로그는 당시 암호문과의 일치 근거로 사용할 수 없다.
+
 `manifest.json`에는 비밀값·평문 사용자 데이터·운영 서버 주소를 넣지 않는다. 이 예시의 문자열 자리표시자는 실행용 값이 아니다. 각 digest는 해당 성공 백업의 실제 `sha256:` 접두사와 64자리 소문자 16진수를 기록한다. 시각은 시간대가 포함된 UTC의 `YYYY-MM-DDTHH:MM:SSZ` 형식이다. tar 4종의 `source_digest`는 암호화된 파일 digest와 달리 원본 백업 트리의 digest를 기록한다. 나머지 DB·원장은 기존 서비스별 검증기가 형식·내용을 확인하기 때문에 별도 `source_digest` 필드를 만들지 않는다.
 
 ```json
