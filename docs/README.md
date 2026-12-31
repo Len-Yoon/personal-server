@@ -19,6 +19,14 @@
 | [정적 보안 검사와 Trivy 경고](security-hardening.md) | CI 차단 기준, 남은 설정 경고와 재검토 조건 |
 | [작업 증적 보관 기준](agent-loop-evidence.md) | CI와 운영 결과의 보존 기준 |
 
+## 운영 고도화 후보 (격리 검증용, 운영 미적용)
+
+| 문서 | 내용 |
+|---|---|
+| [7종 백업 격리 복원 검증](isolated-seven-backup-restore.md) | 암호화 사본 검증, 단계별 소요 시간, 독립 장비 정기 검증 준비 |
+| [Book Memo 이미지 교체·원복](book-memo-image-release.md) | 단일 쓰기 서비스의 승인된 이미지 변경 실습 |
+| [Portal Ready 릴리스 게이트](slo-release-gate.md) | 최신 7일 표본의 에러 버짓 판정과 배포 보류 기준 |
+
 ## 면접·포트폴리오
 
 | 문서 | 내용 |
