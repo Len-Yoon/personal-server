@@ -18,7 +18,8 @@ UNITS = {
 RECEIPTS = {
     "trade": r"trade_backup_handoff=PASS date={day}",
     "homeops": (r"homeops_ledger_backup=PASS date={day} mode=(?:uploaded|existing) "
-                r"inflight=[0-9]+ completed=[0-9]+ expired=[0-9]+"),
+                r"inflight=[0-9]+ completed=[0-9]+ expired=[0-9]+"
+                r"(?: ciphertext_sha256=[0-9a-f]{{64}})?"),
 }
 READ_ERRORS = (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError)
 

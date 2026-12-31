@@ -223,6 +223,48 @@ class TradeResultsRecoveryTests(unittest.TestCase):
                 self.assertFalse((self.root / "outside").exists())
 
 
+class HomeOpsBackupReceiptTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("ledger_backup", TOOL.with_name("homeops-ledger-backup.py"))
+        self.backup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.backup)
+
+    def run_backup(self, mode, downloaded, *, valid=True):
+        def command(*args, **kwargs):
+            if "lsjson" in args:
+                missing = mode == "uploaded" and not kwargs.get("check", True)
+                info = json.dumps({"Size": len(downloaded), "IsDir": False})
+                return subprocess.CompletedProcess(args, 3 if missing else 0, stdout=info)
+            if args[0] == "age" and "-R" in args:
+                Path(args[args.index("-o") + 1]).write_bytes(b"uploaded bytes")
+            elif "copyto" in args and args[-2].startswith("gdrive:"):
+                Path(args[-1]).write_bytes(downloaded)
+            return subprocess.CompletedProcess(args, 0)
+
+        def snapshot(source, target):
+            target.touch()
+
+        with patch.object(self.backup, "command", command), patch.object(self.backup, "snapshot", snapshot), \
+                patch.object(self.backup, "verify", return_value={"inflight": 0, "completed": 3, "expired": 0},
+                             side_effect=None if valid else ValueError("invalid ledger")):
+            self.backup.run_remote_backup()
+
+    def test_hashes_downloaded_ciphertext_in_both_modes(self):
+        for mode, data in (("uploaded", b"uploaded bytes"), ("existing", b"existing bytes")):
+            with self.subTest(mode=mode), patch("builtins.print") as emit:
+                self.run_backup(mode, data)
+                emit.assert_called_once()
+                self.assertTrue(emit.call_args.args[0].endswith(
+                    f" mode={mode} inflight=0 completed=3 expired=0 ciphertext_sha256={hashlib.sha256(data).hexdigest()}"))
+
+    def test_no_success_receipt_on_digest_mismatch_or_failed_restore(self):
+        for mode in ("uploaded", "existing"):
+            with self.subTest(mode=mode), patch("builtins.print") as emit:
+                with self.assertRaisesRegex(ValueError, "digest differs" if mode == "uploaded" else "invalid ledger"):
+                    self.run_backup(mode, b"different bytes", valid=mode == "uploaded")
+                emit.assert_not_called()
+
+
 class BackupTailObserverTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location("backup_tail", TOOL.with_name("backup-tail-observer.py"))
@@ -248,6 +290,15 @@ class BackupTailObserverTests(unittest.TestCase):
                               f"mode={mode} inflight=0 completed=3 expired=0")
             self.assertEqual(self.observe([], [trade], [ledger]), dict(
                 day="2026-12-25", observed_at=self.now.isoformat(), trade="verified", homeops="verified"))
+
+    def test_homeops_digest_must_be_complete_lowercase_hex_when_present(self):
+        for mode in ("existing", "uploaded"):
+            prefix = (f"homeops_ledger_backup=PASS date=2026-12-25 mode={mode} "
+                      "inflight=0 completed=3 expired=0 ciphertext_sha256=")
+            for value in ("a1" * 32, "", "0" * 63, "f" * 65, "G" * 64, "A" * 64, "0" * 64 + " extra"):
+                with self.subTest(mode=mode, value=value):
+                    result = self.observe(self.history, [], [self.row(prefix + value)])
+                    self.assertEqual(result["homeops"], "verified" if value == "a1" * 32 else "missing")
 
     def test_old_or_partial_receipts_do_not_hide_missing_runs(self):
         rows = [self.row("trade_backup_handoff=PASS date=2026-12-24"),
