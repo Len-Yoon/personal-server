@@ -176,6 +176,35 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
+    def test_continue_reference_survives_release_and_rollback(self):
+        for fail, status in ((False, 'VERIFIED'), (True, 'ROLLED_BACK')):
+            with self.subTest(status=status):
+                api = Fake()
+                api.dep['spec']['template']['spec']['containers'][0]['env'] = [
+                    {'name': 'PORTAL_CONTINUE_TOKEN', 'valueFrom': {'secretKeyRef': {
+                        'name': 'portal-continue-auth', 'key': 'PORTAL_CONTINUE_TOKEN'}}}]
+                before = deepcopy(api.dep['spec'])
+                api.health_break = fail
+                self.assertEqual(api.controller().run(apply=True)['status'], status)
+                self.assertEqual(api.dep['spec'], before if fail else m.changed_spec(before, NEW))
+
+    def test_reject_unexpected_environment_before_patch(self):
+        name = 'PORTAL_CONTINUE_TOKEN'
+        ref = {'name': 'portal-continue-auth', 'key': name}
+        entry = {'name': name, 'valueFrom': {'secretKeyRef': ref}}
+        for env in (None, {}, [entry, entry], [entry, {'name': 'OTHER', 'value': 'test'}],
+                    [dict(entry, name='OTHER')], [{'name': name, 'value': 'test'}],
+                    [dict(entry, value='test')], [dict(entry, valueFrom={'secretKeyRef': dict(ref, optional=True)})],
+                    [dict(entry, valueFrom={'secretKeyRef': dict(ref, key='OTHER')})],
+                    [dict(entry, valueFrom={'secretKeyRef': dict(ref, name='other')})]):
+            with self.subTest(env=env):
+                api = Fake()
+                controller = api.controller()
+                api.dep['spec']['template']['spec']['containers'][0]['env'] = env
+                with self.assertRaisesRegex(m.Blocked, 'container_contract'):
+                    controller.run(apply=True)
+                self.assertEqual(api.patches, [])
+
     def test_check_never_patches(self):
         api = Fake()
         self.assertEqual(api.controller().run(check_slo=True), {'status': 'CHECKED', 'changed': False})

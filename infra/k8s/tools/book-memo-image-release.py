@@ -23,6 +23,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 APP = 'book-memo'
 NS = 'personal-server'
 CLAIM = 'book-memo-data'
+CONTINUE_TOKEN_ENV = {'name': 'PORTAL_CONTINUE_TOKEN', 'valueFrom': {
+    'secretKeyRef': {'name': 'portal-continue-auth', 'key': 'PORTAL_CONTINUE_TOKEN'}}}
 LABEL = {'app.kubernetes.io/name': APP}
 IMAGE = re.compile(r'docker\.io/library/personal-server-book-memo@sha256:[0-9a-f]{64}\Z')
 UID = re.compile(r'[A-Za-z0-9-]{1,128}\Z')
@@ -92,7 +94,7 @@ def deployment_contract(dep):
     require(c.get('name') == APP and IMAGE.fullmatch(c.get('image', ''))
             and c.get('imagePullPolicy') == 'Never'
             and c.get('envFrom') == [{'secretRef': {'name': 'book-memo-runtime'}}]
-            and not c.get('env') and not c.get('lifecycle')
+            and c.get('env', []) in ([], [CONTINUE_TOKEN_ENV]) and not c.get('lifecycle')
             and c.get('securityContext') == {'allowPrivilegeEscalation': False,
                 'readOnlyRootFilesystem': True, 'capabilities': {'drop': ['ALL']}}
             and c.get('readinessProbe', {}).get('httpGet') in (
