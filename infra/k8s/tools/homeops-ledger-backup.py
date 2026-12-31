@@ -120,14 +120,16 @@ def run_remote_backup():
         command(*rclone, "copyto", remote, str(downloaded), timeout=250)
         if not 0 < downloaded.stat().st_size <= MAX_BYTES + 1024 * 1024:
             raise ValueError("remote ciphertext size out of bounds")
-        if uploaded_digest is not None and digest(downloaded) != uploaded_digest:
+        downloaded_digest = digest(downloaded)
+        if uploaded_digest is not None and downloaded_digest != uploaded_digest:
             raise ValueError("remote ciphertext digest differs")
         restored = scratch / "restored.sqlite3"
         command("age", "-d", "-i", str(CREDENTIALS / "age-identity"), "-o", str(restored), str(downloaded))
         counts = verify(restored)
     mode = "uploaded" if uploaded_digest is not None else "existing"
     print(f"homeops_ledger_backup=PASS date={day} mode={mode} "
-          + " ".join(f"{state}={count}" for state, count in counts.items()))
+          + " ".join(f"{state}={count}" for state, count in counts.items())
+          + f" ciphertext_sha256={downloaded_digest}")
 
 
 def main():
