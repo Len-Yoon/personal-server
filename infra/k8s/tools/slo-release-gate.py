@@ -120,6 +120,23 @@ class _NoRedirect(HTTPRedirectHandler):
         raise ValueError('redirect_not_allowed')
 
 
+class _AmbiguousSeries(ValueError):
+    """Only report grid counts, never the source labels or sample values."""
+
+    query_key = 'unknown'
+
+    def __init__(self, response, start, end):
+        # The archive parser validates at most 64 sources. Its output is only
+        # used to explain this failure and never enters the decision path.
+        sources = _SAMPLES._matrix(response, start, end, STEP, archive_sources=True)
+        seen, overlap = set(), set()
+        for points in sources.values():
+            overlap.update(seen.intersection(points))
+            seen.update(points)
+        missing = (end - start) // STEP + 1 - len(seen)
+        super().__init__(f'series={len(sources)} missing_minutes={missing} overlap_minutes={len(overlap)}')
+
+
 def _query_matrix(opener, port, query, start, end, *, deadline=None):
     deadline = time.monotonic() + COLLECTION_SECONDS if deadline is None else deadline
     if time.monotonic() >= deadline:
@@ -145,9 +162,10 @@ def _query_matrix(opener, port, query, start, end, *, deadline=None):
             or result.get('warnings') or result.get('infos')):
         raise ValueError('invalid_response')
     data = result['data']
-    if (data['resultType'] != 'matrix' or not isinstance(data['result'], list)
-            or len(data['result']) > 1):
+    if data['resultType'] != 'matrix' or not isinstance(data['result'], list):
         raise ValueError('invalid_matrix')
+    if len(data['result']) > 1:
+        raise _AmbiguousSeries(result, start, end)
     rows = []
     for row in data['result']:
         labels = row['metric']
@@ -175,8 +193,12 @@ def collect(port, *, now):
     deadline = time.monotonic() + COLLECTION_SECONDS
     for name, metric in METRICS.items():
         selector = metric + SELECTOR
-        queries[name] = _query_matrix(opener, port, selector, start, end, deadline=deadline)
-        queries[name + '_timestamp'] = _query_matrix(opener, port, f'timestamp({selector})', start, end, deadline=deadline)
+        for key, query in ((name, selector), (name + '_timestamp', f'timestamp({selector})')):
+            try:
+                queries[key] = _query_matrix(opener, port, query, start, end, deadline=deadline)
+            except _AmbiguousSeries as exc:
+                exc.query_key = key
+                raise
     return {'schema_version': 1, 'start': start, 'end': end, 'step_seconds': STEP, 'queries': queries}
 
 
@@ -212,6 +234,9 @@ def main(argv=None):
             _write_evidence(args.output, payload)
         print(json.dumps(result, sort_keys=True, allow_nan=False))
         return 0 if result['decision'] == 'allow' else 3
+    except _AmbiguousSeries as exc:
+        print(f'slo_release_gate=FAIL reason=ambiguous_series query={exc.query_key} {exc}', file=sys.stderr)
+        return 1
     except (OSError, URLError, HTTPException, ValueError, KeyError, TypeError,
             AttributeError, OverflowError, RecursionError, IndexError):
         print('slo_release_gate=FAIL reason=invalid_or_unavailable_evidence', file=sys.stderr)

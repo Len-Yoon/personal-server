@@ -113,6 +113,48 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             GATE._NoRedirect().redirect_request(None, None, 302, '', {}, 'http://example.invalid')
 
+    def test_collection_rejects_multiple_series_with_safe_counts(self):
+        response = grid()['queries']['available']
+        rows = response['data']['result']
+        first = rows[0]
+        first['metric']['source'] = 'PRIVATE_ORIGIN'
+        second = dict(first['metric'], source='OTHER_ORIGIN')
+        points = first['values']
+        # Even a gap-free handoff must never become valid release evidence.
+        for split, missing, overlap in ((5000, 0, 0), (5003, 3, 0), (4998, 0, 2)):
+            with self.subTest(split=split), tempfile.TemporaryDirectory() as directory:
+                first['values'] = points[:5000]
+                rows[1:] = [{'metric': second, 'values': points[split:]}]
+                opener = Mock()
+                opener.open.return_value = BytesIO(json.dumps(response).encode())
+                path = Path(directory) / 'grid.json'
+                with patch.object(GATE.time, 'time', return_value=END + 60), \
+                        patch.object(GATE, 'build_opener', return_value=opener), \
+                        redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                    self.assertEqual(GATE.main(['--collect-port', '9090', '--output', str(path)]), 1)
+                self.assertFalse(path.exists())
+                self.assertEqual(out.getvalue(), '')
+                self.assertEqual(
+                    err.getvalue().strip(),
+                    'slo_release_gate=FAIL reason=ambiguous_series query=available '
+                    f'series=2 missing_minutes={missing} overlap_minutes={overlap}',
+                )
+                opener.open.assert_called_once()
+
+    def test_duplicate_source_does_not_generate_diagnostic_counts(self):
+        response = grid()['queries']['available']
+        rows = response['data']['result']
+        rows[0]['values'] = [[END, '1']]
+        rows.append(rows[0])
+        opener = Mock()
+        opener.open.return_value = BytesIO(json.dumps(response).encode())
+        with patch.object(GATE.time, 'time', return_value=END + 60), \
+                patch.object(GATE, 'build_opener', return_value=opener), \
+                patch.object(GATE, '_write_evidence') as write, redirect_stderr(StringIO()) as err:
+            self.assertEqual(GATE.main(['--collect-port', '9090', '--output', 'unused.json']), 1)
+        self.assertEqual(err.getvalue().strip(), 'slo_release_gate=FAIL reason=invalid_or_unavailable_evidence')
+        write.assert_not_called()
+
     def test_collection_uses_fixed_queries_and_window(self):
         expected = grid()
         query_names = {}
